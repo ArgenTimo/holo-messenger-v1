@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.data/
+certs/
+.env
+.night/run-*.log
+.night/supervisor.log
+.night/STOP
+.night/artifacts/
+tests/.tmp*
