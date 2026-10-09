@@ -43,7 +43,7 @@ export function createApp(cfg: Config) {
   })
 
   // ---------- POST /api/v1/messages ----------
-  const upload = multer({ dest: store.uploadsDir, limits: { fileSize: cfg.maxUploadMb * 1024 * 1024, files: 1, fields: 10 } })
+  const upload = multer({ dest: store.uploadsDir, limits: { fileSize: cfg.maxUploadMb * 1024 * 1024, files: 1, fields: 24 } })
   const publicUrl = (token: string) => `${cfg.publicBaseUrl}/m/${token}`
 
   const withUpload = (handler: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler => (req, res, next) => {

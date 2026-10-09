@@ -99,4 +99,14 @@ describe('черновики (превью объёма у отправител�
     })
     expect(bad.status).toBe(422)
   })
+
+  // «[api] Too many fields» в логе публичного сервера: плоское с формой — 11 полей, multer пускал 10 → 500
+  it('плоское с формой и всеми полями студии принимается', async () => {
+    const s = await start()
+    const r = await postForm(`${s.base}/api/v1/messages`, {
+      mode: 'flat', effect_id: 'demon', effect: JSON.stringify(PRESETS.demon), lifetime: 'days_7', height_m: '0.42', lift_m: '0.1',
+      shape: 'heart', shape_x: '0.1', shape_y: '0', shape_zoom: '1.5', frame_zoom: '0',
+    }, video())
+    expect(r.status).toBe(202)
+  })
 })
