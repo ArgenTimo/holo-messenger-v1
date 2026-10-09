@@ -128,18 +128,27 @@ function startFallback() {
     player.frame(performance.now() / 1000, camera)
     renderer.render(scene, camera)
     hooks.frames = ((hooks.frames as number) ?? 0) + 1
+    hooks.firstFrameAt ??= performance.now()
   })
   $('btn-replace').hidden = true
   setState('paused')
 }
 
+function showSplashAgain() {
+  $('stage').hidden = true
+  $('overlay').hidden = true
+  $('ar-hint').hidden = true
+  $('screen-splash').hidden = false
+  // после выхода из AR — заметный путь к ответу (docs/06, петля возврата)
+  $('splash-reply').hidden = false
+  $('splash-reply').textContent = 'Записать ответ'
+  setState('splash')
+}
+
 function exitFallback() {
   player.pause()
   renderer.setAnimationLoop(null)
-  $('stage').hidden = true
-  $('overlay').hidden = true
-  $('screen-splash').hidden = false
-  setState('splash')
+  showSplashAgain()
 }
 
 async function view() {
@@ -151,8 +160,17 @@ async function view() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   hooks.renderer = renderer
   if (await arSupported()) {
-    ar = await startAr(renderer, player, $('overlay'), () => { ar = null; exitFallback() })
-    if (ar) { hooks.mode = 'ar'; return }
+    ar = await startAr(renderer, player, $('overlay'), {
+      onEnd: () => { ar = null; showSplashAgain() },
+      onSearching: () => { $('ar-hint').hidden = false; $<HTMLButtonElement>('btn-play').disabled = true; setState('ar-searching') },
+      onPlaced: () => { $('ar-hint').hidden = true; $<HTMLButtonElement>('btn-play').disabled = false; setState('paused') },
+      onFirstFrame: () => { hooks.firstFrameAt = performance.now() },
+    })
+    if (ar) {
+      hooks.mode = 'ar'
+      $('btn-replace').hidden = false
+      return
+    }
   }
   startFallback()
 }
