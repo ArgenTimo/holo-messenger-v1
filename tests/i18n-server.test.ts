@@ -52,4 +52,15 @@ describe('сервер и языки', () => {
     const en = await get(`${s.base}/m/zzzzzzzzzzzz`, { 'Accept-Language': 'sv' })
     expect(en.body.toString()).toContain('wasn')
   })
+
+  // Вирусность: истёкшая ссылка — вход для нового человека. Страница в стиле сервиса и с кнопкой «записать своё»
+  it('404 — оформленная страница с кнопкой «Записать своё сообщение»', async () => {
+    s = await startServer()
+    const html = (await get(`${s.base}/m/zzzzzzzzzzzz`, { 'Accept-Language': 'pl' })).body.toString()
+    const pl = JSON.parse(readFileSync('src/client/i18n/locales/pl.json', 'utf8'))
+    expect(html).toMatch(/<style>[^<]*background/)
+    expect(html).toMatch(new RegExp(`<a class="cta" href="/">${pl['view.recordOwn']}</a>`))
+    expect(html).toContain('name="viewport"')
+    expect(html, 'без сторонних ресурсов (docs/09)').not.toMatch(/https?:\/\//)
+  })
 })

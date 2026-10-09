@@ -52,3 +52,6 @@
 /* прямые кнопки мессенджеров (ссылки в виде кнопок) */
 a.button { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 0; min-height: 48px; padding: 12px 20px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--fill); color: var(--text); text-decoration: none; }
+/* одна строка «что это» на первом экране; при записи и после — убирается */
+.pitch { margin: -8px 0 0; color: var(--muted); font-size: 15px; text-align: center; max-width: 340px; }
+body:not([data-state="ready"]) .pitch { display: none; }

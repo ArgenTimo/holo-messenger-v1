@@ -32,6 +32,8 @@ describe('языки и тема', () => {
     expect(await page.getAttribute('html', 'lang')).toBe('de')
     expect(await page.textContent('#btn-record')).toBe(dict('de')['rec.record'])
     expect(await page.textContent('h1')).toBe(dict('de')['rec.title'])
+    // новый человек сразу понимает, что это (пришёл по подписи из ролика или по ссылке)
+    expect(await page.textContent('#record-pitch')).toBe(dict('de')['rec.pitch'])
     // числа в подписях — по-немецки и с немецкой единицей, а не «0,42 м» из разметки
     expect(await page.textContent('#height-label')).toBe(dict('de')['studio.meters'].replace('{v}', '0,42'))
     expect(await page.textContent('#lift-label')).toBe(dict('de')['studio.cm'].replace('{v}', '0'))

@@ -34,6 +34,9 @@ function locale(lang: Lang): Record<string, string> {
   return locales.get(lang)!
 }
 
+/** Страница 404 получателя: всё внутри (без сторонних ресурсов, docs/09), тема — по системе */
+const NOT_FOUND_CSS = `:root{--bg:#07090d;--text:#eef3f8;--muted:#8d99a8;--accent:#5ec8ff;--ink:#04121c;color-scheme:dark}@media(prefers-color-scheme:light){:root{--bg:#f3f5f8;--text:#0e1621;--muted:#566272;--accent:#0b84d0;--ink:#fff;color-scheme:light}}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:420px;margin:0 auto;padding:18vh 20px 40px;display:grid;gap:16px;justify-items:center;text-align:center}.coin{width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#bfeeff 0 12%,#2a3038 14% 62%,#7fd8ff 64% 66%,#2a3038 68%);box-shadow:0 0 50px rgba(94,200,255,.35);opacity:.6}h1{font-size:22px;margin:8px 0 0}p{margin:0;color:var(--muted)}.cta{display:inline-block;margin-top:8px;padding:14px 26px;border-radius:999px;background:var(--accent);color:var(--ink);font-weight:600;text-decoration:none}.pitch{font-size:14px}`
+
 export function createApp(cfg: Config) {
   const store = new Store(cfg.storage)
   const queue = new Queue(store, cfg.workerDelayMs)
@@ -385,7 +388,8 @@ export function createApp(cfg: Config) {
       const lang = pickLang(parseAcceptLanguage(req.get('accept-language')))
       const d = { ...locale('en'), ...locale(lang) }
       const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-      return void res.status(404).type('html').send(`<!doctype html><html lang="${lang}" dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d['view.notFoundTitle'])}</title><p>${esc(d['view.notFound'])}</p><p><a href="/">${esc(d['view.recordOwn'])}</a></p></html>`)
+      // истёкшая ссылка — вход для нового человека: в стиле сервиса и с главной кнопкой «записать своё»
+      return void res.status(404).type('html').send(`<!doctype html><html lang="${lang}" dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d['view.notFoundTitle'])}</title><style>${NOT_FOUND_CSS}</style></head><body><main><div class="coin" aria-hidden="true"></div><h1>${esc(d['view.notFoundTitle'])}</h1><p>${esc(d['view.notFound'])}</p><a class="cta" href="/">${esc(d['view.recordOwn'])}</a><p class="pitch">${esc(d['rec.pitch'])}</p></main></body></html>`)
     }
     const page = join(CLIENT_DIR, 'm.html')
     const html = existsSync(page)
