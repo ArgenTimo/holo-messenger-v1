@@ -1,3 +1,4 @@
+import { DEPTH_SCALE } from '../../src/worker/models'
 import { describe, it, expect, beforeAll } from 'vitest'
 import { mkdirSync, mkdtempSync, copyFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -63,7 +64,7 @@ describe.skipIf(!existsSync(FIXTURE))('настоящие модели на жи
     const std = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length)
     console.log(`глубина внутри силуэта: среднее ${mean.toFixed(0)}, разброс ${std.toFixed(1)} уровней`)
     expect(std).toBeGreaterThan(10)
-    expect(manifest.geometry.depth_scale).toBe(0.12)
+    expect(manifest.geometry.depth_scale).toBe(DEPTH_SCALE.full)
   })
 
   it('укладывается в бюджет: < 90 с на 6 с ролика на ноутбучной GPU', () => {
