@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Holowiadomość",
   "meta.viewerTitle": "Masz nowy hologram",
+  "view.from": "Hologram od {name}",
   "og.description": "Otwórz link, a hologram pojawi się tuż przed tobą",
   "prefs.language": "Język",
   "prefs.toLight": "Jasny motyw",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Przesuń wideo palcem na podglądzie, aby twarz zmieściła się w kształcie",
   "studio.effect": "Efekt",
   "studio.lifetime": "Ważność linku",
+  "studio.name": "Twoje imię (opcjonalnie)",
   "studio.back": "Wstecz",
   "studio.send": "Wyślij",
   "quality.standard": "Standardowa",

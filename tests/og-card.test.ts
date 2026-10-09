@@ -80,4 +80,22 @@ describe('карточка ссылки (Open Graph)', () => {
       { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
     expect(r.status).toBe(422)
   })
+
+  // Персонализация: «Голограмма от Анны» открывают охотнее, чем безличное «Вы получили голограмму»
+  it('имя отправителя — в карточке; чистится и экранируется; без имени — как раньше', async () => {
+    s = await startServer()
+    const named = await send('days_7', { lang: 'pl', sender_name: '  <b>Ania</b>\u0007 "x"  ' })
+    const pl = JSON.parse(readFileSync('src/client/i18n/locales/pl.json', 'utf8'))
+    const html = (await get(`${s.base}/m/${named.token}`)).body.toString()
+    const title = meta(html, 'og:title')!
+    expect(title).toBe(pl['view.from'].replace('{name}', '&#60;b&#62;Ania&#60;/b&#62; &#34;x&#34;'))
+    expect(html).not.toContain('<b>Ania')
+    const rec = JSON.parse(readFileSync(join(s.storage, 'messages', `${named.id}.json`), 'utf8'))
+    expect(rec.sender_name).toBe('<b>Ania</b> "x"') // управляющие символы и пробелы по краям — прочь
+    const long = await postForm(`${s.base}/api/v1/messages`, { mode: 'flat', effect_id: 'demon', effect: JSON.stringify(PRESETS.demon), lifetime: 'days_7', sender_name: 'x'.repeat(41) },
+      { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
+    expect(long.status).toBe(422)
+    const plain = await send('days_7', { lang: 'pl' })
+    expect(meta((await get(`${s.base}/m/${plain.token}`)).body.toString(), 'og:title')).toBe(pl['meta.viewerTitle'])
+  })
 })

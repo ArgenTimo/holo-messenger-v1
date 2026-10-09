@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Pesan holo",
   "meta.viewerTitle": "Kamu menerima hologram",
+  "view.from": "Hologram dari {name}",
   "og.description": "Buka tautannya, dan hologram akan muncul tepat di depan Anda",
   "prefs.language": "Bahasa",
   "prefs.toLight": "Tema terang",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Geser video di pratinjau agar wajahmu pas di dalam bentuk",
   "studio.effect": "Efek",
   "studio.lifetime": "Masa aktif tautan",
+  "studio.name": "Namamu (opsional)",
   "studio.back": "Kembali",
   "studio.send": "Kirim",
   "quality.standard": "Standar",

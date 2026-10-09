@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Голо-сообщение",
   "meta.viewerTitle": "Вы получили голограмму",
+  "view.from": "Голограмма от {name}",
   "og.description": "Откройте ссылку — и голограмма появится прямо перед вами",
   "prefs.language": "Язык",
   "prefs.toLight": "Светлая тема",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Двигайте видео пальцем по превью, чтобы лицо встало в форму",
   "studio.effect": "Эффект",
   "studio.lifetime": "Срок жизни ссылки",
+  "studio.name": "Ваше имя (необязательно)",
   "studio.back": "Назад",
   "studio.send": "Отправить",
   "quality.standard": "Обычное",

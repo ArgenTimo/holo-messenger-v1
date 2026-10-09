@@ -42,6 +42,8 @@ export interface MessageRecord {
   recovered?: number
   /** язык интерфейса отправителя: на нём карточка ссылки в мессенджере (получатель скорее всего говорит так же) */
   lang?: import('../shared/locales').Lang
+  /** имя отправителя, если указал: «Голограмма от Анны» в карточке и на заставке */
+  sender_name?: string
 }
 
 export class Store {

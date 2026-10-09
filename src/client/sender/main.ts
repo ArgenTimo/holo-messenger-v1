@@ -436,6 +436,8 @@ $('btn-send').onclick = async () => {
   form.append('effect', JSON.stringify(applyKnobs(state.effectId, state.knobs)))
   form.append('lifetime', $<HTMLSelectElement>('lifetime').value)
   form.append('lang', lang()) // карточка ссылки в мессенджере — на языке отправителя
+  const name = $<HTMLInputElement>('sender-name').value.trim()
+  if (name) form.append('sender_name', name)
   form.append('height_m', height.value)
   form.append('lift_m', lift.value)
   form.append('shape', state.mode === 'flat' ? state.shape : 'silhouette')
@@ -510,6 +512,13 @@ $('btn-copy').onclick = async () => {
 }
 $('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), text: t('share.text'), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
 $('btn-new').onclick = () => { location.href = '/' }
+
+// имя отправителя — запоминается на этом устройстве (localStorage может быть недоступен — тогда просто не запомним)
+{
+  const el = $<HTMLInputElement>('sender-name')
+  try { el.value = localStorage.getItem('holo.name') ?? '' } catch { /* приватный режим */ }
+  el.oninput = () => { try { localStorage.setItem('holo.name', el.value.trim()) } catch { /* не беда */ } }
+}
 
 document.body.dataset.state = 'ready'
 show('record')

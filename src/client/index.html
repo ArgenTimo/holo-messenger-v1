@@ -102,6 +102,10 @@
     </div>
     <div class="effects" id="effects" role="radiogroup" aria-label="Эффект" data-i18n-aria="studio.effect"></div>
     <div class="knobs" id="knobs"></div>
+    <!-- «Голограмма от Анны» открывают охотнее безличного; запоминается на этом устройстве -->
+    <label class="field"><span data-i18n="studio.name">Ваше имя (необязательно)</span>
+      <input id="sender-name" maxlength="40" autocomplete="nickname" enterkeyhint="done">
+    </label>
     <label class="field"><span data-i18n="studio.lifetime">Срок жизни ссылки</span>
       <select id="lifetime">
         <option value="days_7" selected data-i18n="lifetime.days_7">7 дней</option>

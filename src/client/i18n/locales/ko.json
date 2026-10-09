@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "홀로 메시지",
   "meta.viewerTitle": "홀로그램이 도착했습니다",
+  "view.from": "{name}님이 보낸 홀로그램",
   "og.description": "링크를 열면 바로 눈앞에 홀로그램이 나타납니다",
   "prefs.language": "언어",
   "prefs.toLight": "라이트 테마",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "미리보기에서 영상을 드래그해 얼굴을 모양 안에 맞추세요",
   "studio.effect": "효과",
   "studio.lifetime": "링크 유효 기간",
+  "studio.name": "이름 (선택)",
   "studio.back": "뒤로",
   "studio.send": "보내기",
   "quality.standard": "표준",

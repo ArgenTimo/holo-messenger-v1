@@ -42,6 +42,8 @@ export interface Manifest {
   shape?: Shape
   /** необязательное: сдвиг и масштаб видео внутри формы */
   shape_view?: ShapeView
+  /** имя отправителя, если указал (2026-10-09): заставка «Голограмма от …». Необязательное поле */
+  sender_name?: string
 }
 
 export const DEFAULT_GEOMETRY = { grid_w: 128, grid_h: 228, depth_scale: 0.35 }
@@ -89,6 +91,7 @@ export function parseManifest(raw: unknown): Manifest {
   if (m.shape !== undefined && !isShape(m.shape)) errors.push('shape')
   const sv = m.shape_view
   if (sv !== undefined && !(sv && num(sv.x) && num(sv.y) && num(sv.zoom) && Math.abs(sv.x) <= 0.5 && Math.abs(sv.y) <= 0.5 && sv.zoom >= 1 && sv.zoom <= 3)) errors.push('shape_view')
+  if (m.sender_name !== undefined && !(typeof m.sender_name === 'string' && m.sender_name.length <= 40)) errors.push('sender_name')
   if (errors.length) throw new Error(`манифест: неверные поля ${errors.join(', ')}`)
   return m as Manifest
 }

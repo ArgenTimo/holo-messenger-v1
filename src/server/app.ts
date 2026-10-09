@@ -34,6 +34,8 @@ function locale(lang: Lang): Record<string, string> {
   return locales.get(lang)!
 }
 
+const SENDER_NAME_MAX = 40
+
 /** Страница 404 получателя: всё внутри (без сторонних ресурсов, docs/09), тема — по системе */
 const NOT_FOUND_CSS = `:root{--bg:#07090d;--text:#eef3f8;--muted:#8d99a8;--accent:#5ec8ff;--ink:#04121c;color-scheme:dark}@media(prefers-color-scheme:light){:root{--bg:#f3f5f8;--text:#0e1621;--muted:#566272;--accent:#0b84d0;--ink:#fff;color-scheme:light}}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:420px;margin:0 auto;padding:18vh 20px 40px;display:grid;gap:16px;justify-items:center;text-align:center}.coin{width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#bfeeff 0 12%,#2a3038 14% 62%,#7fd8ff 64% 66%,#2a3038 68%);box-shadow:0 0 50px rgba(94,200,255,.35);opacity:.6}h1{font-size:22px;margin:8px 0 0}p{margin:0;color:var(--muted)}.cta{display:inline-block;margin-top:8px;padding:14px 26px;border-radius:999px;background:var(--accent);color:var(--ink);font-weight:600;text-decoration:none}.pitch{font-size:14px}`
 
@@ -200,7 +202,7 @@ export function createApp(cfg: Config) {
     return true
   }
 
-  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean; lang?: Lang }): MessageRecord {
+  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean; lang?: Lang; sender_name?: string }): MessageRecord {
     let token = newToken()
     while (store.tokenTaken(token)) token = newToken()
     return { id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0, created_at: new Date().toISOString(), views: 0, ...fields }
@@ -219,6 +221,10 @@ export function createApp(cfg: Config) {
     const errors: string[] = []
     // язык отправителя — для карточки ссылки; строго по списку языков
     const lang = b.lang === undefined || b.lang === '' ? undefined : isLang(b.lang) ? b.lang : (errors.push('lang: неизвестный язык'), undefined)
+    // имя — что ввёл человек: без управляющих символов и пробелов по краям, не длиннее 40; показывается как текст
+    const sender_name = typeof b.sender_name === 'string' ? b.sender_name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim() : ''
+    if (sender_name.length > SENDER_NAME_MAX) errors.push(`sender_name: не длиннее ${SENDER_NAME_MAX} символов`)
+    const named = sender_name ? { sender_name } : {}
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
     if (!isEffectId(b.effect_id)) errors.push('effect_id: неизвестный эффект')
     let params: unknown
@@ -241,14 +247,14 @@ export function createApp(cfg: Config) {
       if (errors.length) return fail(422, { errors })
       if (draft!.published !== false) return fail(409, { error: 'этот черновик уже отправлен' })
       if (draft!.status === 'failed') return fail(422, { errors: [`preview_id: ${draft!.reason ?? 'обработка не удалась'}`] })
-      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, ...(lang ? { lang } : {}) })!
+      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, ...(lang ? { lang } : {}), ...named })!
       return void sent(res, rec)
     }
 
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true, ...(lang ? { lang } : {}) })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true, ...(lang ? { lang } : {}), ...named })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
@@ -337,6 +343,7 @@ export function createApp(cfg: Config) {
     manifest.geometry.lift_m = r.lift_m ?? 0
     manifest.shape = r.shape ?? 'silhouette'
     manifest.shape_view = r.shape_view ?? DEFAULT_SHAPE_VIEW
+    if (r.sender_name) manifest.sender_name = r.sender_name // необязательное поле: заставка «Голограмма от …»
     const body = JSON.stringify(manifest)
     res.set('Cache-Control', cache)
     res.set('ETag', `"${createHash('sha256').update(body).digest('hex').slice(0, 16)}"`)
@@ -399,15 +406,16 @@ export function createApp(cfg: Config) {
     const lang: Lang = r.lang ?? pickLang(parseAcceptLanguage(req.get('accept-language')))
     const d = { ...locale('en'), ...locale(lang) }
     const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+    const title = r.sender_name ? d['view.from'].replace('{name}', r.sender_name) : d['meta.viewerTitle']
     const og = [
-      ['og:type', 'website'], ['og:site_name', d['meta.senderTitle']], ['og:title', d['meta.viewerTitle']], ['og:description', d['og.description']],
+      ['og:type', 'website'], ['og:site_name', d['meta.senderTitle']], ['og:title', title], ['og:description', d['og.description']],
       ['og:image', `${cfg.publicBaseUrl}/api/v1/bundles/${token}/card.png`], ['og:image:width', String(CARD.w)], ['og:image:height', String(CARD.h)],
       ['og:locale', lang],
     ].map(([k, v]) => `<meta property="${k}" content="${esc(v)}">`).join('') +
       `<meta name="twitter:card" content="summary_large_image"><meta name="description" content="${esc(d['og.description'])}">`
     const out = html
       .replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
-      .replace(/<title[^>]*>[^<]*<\/title>/, `<title data-i18n-title="meta.viewerTitle">${esc(d['meta.viewerTitle'])}</title>`)
+      .replace(/<title[^>]*>[^<]*<\/title>/, `<title data-i18n-title="meta.viewerTitle">${esc(title)}</title>`)
       .replace('</head>', `${og}<meta name="holo-token" content="${token}"><meta name="holo-public" content="${esc(cfg.publicBaseUrl)}"></head>`)
     res.type('html').send(out)
   })

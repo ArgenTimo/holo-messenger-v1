@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Messaggio olografico",
   "meta.viewerTitle": "Hai ricevuto un ologramma",
+  "view.from": "Un ologramma da {name}",
   "og.description": "Apri il link e l'ologramma apparirà proprio davanti a te",
   "prefs.language": "Lingua",
   "prefs.toLight": "Tema chiaro",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Trascina il video nell'anteprima per far entrare il viso nella forma",
   "studio.effect": "Effetto",
   "studio.lifetime": "Durata del link",
+  "studio.name": "Il tuo nome (facoltativo)",
   "studio.back": "Indietro",
   "studio.send": "Invia",
   "quality.standard": "Standard",

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "رسالة هولو",
   "meta.viewerTitle": "وصلك هولوغرام",
+  "view.from": "هولوغرام من {name}",
   "og.description": "افتح الرابط وسيظهر الهولوغرام أمامك مباشرة",
   "prefs.language": "اللغة",
   "prefs.toLight": "المظهر الفاتح",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "اسحب الفيديو في المعاينة ليقع وجهك داخل الشكل",
   "studio.effect": "التأثير",
   "studio.lifetime": "مدة صلاحية الرابط",
+  "studio.name": "اسمك (اختياري)",
   "studio.back": "رجوع",
   "studio.send": "إرسال",
   "quality.standard": "عادية",

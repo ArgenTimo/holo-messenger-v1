@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Tin nhắn holo",
   "meta.viewerTitle": "Bạn nhận được một hologram",
+  "view.from": "Hologram từ {name}",
   "og.description": "Mở liên kết và hình ảnh ba chiều sẽ hiện ra ngay trước mặt bạn",
   "prefs.language": "Ngôn ngữ",
   "prefs.toLight": "Giao diện sáng",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Kéo video trên bản xem trước để đưa khuôn mặt vào trong hình",
   "studio.effect": "Hiệu ứng",
   "studio.lifetime": "Thời hạn liên kết",
+  "studio.name": "Tên của bạn (không bắt buộc)",
   "studio.back": "Quay lại",
   "studio.send": "Gửi",
   "quality.standard": "Tiêu chuẩn",

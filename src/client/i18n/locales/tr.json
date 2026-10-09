@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Holo mesaj",
   "meta.viewerTitle": "Bir hologram aldınız",
+  "view.from": "{name} sana bir hologram gönderdi",
   "og.description": "Bağlantıyı aç, hologram tam önünde belirsin",
   "prefs.language": "Dil",
   "prefs.toLight": "Açık tema",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Yüzünüzü şekle sığdırmak için önizlemede videoyu sürükleyin",
   "studio.effect": "Efekt",
   "studio.lifetime": "Bağlantı süresi",
+  "studio.name": "Adın (isteğe bağlı)",
   "studio.back": "Geri",
   "studio.send": "Gönder",
   "quality.standard": "Standart",

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "ホロメッセージ",
   "meta.viewerTitle": "ホログラムが届きました",
+  "view.from": "{name} からのホログラム",
   "og.description": "リンクを開くと、目の前にホログラムが現れます",
   "prefs.language": "言語",
   "prefs.toLight": "ライトテーマ",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "プレビュー上で動画をドラッグして、顔を形の中に収めてください",
   "studio.effect": "エフェクト",
   "studio.lifetime": "リンクの有効期間",
+  "studio.name": "あなたの名前（任意）",
   "studio.back": "戻る",
   "studio.send": "送信",
   "quality.standard": "標準",

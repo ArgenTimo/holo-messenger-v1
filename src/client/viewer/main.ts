@@ -471,6 +471,8 @@ async function main() {
   }
   bindPanel()
   splash('view.loaded', { progress: 1 })
+  // «Голограмма от Анны» — если отправитель назвался; текстом, не разметкой
+  if (manifest.sender_name) setText($('splash-title'), 'view.from', { name: manifest.sender_name })
   const btn = $<HTMLButtonElement>('btn-view')
   btn.disabled = false
   btn.onclick = () => void view()

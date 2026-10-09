@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Mensaje holográfico",
   "meta.viewerTitle": "Has recibido un holograma",
+  "view.from": "Un holograma de {name}",
   "og.description": "Abre el enlace y el holograma aparecerá justo frente a ti",
   "prefs.language": "Idioma",
   "prefs.toLight": "Tema claro",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Arrastra el video en la vista previa para encajar tu cara en la forma",
   "studio.effect": "Efecto",
   "studio.lifetime": "Duración del enlace",
+  "studio.name": "Tu nombre (opcional)",
   "studio.back": "Atrás",
   "studio.send": "Enviar",
   "quality.standard": "Estándar",

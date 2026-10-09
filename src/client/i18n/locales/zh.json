@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "全息消息",
   "meta.viewerTitle": "你收到了一条全息影像",
+  "view.from": "来自 {name} 的全息影像",
   "og.description": "打开链接，全息影像就会出现在你面前",
   "prefs.language": "语言",
   "prefs.toLight": "浅色主题",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "在预览中拖动视频，让脸部位于形状内",
   "studio.effect": "特效",
   "studio.lifetime": "链接有效期",
+  "studio.name": "你的名字（可选）",
   "studio.back": "返回",
   "studio.send": "发送",
   "quality.standard": "标准",

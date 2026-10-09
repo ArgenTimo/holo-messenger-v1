@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Holo message",
   "meta.viewerTitle": "You've received a hologram",
+  "view.from": "A hologram from {name}",
   "og.description": "Open the link and the hologram will appear right in front of you",
   "prefs.language": "Language",
   "prefs.toLight": "Light theme",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Drag the video on the preview to fit your face into the shape",
   "studio.effect": "Effect",
   "studio.lifetime": "Link lifetime",
+  "studio.name": "Your name (optional)",
   "studio.back": "Back",
   "studio.send": "Send",
   "quality.standard": "Standard",

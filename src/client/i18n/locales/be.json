@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Гола-паведамленне",
   "meta.viewerTitle": "Вы атрымалі галаграму",
+  "view.from": "Галаграма ад {name}",
   "og.description": "Адкрыйце спасылку — і галаграма з'явіцца проста перад вамі",
   "prefs.language": "Мова",
   "prefs.toLight": "Светлая тэма",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "Перасоўвайце відэа пальцам на прэв’ю, каб твар змясціўся ў форму",
   "studio.effect": "Эфект",
   "studio.lifetime": "Тэрмін дзеяння спасылкі",
+  "studio.name": "Ваша імя (неабавязкова)",
   "studio.back": "Назад",
   "studio.send": "Адправіць",
   "quality.standard": "Звычайная",

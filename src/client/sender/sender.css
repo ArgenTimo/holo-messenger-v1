@@ -55,3 +55,4 @@ a.button { display: inline-flex; align-items: center; justify-content: center; f
 /* одна строка «что это» на первом экране; при записи и после — убирается */
 .pitch { margin: -8px 0 0; color: var(--muted); font-size: 15px; text-align: center; max-width: 340px; }
 body:not([data-state="ready"]) .pitch { display: none; }
+.field input[type=text], .field input:not([type]) { font: inherit; color: var(--text); background: var(--fill); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "హోలో మెసేజ్",
   "meta.viewerTitle": "మీకు ఒక హోలోగ్రామ్ వచ్చింది",
+  "view.from": "{name} నుండి హోలోగ్రామ్",
   "og.description": "లింక్ తెరవండి — హోలోగ్రామ్ నేరుగా మీ ముందు కనిపిస్తుంది",
   "prefs.language": "భాష",
   "prefs.toLight": "లైట్ థీమ్",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "ముఖం ఆకారంలో సరిపోయేలా ప్రివ్యూలో వీడియోను లాగండి",
   "studio.effect": "ఎఫెక్ట్",
   "studio.lifetime": "లింక్ గడువు",
+  "studio.name": "మీ పేరు (ఐచ్ఛికం)",
   "studio.back": "వెనుకకు",
   "studio.send": "పంపండి",
   "quality.standard": "సాధారణ",

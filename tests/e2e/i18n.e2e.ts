@@ -52,6 +52,17 @@ describe('языки и тема', () => {
     }
   })
 
+  it('имя отправителя — на заставке получателя: «Голограмма от …», текстом', async () => {
+    const r = await postForm(`${s.base}/api/v1/messages`, { mode: 'flat', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7', sender_name: 'Аня <i>' },
+      { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
+    await waitStatus(s.base, r.json.id, (j) => j.status === 'ready')
+    const page = await (await phoneContext(browser)).newPage()
+    await page.goto(`${s.base}/m/${r.json.token}`)
+    await page.waitForFunction(() => document.body.dataset.state === 'splash')
+    expect(await page.textContent('#splash-title')).toBe(dict('ru')['view.from'].replace('{name}', 'Аня <i>'))
+    expect(await page.$('#splash-title i'), 'имя — текст, не разметка').toBeNull()
+  })
+
   it('незнакомый язык браузера — английский', async () => {
     const page = await (await phoneContext(browser, { locale: 'sv-SE' })).newPage()
     await page.goto(s.base + '/')

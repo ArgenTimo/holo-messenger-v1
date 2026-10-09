@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "ہولو میسج",
   "meta.viewerTitle": "آپ کو ایک ہولوگرام ملا ہے",
+  "view.from": "{name} کی طرف سے ہولوگرام",
   "og.description": "لنک کھولیں — اور ہولوگرام بالکل آپ کے سامنے نظر آئے گا",
   "prefs.language": "زبان",
   "prefs.toLight": "لائٹ تھیم",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "چہرہ شکل میں فٹ کرنے کے لیے پری ویو پر ویڈیو کو گھسیٹیں",
   "studio.effect": "ایفیکٹ",
   "studio.lifetime": "لنک کی مدت",
+  "studio.name": "آپ کا نام (اختیاری)",
   "studio.back": "واپس",
   "studio.send": "بھیجیں",
   "quality.standard": "عام",

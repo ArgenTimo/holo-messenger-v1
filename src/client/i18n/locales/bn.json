@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "হোলো মেসেজ",
   "meta.viewerTitle": "আপনি একটি হলোগ্রাম পেয়েছেন",
+  "view.from": "{name}-এর কাছ থেকে হলোগ্রাম",
   "og.description": "লিংকটি খুলুন — হলোগ্রাম ঠিক আপনার সামনে দেখা দেবে",
   "prefs.language": "ভাষা",
   "prefs.toLight": "লাইট থিম",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "মুখ আকারের মধ্যে বসাতে প্রিভিউতে ভিডিও টেনে সরান",
   "studio.effect": "ইফেক্ট",
   "studio.lifetime": "লিংকের মেয়াদ",
+  "studio.name": "আপনার নাম (ঐচ্ছিক)",
   "studio.back": "ফিরে যান",
   "studio.send": "পাঠান",
   "quality.standard": "সাধারণ",

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "होलो मेसेज",
   "meta.viewerTitle": "तुम्हाला एक होलोग्राम मिळाला आहे",
+  "view.from": "{name} कडून होलोग्राम",
   "og.description": "लिंक उघडा — आणि होलोग्राम थेट तुमच्या समोर दिसेल",
   "prefs.language": "भाषा",
   "prefs.toLight": "लाइट थीम",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "चेहरा आकारात बसवण्यासाठी प्रीव्ह्यूवर व्हिडिओ ओढा",
   "studio.effect": "इफेक्ट",
   "studio.lifetime": "लिंकची मुदत",
+  "studio.name": "तुमचे नाव (ऐच्छिक)",
   "studio.back": "मागे",
   "studio.send": "पाठवा",
   "quality.standard": "साधारण",

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "ஹோலோ மெசேஜ்",
   "meta.viewerTitle": "உங்களுக்கு ஒரு ஹோலோகிராம் வந்துள்ளது",
+  "view.from": "{name} அனுப்பிய ஹோலோகிராம்",
   "og.description": "இணைப்பைத் திறங்கள் — ஹோலோகிராம் உங்கள் முன்னே தோன்றும்",
   "prefs.language": "மொழி",
   "prefs.toLight": "லைட் தீம்",
@@ -41,6 +42,7 @@
   "studio.shapeHint": "முகம் வடிவத்துக்குள் பொருந்த, ப்ரிவ்யூவில் வீடியோவை இழுங்கள்",
   "studio.effect": "எஃபெக்ட்",
   "studio.lifetime": "லிங்க் காலாவதி",
+  "studio.name": "உங்கள் பெயர் (விருப்பம்)",
   "studio.back": "பின்செல்",
   "studio.send": "அனுப்பு",
   "quality.standard": "சாதாரண",
