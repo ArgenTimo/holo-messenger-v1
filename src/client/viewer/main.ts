@@ -374,6 +374,7 @@ async function view() {
       player.pause()
       $('overlay').hidden = true
       $('screen-splash').hidden = false
+      $('btn-view').hidden = true // повторное нажатие ничего не изменит
       splash('3D-графика в этом браузере сейчас отключена — голограмму показать не получится. Перезапустите браузер или откройте ссылку на телефоне.', { reply: true })
       setState('error')
       return

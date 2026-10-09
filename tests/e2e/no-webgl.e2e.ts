@@ -30,6 +30,7 @@ describe('нет WebGL', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'error', null, { timeout: 15000 })
     expect(await page.isVisible('#splash-status')).toBe(true)
     expect(await page.textContent('#splash-status')).toMatch(/3D-графика/)
+    expect(await page.isVisible('#btn-view')).toBe(false) // повторное нажатие не поможет — кнопки нет
     await sleep(500)
     expect(await page.evaluate(() => (window as any).__holo.player.video.paused)).toBe(true) // без звука в пустоту
   })
