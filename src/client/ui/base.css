@@ -26,3 +26,4 @@ h1 { font-size: 22px; margin: 8px 0 0; font-weight: 650; text-align: center; }
 .error { color: var(--danger); text-align: center; min-height: 1.4em; margin: 0; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; width: 100%; }
 .row > button { flex: 1 1 0; min-width: 0; }
+[hidden] { display: none !important; }
