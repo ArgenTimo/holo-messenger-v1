@@ -366,7 +366,18 @@ async function view() {
   $('overlay').hidden = false
   await player.initAudio()
   if (!renderer) {
-    renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('stage'), antialias: true, alpha: true })
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('stage'), antialias: true, alpha: true })
+    } catch (e) {
+      // браузер отключил 3D (сбой GPU-процесса, старый драйвер): иначе — звук без картинки и ни слова почему
+      report('webgl', { msg: String((e as Error)?.message).slice(0, 200) })
+      player.pause()
+      $('overlay').hidden = true
+      $('screen-splash').hidden = false
+      splash('3D-графика в этом браузере сейчас отключена — голограмму показать не получится. Перезапустите браузер или откройте ссылку на телефоне.', { reply: true })
+      setState('error')
+      return
+    }
     // шейдер не собрался (iPhone: другой компилятор) — голограммы нет, а остальная сцена есть; узнать об этом иначе нельзя
     renderer.debug.onShaderError = (gl, program, vs, fs) => {
       const log = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].filter(Boolean).join(' | ').slice(0, 1500)
