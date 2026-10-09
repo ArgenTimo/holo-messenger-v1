@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execSync } from 'node:child_process'
 import type { Browser, Page } from 'playwright-core'
 import { startServer, getJson, waitStatus, type RunningServer } from '../helpers/server'
-import { applyKnobs } from '../../src/shared/effects'
+import { applyKnobs, EFFECT_KNOBS } from '../../src/shared/effects'
 import { launch, phoneContext, sleep } from './browser'
 
 const STILL_T = 2.0
@@ -56,10 +56,15 @@ describe('S4 студия эффектов', () => {
     const ids = await page.$$eval('#effects [data-effect]', (b) => b.map((x) => (x as HTMLElement).dataset.effect))
     // было 6 (docs/07); с 2026-10-09 — ещё 8 из студии holo-effects
     expect(ids).toEqual((await import('../../src/shared/effects')).EFFECT_IDS)
-    expect(await page.$$eval('#knobs input[type=range]', (x) => x.length)).toBe(3)
+    // у каждого эффекта свои три ползунка + общий «Цвет» (просьба 2026-10-09)
+    expect(await page.$$eval('#knobs input[type=range]', (x) => x.length)).toBe(4)
+    const labels = () => page.$$eval('#fx-knobs label', (x) => x.map((l) => l.textContent))
+    const classic = await labels()
     const a = await still(page)
     await page.click('[data-effect="demon"]')
     const b = await still(page)
+    expect(await labels()).toEqual(EFFECT_KNOBS.demon.map((k) => k.label))
+    expect(await labels()).not.toEqual(classic)
     expect(meanDiff(a, b)).toBeGreaterThan(10)
     expect(errors).toEqual([])
   })
@@ -67,16 +72,16 @@ describe('S4 студия эффектов', () => {
   it('выбранный в студии эффект совпадает с тем, что видит получатель (один кадр, два снимка)', async () => {
     const { page } = await recordAndOpenStudio()
     await page.click('[data-effect="demon"]')
-    await page.fill('#knob-intensity', '0.8')
-    await page.dispatchEvent('#knob-intensity', 'input')
+    await page.fill('#knob-fx-heat', '0.8')
+    await page.dispatchEvent('#knob-fx-heat', 'input')
     await page.fill('#knob-hue', '0.15')
     await page.dispatchEvent('#knob-hue', 'input')
     const studioDemon = await still(page)
     await page.click('[data-effect="hologram_classic"]')
     const studioClassic = await still(page)
     await page.click('[data-effect="demon"]')
-    await page.fill('#knob-intensity', '0.8')
-    await page.dispatchEvent('#knob-intensity', 'input')
+    await page.fill('#knob-fx-heat', '0.8')
+    await page.dispatchEvent('#knob-fx-heat', 'input')
 
     await page.click('#btn-send')
     await page.waitForFunction(() => document.body.dataset.state === 'ready-sent', null, { timeout: 60000 })
@@ -85,7 +90,7 @@ describe('S4 студия эффектов', () => {
     // в манифест ушли ровно числа ползунков
     const m = await getJson(`${s.base}/api/v1/bundles/${token}/manifest.json`)
     expect(m.json.effect.id).toBe('demon')
-    const expected = applyKnobs('demon', { intensity: 0.8, interference: 0.5, hue: 0.15 })
+    const expected = applyKnobs('demon', { hue: 0.15, fx: { heat: 0.8 } })
     for (const [k, v] of Object.entries(expected)) {
       if (Array.isArray(v)) v.forEach((c, i) => expect(m.json.effect.params[k][i]).toBeCloseTo(c, 6))
       else expect(m.json.effect.params[k]).toBeCloseTo(v as number, 6)

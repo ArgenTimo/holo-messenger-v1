@@ -28,12 +28,9 @@ export class VolumePreview {
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
     this.controls.enablePan = false
-    this.controls.autoRotate = true
-    this.controls.autoRotateSpeed = 3
+    // без автоповорота (просьба 2026-10-09): крутит только палец
     this.controls.minDistance = 0.3
     this.controls.maxDistance = 3
-    // взял пальцем — автоповорот больше не мешает
-    this.controls.addEventListener('start', () => { this.controls.autoRotate = false })
     new ResizeObserver(() => this.resize()).observe(container)
     this.resize()
     this.renderer.setAnimationLoop(() => {
@@ -71,11 +68,10 @@ export class VolumePreview {
     // начинаем под углом, чтобы объём читался сразу, а не после первого поворота
     this.camera.position.set(Math.sin(0.6), 0.12, Math.cos(0.6))
     this.reframe()
-    this.controls.autoRotate = true
     this.controls.update()
     this.holo?.startIntro(performance.now() / 1000) // отправитель видит появление, как у получателя
     this.running = true
-    void v.play().catch(() => {})
+    if (!this.paused) void v.play().catch(() => {})
   }
 
   private build() {
@@ -139,7 +135,14 @@ export class VolumePreview {
   effectIndex() { return this.holo?.material.uniforms.uEffect.value }
 
   pause() { this.running = false; this.video?.pause() }
-  resume() { if (this.holo) { this.running = true; void this.video?.play().catch(() => {}) } }
+  resume() { if (this.holo) { this.running = true; if (!this.paused) void this.video?.play().catch(() => {}) } }
+  /** Кнопка паузы студии: видео стоит, сцена (эффекты, вращение пальцем) живёт */
+  paused = false
+  setPaused(p: boolean) {
+    this.paused = p
+    if (p) this.video?.pause()
+    else if (this.running) void this.video?.play().catch(() => {})
+  }
 
   dispose() {
     this.running = false

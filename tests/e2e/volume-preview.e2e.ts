@@ -15,7 +15,7 @@ describe('превью объёма в студии', () => {
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('«Объёмный» → полоса «Строим объём» → 3D, который крутится → эффект меняется на готовом объёме → отправка без повторной загрузки', async () => {
+  it('«Объёмный» → полоса «Строим объём» → 3D: пауза, без автоповорота, крутит палец → эффект меняется на готовом объёме → отправка без повторной загрузки', async () => {
     const page = await (await phoneContext(browser)).newPage()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -39,6 +39,23 @@ describe('превью объёма в студии', () => {
     await page.waitForFunction(() => (window as any).__holo.volume?.frames > 10, null, { timeout: 60000 })
     expect(await page.isHidden('#volume-progress')).toBe(true)
     expect(await page.evaluate(() => (window as any).__holo.volume.manifest.mode)).toBe('volumetric')
+
+    // само не крутится (просьба 2026-10-09: «убери вращение при настройке»)
+    const still0 = await page.evaluate(() => (window as any).__holo.volume.camera.position.toArray())
+    await sleep(800)
+    const still1 = await page.evaluate(() => (window as any).__holo.volume.camera.position.toArray())
+    expect(Math.hypot(still1[0] - still0[0], still1[2] - still0[2])).toBeLessThan(1e-4)
+    // пауза тут же, на превью: видео стоит, сцена живёт; второе нажатие — дальше
+    await page.click('#btn-preview-pause')
+    const t0 = await page.evaluate(() => (window as any).__holo.volume.video.currentTime)
+    const f0 = await page.evaluate(() => (window as any).__holo.volume.frames)
+    await sleep(800)
+    expect(await page.evaluate(() => (window as any).__holo.volume.video.paused)).toBe(true)
+    expect(await page.evaluate(() => (window as any).__holo.volume.video.currentTime)).toBe(t0)
+    await page.waitForFunction((f0) => (window as any).__holo.volume.frames > f0, f0, { timeout: 20000 }) // сцена рисуется и на паузе
+    expect(await page.getAttribute('#btn-preview-pause', 'aria-label')).toBe('Продолжить')
+    await page.click('#btn-preview-pause')
+    await page.waitForFunction(() => !(window as any).__holo.volume.video.paused)
 
     // пощупать: палец по превью вращает камеру
     const before = await page.evaluate(() => (window as any).__holo.volume.camera.position.toArray())

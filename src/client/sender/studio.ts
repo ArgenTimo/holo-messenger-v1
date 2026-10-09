@@ -1,6 +1,6 @@
 // Студия эффектов (docs/07): лента пресетов, три ползунка, превью вживую на записанном кружке тем же шейдером.
 import * as THREE from 'three'
-import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_LABELS, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
+import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_KNOBS, EFFECT_LABELS, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { DEFAULT_HEIGHT_M } from '../../shared/manifest'
 import { createHologramMaterial, setEffect, setRawCrop, setShape, setShapeView } from '../scene/hologram-material'
 import type { Shape, ShapeView } from '../../shared/manifest'
@@ -15,19 +15,17 @@ export interface Studio {
   /** кадр: 0 — весь, 1 — заполнение (как у воркера) */
   setFrameZoom(zoom: number): void
   pause(): void
+  /** кнопка паузы: видео и звук стоят, эффект живёт */
+  setPaused(p: boolean): void
 }
 
-const KNOBS: { key: keyof StudioKnobs; label: string; min: number; max: number; step: number }[] = [
-  { key: 'intensity', label: 'Интенсивность', min: 0, max: 1, step: 0.01 },
-  { key: 'interference', label: 'Помехи', min: 0, max: 1, step: 0.01 },
-  { key: 'hue', label: 'Цвет', min: -0.5, max: 0.5, step: 0.01 },
-]
 
 export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsEl: HTMLElement, onChange: (id: EffectId, knobs: StudioKnobs) => void): Studio {
   let effectId: EffectId = DEFAULT_EFFECT
   const knobs: StudioKnobs = { ...NEUTRAL_KNOBS }
   let heightM = DEFAULT_HEIGHT_M
   let frameZoom = 0
+  let paused = false
 
   const video = document.createElement('video')
   video.playsInline = true
@@ -75,7 +73,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
       b.classList.toggle('selected', on)
       b.setAttribute('aria-checked', String(on))
     }
-    onChange(effectId, { ...knobs })
+    onChange(effectId, { ...knobs, fx: { ...knobs.fx } })
   }
 
   // лента пресетов
@@ -84,23 +82,32 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     b.dataset.effect = id
     b.textContent = EFFECT_LABELS[id]
     b.setAttribute('role', 'radio')
-    b.onclick = () => { effectId = id; apply() }
+    b.onclick = () => { if (effectId !== id) { effectId = id; knobs.fx = {}; renderFxKnobs() } apply() }
     effectsEl.append(b)
   }
-  // три ползунка, не больше
-  for (const k of KNOBS) {
+  // у каждого эффекта свои три ползунка (середина — пресет); «Цвет» — общий, под ними
+  const fxEl = document.createElement('div')
+  fxEl.id = 'fx-knobs'
+  knobsEl.append(fxEl)
+  const range = (id: string, text: string, min: number, max: number, value: number, onInput: (v: number) => void) => {
     const label = document.createElement('label')
     label.className = 'field'
-    label.textContent = k.label
+    label.textContent = text
     const input = document.createElement('input')
     input.type = 'range'
-    input.id = `knob-${k.key}`
-    input.min = String(k.min); input.max = String(k.max); input.step = String(k.step)
-    input.value = String(NEUTRAL_KNOBS[k.key])
-    input.oninput = () => { (knobs as unknown as Record<string, number>)[k.key] = Number(input.value); apply() }
+    input.id = id
+    input.min = String(min); input.max = String(max); input.step = '0.01'
+    input.value = String(value)
+    input.oninput = () => onInput(Number(input.value))
     label.append(input)
-    knobsEl.append(label)
+    return label
   }
+  const renderFxKnobs = () => {
+    fxEl.replaceChildren(...EFFECT_KNOBS[effectId].map((k) =>
+      range(`knob-fx-${k.key}`, k.label, 0, 1, knobs.fx?.[k.key] ?? 0.5, (v) => { knobs.fx = { ...knobs.fx, [k.key]: v }; apply() })))
+  }
+  renderFxKnobs()
+  knobsEl.append(range('knob-hue', 'Цвет', -0.5, 0.5, NEUTRAL_KNOBS.hue, (v) => { knobs.hue = v; apply() }))
 
   // ---- голос: сила, высота, пространство — свой блок (три ползунка эффекта по docs/07 — отдельно) ----
   const voiceEl = document.createElement('div')
@@ -175,12 +182,17 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
         hooks.studioReady = true
       }, { once: true })
       running = true
-      void video.play().catch(() => {})
+      if (!paused) void video.play().catch(() => {})
     },
     setHeight(m) { heightM = m; rebuild() },
     setShape(shape) { setShape(material, shape) },
     setShapeView(view) { setShapeView(material, view) },
     setFrameZoom(z) { frameZoom = z; if (video.videoWidth) setRawCrop(material, video.videoWidth, video.videoHeight, z) },
     pause() { running = false; video.pause() },
+    setPaused(p) {
+      paused = p
+      if (p) video.pause()
+      else if (running) void video.play().catch(() => {})
+    },
   }
 }

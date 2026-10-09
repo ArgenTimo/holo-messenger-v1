@@ -130,11 +130,24 @@ $('btn-rerecord').onclick = () => {
   document.body.dataset.state = 'ready'
 }
 
+// Пауза превью — одна кнопка на оба превью (плоское и объёмное): видео и звук стоят, эффект живёт
+let previewPaused = false
+function setPreviewPaused(p: boolean) {
+  previewPaused = p
+  studio?.setPaused(p)
+  volume?.setPaused(p)
+  const b = $('btn-preview-pause')
+  b.textContent = p ? '▶' : '⏸'
+  b.setAttribute('aria-label', p ? 'Продолжить' : 'Пауза')
+}
+$('btn-preview-pause').onclick = () => setPreviewPaused(!previewPaused)
+
 $('btn-next').onclick = () => {
   if (!state.recording) return
   recorded.pause()
   show('studio')
   studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs; volume?.setEffect(currentEffect()) })
+  setPreviewPaused(false) // в студию — всегда с движением
   studio.setSource(state.recording.blob, state.facing === 'user')
   studio.setHeight(Number($<HTMLInputElement>('height').value))
   studio.setShape(state.shape)
@@ -265,6 +278,7 @@ async function showMode() {
   volume?.pause()
   if (!useDraft) return
   volume ??= new VolumePreview($('volume-preview'))
+  volume.setPaused(previewPaused)
   ;((window as any).__holo ??= {}).volume = volume
   const rec = state.recording!
   const d = state.drafts[draftKey(mode)]

@@ -45,3 +45,6 @@
 .knobs-title { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .knob-value { color: var(--text); font-variant-numeric: tabular-nums; }
 .studio-fit .wide { grid-column: 1 / -1; }
+/* пауза превью — в углу, поверх обоих превью и полосы прогресса не закрывает */
+.preview-pause { position: absolute; left: 8px; bottom: 8px; z-index: 3; width: 44px; height: 44px; padding: 0; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.55); color: #fff; font-size: 18px; line-height: 1; }

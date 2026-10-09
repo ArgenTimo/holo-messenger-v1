@@ -232,14 +232,37 @@ export function validateEffectParams(p: unknown): string[] {
   return errors
 }
 
-// ---- Студия: три ползунка поверх пресета (docs/07-effects.md, «три ползунка, не больше») ----
+// ---- Студия: у каждого эффекта три своих ползунка + общий «Цвет» (просьба 2026-10-09; docs/07 — «три ползунка») ----
+
+type ScalableKey = keyof typeof PARAM_RANGES | keyof typeof OPTIONAL_RANGES
+/** Ползунок эффекта: 0..1, середина — пресет; двигает свои параметры от 0 до двойного пресетного значения */
+export interface EffectKnob { key: string; label: string; params: ScalableKey[] }
+
+const k = (key: string, label: string, ...params: ScalableKey[]): EffectKnob => ({ key, label, params })
+export const EFFECT_KNOBS: Record<EffectId, EffectKnob[]> = {
+  hologram_classic: [k('lines', 'Полосы развёртки', 'scanline_strength'), k('flicker', 'Мерцание', 'flicker', 'glitch_rate', 'noise'), k('rim', 'Свечение контура', 'rim')],
+  hologram_warm: [k('lines', 'Полосы развёртки', 'scanline_strength'), k('flicker', 'Мерцание', 'flicker', 'glitch_rate', 'noise'), k('rim', 'Мягкое свечение', 'rim')],
+  demon: [k('heat', 'Жар', 'heat', 'heat_height'), k('embers', 'Угли и искры', 'p1_rate', 'sparks'), k('rage', 'Ярость', 'glitch_rate', 'flicker', 'chroma_shift', 'rim')],
+  ghost: [k('wobble', 'Колыхание', 'wobble'), k('presence', 'Плотность', 'opacity'), k('dust', 'Пыль', 'p1_rate')],
+  vhs: [k('noise', 'Шум плёнки', 'noise'), k('bleed', 'Расслоение цвета', 'chroma_shift'), k('tracking', 'Срывы', 'glitch_rate', 'flicker')],
+  clean: [k('rim', 'Контур', 'rim'), k('lines', 'Полосы', 'scanline_strength'), k('presence', 'Плотность', 'opacity')],
+  smolder: [k('crust', 'Корка', 'char'), k('glow', 'Тление трещин', 'char_glow'), k('smoke', 'Угли и дым', 'p1_rate', 'p2_rate', 'heat')],
+  burn: [k('char', 'Обугливание', 'char', 'char_glow'), k('dissolve', 'Сгорание', 'dissolve'), k('flame', 'Пламя', 'p1_rate', 'p2_rate', 'heat')],
+  ash: [k('dissolve', 'Рассыпание', 'dissolve'), k('flakes', 'Хлопья', 'p1_rate'), k('rim', 'Светлый край', 'rim')],
+  ice: [k('frost', 'Иней', 'frost'), k('snow', 'Снег', 'p1_rate'), k('rim', 'Холодный контур', 'rim')],
+  electric: [k('arcs', 'Молнии', 'arcs'), k('jitter', 'Дрожание', 'glitch_rate', 'flicker', 'chroma_shift'), k('sparks', 'Искры', 'p1_rate')],
+  gold: [k('metal', 'Металл', 'metal'), k('dust', 'Золотая пыль', 'p1_rate'), k('rim', 'Блеск контура', 'rim')],
+  digital: [k('pixel', 'Пикселизация', 'pixel'), k('block', 'Размер пикселя', 'pixel_px'), k('rain', 'Падающие пиксели', 'p1_rate', 'scanline_strength')],
+  holo_rain: [k('rain', 'Дождь', 'rain'), k('lines', 'Полосы развёртки', 'scanline_strength'), k('flicker', 'Мерцание', 'flicker', 'glitch_rate')],
+}
 
 export interface StudioKnobs {
-  intensity: number // 0..1, 0.5 — как в пресете
-  interference: number // 0..1, 0.5 — как в пресете
-  hue: number // -0.5..0.5, сдвиг оттенка тонировки, 0 — как в пресете
+  /** -0.5..0.5, сдвиг оттенка тонировки, 0 — как в пресете */
+  hue: number
+  /** ползунки эффекта (EFFECT_KNOBS[id], ключ → 0..1); нет ключа — 0,5, как в пресете */
+  fx?: Record<string, number>
   // голос — отдельные регуляторы (2026-10-09)
-  /** сила эффекта голоса 0..1; не задана — как в пресете (с учётом «Помех») */
+  /** сила эффекта голоса 0..1; не задана — как в пресете */
   voiceStrength?: number
   /** высота голоса, полутоны −8..8 */
   voicePitch?: number
@@ -247,7 +270,7 @@ export interface StudioKnobs {
   voiceSpace?: number
 }
 
-export const NEUTRAL_KNOBS: StudioKnobs = { intensity: 0.5, interference: 0.5, hue: 0 }
+export const NEUTRAL_KNOBS: StudioKnobs = { hue: 0 }
 
 const clamp = (v: number, [lo, hi]: Range) => Math.min(hi, Math.max(lo, v))
 
@@ -264,26 +287,22 @@ function rotateHue([r, g, b]: [number, number, number], turn: number): [number, 
   return [out[0], out[1], out[2]]
 }
 
-/** Пресет + три ползунка → полный набор чисел, который уходит в манифест. */
+/** Пресет + ползунки эффекта + цвет + голос → полный набор чисел, который уходит в манифест. */
 export function applyKnobs(id: EffectId, knobs: StudioKnobs): EffectParams {
   const p: EffectParams = { ...PRESETS[id], tint: [...PRESETS[id].tint] as [number, number, number], ...(PRESETS[id].tint2 ? { tint2: [...PRESETS[id].tint2!] as [number, number, number] } : {}) }
-  const i = knobs.intensity * 2 // 0..2, 1 — пресет
-  const n = knobs.interference * 2
-  p.opacity = clamp(p.opacity * (0.6 + 0.4 * i), PARAM_RANGES.opacity)
-  p.rim = clamp(p.rim * i, PARAM_RANGES.rim)
-  p.scanline_strength = clamp(p.scanline_strength * i, PARAM_RANGES.scanline_strength)
-  p.flicker = clamp(p.flicker * n, PARAM_RANGES.flicker)
-  p.glitch_rate = clamp(p.glitch_rate * n, PARAM_RANGES.glitch_rate)
-  p.noise = clamp(p.noise * n, PARAM_RANGES.noise)
-  p.audio_artifact = clamp(p.audio_artifact * n, PARAM_RANGES.audio_artifact)
-  p.chroma_shift = clamp(p.chroma_shift * n, PARAM_RANGES.chroma_shift)
-  // новые параметры — только если они есть у пресета (старые сообщения и пресеты без них не меняются)
-  const scale = (k: keyof typeof OPTIONAL_RANGES, f: number) => {
-    const v = (p as unknown as Record<string, number | undefined>)[k]
-    if (v !== undefined) (p as unknown as Record<string, number>)[k] = clamp(v * f, OPTIONAL_RANGES[k])
+  const rec = p as unknown as Record<string, number | undefined>
+  for (const knob of EFFECT_KNOBS[id]) {
+    const v = knobs.fx?.[knob.key]
+    if (v === undefined || v === 0.5) continue
+    const f = Math.min(1, Math.max(0, v)) * 2 // 0..2, 1 — пресет
+    for (const key of knob.params) {
+      const base = rec[key]
+      if (base === undefined) continue // параметра нет у пресета — не появляется
+      const range = key in PARAM_RANGES ? PARAM_RANGES[key as keyof typeof PARAM_RANGES] : OPTIONAL_RANGES[key as keyof typeof OPTIONAL_RANGES]
+      // плотность — не до нуля: пустое сообщение никому не нужно
+      rec[key] = clamp(key === 'opacity' ? base * (0.5 + 0.5 * f) : base * f, range)
+    }
   }
-  for (const k of ['char_glow', 'heat', 'frost', 'metal', 'arcs', 'p1_rate', 'p2_rate'] as const) scale(k, i)
-  for (const k of ['pixel', 'rain', 'dissolve', 'wobble'] as const) scale(k, n)
   if (knobs.hue !== 0) {
     p.tint = rotateHue(p.tint, knobs.hue)
     if (p.tint2) p.tint2 = rotateHue(p.tint2, knobs.hue)
