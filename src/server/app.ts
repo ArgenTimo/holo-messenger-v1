@@ -9,7 +9,7 @@ import type { Config } from './config'
 import { Store, type MessageRecord } from './store'
 import { Queue, CANCELLED } from './queue'
 import { sweep, isExpired, expire } from './lifecycle'
-import { RateLimiter, clientAddress, isPrivateAddress } from './limits'
+import { RateLimiter, clientAddress, isPrivateAddress, limitKey } from './limits'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
 import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
 import { DEFAULT_EFFECT, PRESETS, isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
@@ -78,7 +78,9 @@ export function createApp(cfg: Config) {
   const upload = multer({ dest: store.uploadsDir, limits: { fileSize: cfg.maxUploadMb * 1024 * 1024, files: 1, fields: 24 } })
   const publicUrl = (token: string) => `${cfg.publicBaseUrl}/m/${token}`
 
-  const withUpload = (handler: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler => (req, res, next) => {
+  const withUpload = (handler: (req: express.Request, res: express.Response) => Promise<void>, kind?: 'message' | 'draft'): express.RequestHandler => (req, res, next) => {
+    // уже за лимитом — отказ до приёма файла (засчитывает потом gate, после разбора формы)
+    if (kind && overLimitBeforeUpload(req, res, kind)) return
     upload.single('video')(req, res, (err: unknown) => {
       if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
         res.status(413).json({ error: `файл больше ${cfg.maxUploadMb} МБ` })
@@ -96,8 +98,9 @@ export function createApp(cfg: Config) {
   const jobOwner = new Map<string, string>() // id обработки → адрес, только в памяти
   /** Можно ли этому адресу ещё одно сообщение/черновик. Нельзя — 429 уже отправлен, вернёт null. */
   function gate(req: express.Request, fail: Fail, kind: 'message' | 'draft', makesJob: boolean): string | null {
-    const addr = clientAddress(req.socket.remoteAddress, req.get('x-forwarded-for'))
-    if (!L.lan && isPrivateAddress(addr)) return addr
+    const ip = clientAddress(req.socket.remoteAddress, req.get('x-forwarded-for'))
+    if (!L.lan && isPrivateAddress(ip)) return ip
+    const addr = limitKey(ip)
     if (makesJob) {
       let active = 0
       for (const [id, a] of jobOwner) if (a === addr) { if (queue.isBusy(id)) active++; else jobOwner.delete(id) }
@@ -109,6 +112,16 @@ export function createApp(cfg: Config) {
       return null
     }
     return addr
+  }
+
+  function overLimitBeforeUpload(req: express.Request, res: express.Response, kind: 'message' | 'draft'): boolean {
+    const ip = clientAddress(req.socket.remoteAddress, req.get('x-forwarded-for'))
+    if (!L.lan && isPrivateAddress(ip)) return false
+    const r = (kind === 'message' ? messageLimit : draftLimit).peek(limitKey(ip))
+    if (r.ok) return false
+    res.set({ 'Retry-After': String(r.retryAfterS), Connection: 'close' })
+    res.status(429).json({ error: `слишком много с вашего адреса — попробуйте через ${Math.ceil(r.retryAfterS / 60)} мин`, code: 'rate_limited', retry_after_s: r.retryAfterS })
+    return true
   }
 
   type Fail = (status: number, body: object) => void
@@ -235,7 +248,7 @@ export function createApp(cfg: Config) {
     queue.push(rec.id)
     jobOwner.set(rec.id, addr)
     sent(res, rec)
-  }))
+  }, 'message'))
 
   // ---------- черновик: объём строится до отправки, отправитель видит результат ----------
   app.post('/api/v1/previews', withUpload(async (req, res) => {
@@ -258,7 +271,7 @@ export function createApp(cfg: Config) {
     queue.push(rec.id)
     jobOwner.set(rec.id, addr)
     res.status(202).json({ id: rec.id, status: rec.status })
-  }))
+  }, 'draft'))
 
   // Студия отменяет черновики, которые человек уже не смотрит: очередь одна, выбранное не должно ждать ненужное
   app.delete('/api/v1/previews/:id', (req, res) => {

@@ -11,16 +11,35 @@ const LOOPBACK = (a: string) => a === '::1' || a.startsWith('127.')
  */
 export function clientAddress(remote: string | undefined, xff: string | undefined): string {
   const r = strip(remote ?? '')
-  if (LOOPBACK(r) && xff) {
+  if (LOOPBACK(r) && xff !== undefined) {
     const last = strip(xff.split(',').pop()!.trim())
-    if (isIP(last)) return last
+    // Заголовок есть, а адрес в нём негодный или «свой» — это не локальный запрос, а туннель с непонятным
+    // клиентом: без лимитов его не выпускаем (раньше откатывались к 127.0.0.1 → «своя сеть»)
+    return isIP(last) && !isPrivateAddress(last) ? last : TUNNEL_UNKNOWN
   }
   return r
+}
+
+/** Клиент туннеля без внятного адреса: один общий ключ, лимитируется */
+export const TUNNEL_UNKNOWN = 'tunnel:unknown'
+
+/**
+ * Ключ лимита. IPv6 — по блоку /64: провайдеры выдают абоненту целый блок (миллиарды адресов),
+ * иначе каждая смена адреса давала бы новый лимит.
+ */
+export function limitKey(addr: string): string {
+  if (isIP(addr) !== 6) return addr
+  const [head, tail = ''] = addr.toLowerCase().split('::')
+  const h = head ? head.split(':') : []
+  const t = tail ? tail.split(':') : []
+  const full = addr.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h
+  return `${full.slice(0, 4).map((x) => x.padStart(4, '0')).join(':')}::/64`
 }
 
 /** Своя сеть: сам компьютер, домашний Wi-Fi, локальные IPv6 */
 export function isPrivateAddress(a: string): boolean {
   const x = strip(a).toLowerCase()
+  if (!isIP(x)) return false
   if (LOOPBACK(x)) return true
   const m = x.match(/^(\d+)\.(\d+)\./)
   if (m) {
@@ -36,6 +55,16 @@ const HOUR = 3600_000, DAY = 24 * HOUR
 export class RateLimiter {
   private hits = new Map<string, number[]>()
   constructor(private max: { hour: number; day: number }) {}
+
+  /** Проверить, не засчитывая: до приёма файла — чтобы не принимать 60 МБ от того, кому всё равно откажем */
+  peek(key: string, now = Date.now()): { ok: boolean; retryAfterS: number } {
+    const list = (this.hits.get(key) ?? []).filter((t) => now - t < DAY)
+    const inHour = list.filter((t) => now - t < HOUR)
+    let wait = 0
+    if (inHour.length >= this.max.hour) wait = Math.max(wait, inHour[inHour.length - this.max.hour] + HOUR - now)
+    if (list.length >= this.max.day) wait = Math.max(wait, list[list.length - this.max.day] + DAY - now)
+    return wait > 0 ? { ok: false, retryAfterS: Math.ceil(wait / 1000) } : { ok: true, retryAfterS: 0 }
+  }
 
   /** Засчитать попытку; нельзя — сколько ждать, с */
   take(key: string, now = Date.now()): { ok: boolean; retryAfterS: number } {
