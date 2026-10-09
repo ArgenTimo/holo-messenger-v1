@@ -1,0 +1,117 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { execSync } from 'node:child_process'
+import type { Browser, Page } from 'playwright-core'
+import { startServer, getJson, waitStatus, type RunningServer } from '../helpers/server'
+import { applyKnobs } from '../../src/shared/effects'
+import { launch, phoneContext, sleep } from './browser'
+
+const STILL_T = 2.0
+
+/** RGBA кадра из page-хука __holo.still(t) — base64. */
+async function still(page: Page, t = STILL_T): Promise<Uint8Array> {
+  const b64: string = await page.evaluate((t) => (window as any).__holo.still(t), t)
+  return Uint8Array.from(Buffer.from(b64, 'base64'))
+}
+
+/** Средняя абсолютная разница по RGB там, где хотя бы в одном кадре есть изображение. */
+function meanDiff(a: Uint8Array, b: Uint8Array): number {
+  expect(a.length).toBe(b.length)
+  let sum = 0, n = 0
+  for (let i = 0; i < a.length; i += 4) {
+    if (a[i + 3] < 8 && b[i + 3] < 8) continue
+    sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])
+    n += 3
+  }
+  return sum / Math.max(1, n)
+}
+
+describe('S4 студия эффектов', () => {
+  let s: RunningServer
+  let browser: Browser
+  beforeAll(async () => {
+    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    s = await startServer()
+    browser = await launch()
+  })
+  afterAll(async () => { await browser?.close(); await s?.stop() })
+
+  async function recordAndOpenStudio() {
+    const ctx = await phoneContext(browser)
+    const page = await ctx.newPage()
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.goto(s.base + '/')
+    await page.click('#btn-record')
+    await page.waitForFunction(() => document.body.dataset.state === 'recording')
+    await sleep(6200)
+    await page.click('#btn-record')
+    await page.waitForFunction(() => document.body.dataset.state === 'recorded')
+    await page.click('#btn-next')
+    await page.waitForFunction(() => (window as any).__holo?.studioReady === true, null, { timeout: 15000 })
+    return { page, errors }
+  }
+
+  it('шесть пресетов, три ползунка; выбор пресета сразу меняет превью', async () => {
+    const { page, errors } = await recordAndOpenStudio()
+    const ids = await page.$$eval('#effects [data-effect]', (b) => b.map((x) => (x as HTMLElement).dataset.effect))
+    expect(ids).toEqual(['hologram_classic', 'hologram_warm', 'demon', 'ghost', 'vhs', 'clean'])
+    expect(await page.$$eval('#knobs input[type=range]', (x) => x.length)).toBe(3)
+    const a = await still(page)
+    await page.click('[data-effect="demon"]')
+    const b = await still(page)
+    expect(meanDiff(a, b)).toBeGreaterThan(10)
+    expect(errors).toEqual([])
+  })
+
+  it('выбранный в студии эффект совпадает с тем, что видит получатель (один кадр, два снимка)', async () => {
+    const { page } = await recordAndOpenStudio()
+    await page.click('[data-effect="demon"]')
+    await page.fill('#knob-intensity', '0.8')
+    await page.dispatchEvent('#knob-intensity', 'input')
+    await page.fill('#knob-hue', '0.15')
+    await page.dispatchEvent('#knob-hue', 'input')
+    const studioDemon = await still(page)
+    await page.click('[data-effect="hologram_classic"]')
+    const studioClassic = await still(page)
+    await page.click('[data-effect="demon"]')
+    await page.fill('#knob-intensity', '0.8')
+    await page.dispatchEvent('#knob-intensity', 'input')
+
+    await page.click('#btn-send')
+    await page.waitForFunction(() => document.body.dataset.state === 'ready-sent', null, { timeout: 60000 })
+    const token = (await page.inputValue('#link')).split('/m/')[1]
+
+    // в манифест ушли ровно числа ползунков
+    const m = await getJson(`${s.base}/api/v1/bundles/${token}/manifest.json`)
+    expect(m.json.effect.id).toBe('demon')
+    const expected = applyKnobs('demon', { intensity: 0.8, interference: 0.5, hue: 0.15 })
+    for (const [k, v] of Object.entries(expected)) {
+      if (Array.isArray(v)) v.forEach((c, i) => expect(m.json.effect.params[k][i]).toBeCloseTo(c, 6))
+      else expect(m.json.effect.params[k]).toBeCloseTo(v as number, 6)
+    }
+
+    const viewer = await (await phoneContext(browser)).newPage()
+    await viewer.goto(`${s.base}/m/${token}`)
+    await viewer.waitForFunction(() => document.body.dataset.state === 'splash')
+    await viewer.click('#btn-view')
+    await viewer.waitForFunction(() => (window as any).__holo.frames > 3)
+    const received = await still(viewer)
+
+    const same = meanDiff(studioDemon, received)
+    const other = meanDiff(studioClassic, received)
+    console.log(`разница студия↔получатель: тот же эффект ${same.toFixed(2)}, другой эффект ${other.toFixed(2)} (из 255)`)
+    expect(same).toBeLessThan(12)
+    expect(other).toBeGreaterThan(same * 2.5)
+  }, 180000)
+
+  it('C2: полосы развёртки живут в мировых координатах — двигаешь сообщение, полосы на месте', async () => {
+    const ctx = await phoneContext(browser)
+    const page = await ctx.newPage()
+    await page.goto(s.base + '/')
+    const r = await page.evaluate(() => (window as any).__holo.scanlineProbe())
+    // Сдвиг на пол-периода полос: в мировых координатах рисунок на экране не меняется,
+    // в текстурных — инвертируется вместе с изображением.
+    expect(r.contrast).toBeGreaterThan(30)
+    expect(r.shiftedDiff).toBeLessThan(r.contrast * 0.25)
+  })
+})

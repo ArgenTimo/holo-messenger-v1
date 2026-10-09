@@ -4,6 +4,7 @@ import { parseManifest, FutureVersionError, type Manifest } from '../../shared/m
 import { addLights } from '../scene/hologram-scene'
 import { Player } from './player'
 import { arSupported, startAr, type ArHandle } from './ar'
+import { renderStill, toBase64, videoAt } from '../scene/still'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const token = document.querySelector<HTMLMetaElement>('meta[name="holo-token"]')?.content ?? location.pathname.split('/').pop() ?? ''
@@ -191,6 +192,11 @@ async function main() {
   }
   player = new Player(manifest, src)
   hooks.player = player
+  // Сверка с превью студии (S4): тот же кадр, тот же шейдер, та же рамка
+  hooks.still = async (t: number) => {
+    await videoAt(player.video, t)
+    return toBase64(renderStill(renderer, player.holo.material, manifest.geometry.world_height_m, t))
+  }
   bindPanel()
   splash('Сообщение загружено', { progress: 1 })
   const btn = $<HTMLButtonElement>('btn-view')

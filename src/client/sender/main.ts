@@ -1,6 +1,7 @@
 import { CircleRecorder, MIN_S, MAX_S, openCamera, NoAudioError, type Recording } from './recorder'
 import { DEFAULT_EFFECT, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { setupStudio, type Studio } from './studio'
+import { scanlineProbe } from '../scene/scanline-probe'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -112,6 +113,7 @@ $('btn-next').onclick = () => {
   show('studio')
   studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs })
   studio.setSource(state.recording.blob, state.facing === 'user')
+  studio.setHeight(Number($<HTMLInputElement>('height').value))
 }
 
 // ---------------- режим, эффект, отправка ----------------
@@ -128,9 +130,13 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
 $('preview-note').hidden = true
 
 const height = $<HTMLInputElement>('height')
-height.oninput = () => { $('height-label').textContent = `${Number(height.value).toFixed(2).replace('.', ',')} м` }
+height.oninput = () => {
+  $('height-label').textContent = `${Number(height.value).toFixed(2).replace('.', ',')} м`
+  studio?.setHeight(Number(height.value))
+}
 
 $('btn-back').onclick = () => { studio?.pause(); show('record'); void recorded.play().catch(() => {}) }
+$('btn-back').addEventListener('click', () => { (window as any).__holo && ((window as any).__holo.studioReady = false) })
 
 $('btn-send').onclick = async () => {
   const rec = state.recording
@@ -208,3 +214,6 @@ $('btn-new').onclick = () => { location.href = '/' }
 
 document.body.dataset.state = 'ready'
 show('record')
+
+// Проверка C2 (tests/e2e/studio.e2e.ts): полосы развёртки в мировых координатах
+;((window as any).__holo ??= {}).scanlineProbe = scanlineProbe

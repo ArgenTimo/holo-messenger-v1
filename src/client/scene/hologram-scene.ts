@@ -7,6 +7,9 @@ import { createHologramMaterial, setEffect, type SourceKind } from './hologram-m
 export const COIN_HEIGHT = 0.014
 const GAP = 0.012 // зазор между монеткой и низом сообщения
 
+/** Высота центра сообщения над поверхностью. Полосы развёртки зависят от мировой y — превью ставит плоскость туда же. */
+export const messageCenterY = (heightM: number) => COIN_HEIGHT + GAP + heightM / 2
+
 /** Выпуклая монетка: тело вращения, без лицевой стороны и надписей — ориентация при постановке не важна. */
 export function createProjector(radius: number): THREE.Group {
   const g = new THREE.Group()
@@ -89,7 +92,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
   setEffect(material, m.effect)
   const message = new THREE.Mesh(new THREE.PlaneGeometry(w, h, segX, segY), material)
   message.name = 'message'
-  const baseY = COIN_HEIGHT + GAP + h / 2
+  const baseY = messageCenterY(h)
   message.position.y = baseY
   message.renderOrder = 2
   root.add(message)

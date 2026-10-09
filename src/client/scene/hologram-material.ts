@@ -108,6 +108,7 @@ const fragment = /* glsl */ `
     col += (hash(uv * 512.0 + uTime) - 0.5) * uNoise * 0.35;
     float flick = 1.0 - uFlicker * 0.6 * vnoise(uTime * 9.0);
     gl_FragColor = vec4(col * flick, a * uOpacity * mix(1.0, flick, 0.6));
+    #include <colorspace_fragment>
   }
 `
 
