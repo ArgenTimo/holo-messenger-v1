@@ -40,7 +40,7 @@
     <p class="hint" id="splash-status" data-i18n="view.loading">Загружаем…</p>
     <div class="progress" aria-hidden="true"><div id="splash-progress"></div></div>
     <button class="primary" id="btn-view" disabled data-i18n="view.view">Посмотреть сообщение</button>
-    <a class="reply-link" id="splash-reply" href="/" hidden data-i18n="view.recordOwn">Записать своё сообщение</a>
+    <a class="reply-link" id="splash-reply" href="/?reply=1" hidden data-i18n="view.recordOwn">Записать своё сообщение</a>
   </section>
 
   <canvas id="stage" hidden></canvas>
@@ -52,7 +52,7 @@
     <p class="ar-hint" id="ar-hint" data-i18n="view.arHint" hidden>Наведите на любую поверхность и коснитесь экрана — или просто коснитесь, и голограмма встанет перед вами</p>
     <div class="end-card" id="end-card" hidden>
       <p data-i18n="view.endTitle">Ответьте голо-сообщением</p>
-      <a class="button primary" id="btn-reply-end" href="/" data-i18n="view.reply">Записать ответ</a>
+      <a class="button primary" id="btn-reply-end" href="/?reply=1" data-i18n="view.reply">Записать ответ</a>
       <button id="btn-replay" data-i18n="view.replay">Посмотреть ещё раз</button>
     </div>
     <div class="end-card" id="rec-sheet" hidden>
@@ -84,7 +84,7 @@
       </div>
       <div class="panel-row">
         <button id="btn-replace" data-i18n="panel.replace" hidden>Переставить</button>
-        <a class="button primary reply" id="btn-reply" href="/" data-i18n="view.reply">Записать ответ</a>
+        <a class="button primary reply" id="btn-reply" href="/?reply=1" data-i18n="view.reply">Записать ответ</a>
         <button id="btn-exit" data-i18n="panel.exit">Выйти</button>
       </div>
     </div>

@@ -11,7 +11,7 @@ import { DemoRecorder, type DemoResult } from './demo-recorder'
 import { startCameraMode, type CameraModeHandle } from './camera-mode'
 import { ArCapture } from './ar-capture'
 import { ContactProbe } from '../scene/contact'
-import { t as tr, setText, setAria, setRaw, applyDom, type I18nKey } from '../i18n'
+import { t as tr, setText, setAria, setRaw, applyDom, onLang, type I18nKey } from '../i18n'
 import { initTheme, mountPrefs } from '../ui/prefs'
 
 initTheme()
@@ -157,6 +157,13 @@ function bindPanel() {
   $('btn-replace').onclick = () => ar?.replace()
   $('btn-rec').onclick = () => void toggleRecording()
   bindFit()
+  // пробел на компьютере — старт/пауза (на кнопке и в поле пробел делает своё — не дублируем)
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || e.repeat || $('overlay').hidden) return
+    if ((e.target as HTMLElement).closest?.('button, a, input, select, textarea')) return
+    e.preventDefault()
+    void Promise.resolve(player.toggle()).catch(() => {})
+  })
   // подъём, который выбрал отправитель; получатель может поправить в «Размер»
   applyFit({ lift: player.manifest.geometry.lift_m ?? 0 })
   $('btn-camera').onclick = () => void toggleCamera()
@@ -472,7 +479,12 @@ async function main() {
   bindPanel()
   splash('view.loaded', { progress: 1 })
   // «Голограмма от Анны» — если отправитель назвался; текстом, не разметкой
-  if (manifest.sender_name) setText($('splash-title'), 'view.from', { name: manifest.sender_name })
+  if (manifest.sender_name) {
+    const name = manifest.sender_name
+    setText($('splash-title'), 'view.from', { name })
+    // и во вкладке — после перевода страницы (onLang зовётся и при смене языка)
+    onLang(() => { document.title = tr('view.from', { name }) })
+  }
   const btn = $<HTMLButtonElement>('btn-view')
   btn.disabled = false
   btn.onclick = () => void view()

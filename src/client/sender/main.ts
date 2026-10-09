@@ -96,6 +96,7 @@ async function startRecording() {
   }
   circle.classList.add('recording')
   setText(btnRecord, 'rec.stop')
+  navigator.vibrate?.(30) // отклик: запись пошла
   $<HTMLButtonElement>('btn-flip').disabled = true
   document.body.dataset.state = 'recording'
 }
@@ -105,6 +106,7 @@ async function stopRecording() {
   const rec = await recorder.stop()
   circle.classList.remove('recording')
   setText(btnRecord, 'rec.record')
+  navigator.vibrate?.([20, 40, 20])
   $<HTMLButtonElement>('btn-flip').disabled = false
   if (rec.seconds < MIN_S) {
     setText(recordError, 'rec.tooShort', { n: MIN_S })
@@ -124,6 +126,19 @@ async function stopRecording() {
 }
 
 btnRecord.onclick = () => (recorder.recording ? stopRecording() : startRecording())
+// пробел на компьютере — записать/стоп, пока на экране записи (на кнопке и в поле пробел делает своё)
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat || $('screen-record').hidden) return
+  if (!['ready', 'recording'].includes(document.body.dataset.state ?? '')) return // записано — пробел ничего не перезаписывает
+  if ((e.target as HTMLElement).closest?.('button, a, input, select, textarea')) return
+  e.preventDefault()
+  btnRecord.click()
+})
+
+// ответ на голограмму (кнопка «Записать ответ» у получателя): так и называется, и текст «поделиться» — про ответ
+const isReply = new URLSearchParams(location.search).has('reply')
+if (isReply) setText(document.querySelector('#screen-record h1')!, 'rec.replyTitle')
+const shareText = () => t(isReply ? 'share.replyText' : 'share.text')
 
 $('btn-flip').onclick = async () => {
   state.facing = state.facing === 'user' ? 'environment' : 'user'
@@ -478,7 +493,7 @@ function showLink(url: string, qrUrl: string) {
   // готовый текст на языке отправителя: голую ссылку в чате открывают реже
   if ('share' in navigator) $('btn-share').hidden = false
   else {
-    const text = t('share.text')
+    const text = shareText()
     $<HTMLAnchorElement>('share-telegram').href = `https://t.me/share/url?${new URLSearchParams({ url, text })}`
     $<HTMLAnchorElement>('share-whatsapp').href = `https://wa.me/?${new URLSearchParams({ text: `${text} ${url}` })}`
     $('share-direct').hidden = false
@@ -507,10 +522,14 @@ async function pollStatus(id: string) {
 
 $('btn-copy').onclick = async () => {
   const input = $<HTMLInputElement>('link')
-  try { await navigator.clipboard.writeText(input.value); setText($('btn-copy'), 'sent.copied') }
-  catch { input.select(); document.execCommand('copy') }
+  let ok = false
+  try { await navigator.clipboard.writeText(input.value); ok = true }
+  catch { input.select(); ok = document.execCommand('copy') } // нет доступа к буферу — старый способ; подтверждение то же
+  if (!ok) return
+  setText($('btn-copy'), 'sent.copied')
+  setTimeout(() => setText($('btn-copy'), 'sent.copy'), 2000)
 }
-$('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), text: t('share.text'), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
+$('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), text: shareText(), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
 $('btn-new').onclick = () => { location.href = '/' }
 
 // имя отправителя — запоминается на этом устройстве (localStorage может быть недоступен — тогда просто не запомним)
