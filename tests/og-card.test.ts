@@ -98,4 +98,18 @@ describe('карточка ссылки (Open Graph)', () => {
     const plain = await send('days_7', { lang: 'pl' })
     expect(meta((await get(`${s.base}/m/${plain.token}`)).body.toString(), 'og:title')).toBe(pl['meta.viewerTitle'])
   })
+
+  // String.replace со строкой-заменой толкует $' $` $& — имя «$'» вставляло в атрибут остаток страницы с кавычками
+  it('имя с $-шаблонами замены не ломает страницу', async () => {
+    s = await startServer()
+    for (const name of ["$'", '$`', '$&x', '$$']) {
+      const m = await send('days_7', { lang: 'en', sender_name: name })
+      const html = (await get(`${s.base}/m/${m.token}`)).body.toString()
+      const en = JSON.parse(readFileSync('src/client/i18n/locales/en.json', 'utf8'))
+      const decoded = meta(html, 'og:title')!.replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)))
+      expect(decoded, name).toBe(en['view.from'].replace('{name}', () => name))
+      expect((html.match(/<script type="module">/g) ?? []).length, `${name}: основной скрипт один`).toBe(1)
+      expect((html.match(/<\/html>/g) ?? []).length, `${name}: документ один`).toBe(1)
+    }
+  }, 120000)
 })

@@ -406,7 +406,8 @@ export function createApp(cfg: Config) {
     const lang: Lang = r.lang ?? pickLang(parseAcceptLanguage(req.get('accept-language')))
     const d = { ...locale('en'), ...locale(lang) }
     const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-    const title = r.sender_name ? d['view.from'].replace('{name}', r.sender_name) : d['meta.viewerTitle']
+    // замены — функциями: строку-замену String.replace толкует ($' $` $& — куски исходной страницы), имя же — чужой текст
+    const title = r.sender_name ? d['view.from'].replace('{name}', () => r.sender_name!) : d['meta.viewerTitle']
     const og = [
       ['og:type', 'website'], ['og:site_name', d['meta.senderTitle']], ['og:title', title], ['og:description', d['og.description']],
       ['og:image', `${cfg.publicBaseUrl}/api/v1/bundles/${token}/card.png`], ['og:image:width', String(CARD.w)], ['og:image:height', String(CARD.h)],
@@ -414,9 +415,9 @@ export function createApp(cfg: Config) {
     ].map(([k, v]) => `<meta property="${k}" content="${esc(v)}">`).join('') +
       `<meta name="twitter:card" content="summary_large_image"><meta name="description" content="${esc(d['og.description'])}">`
     const out = html
-      .replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
-      .replace(/<title[^>]*>[^<]*<\/title>/, `<title data-i18n-title="meta.viewerTitle">${esc(title)}</title>`)
-      .replace('</head>', `${og}<meta name="holo-token" content="${token}"><meta name="holo-public" content="${esc(cfg.publicBaseUrl)}"></head>`)
+      .replace(/<html lang="[^"]*"/, () => `<html lang="${lang}"`)
+      .replace(/<title[^>]*>[^<]*<\/title>/, () => `<title data-i18n-title="meta.viewerTitle">${esc(title)}</title>`)
+      .replace('</head>', () => `${og}<meta name="holo-token" content="${token}"><meta name="holo-public" content="${esc(cfg.publicBaseUrl)}"></head>`)
     res.type('html').send(out)
   })
 
