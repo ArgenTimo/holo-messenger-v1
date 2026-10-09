@@ -9,6 +9,7 @@ import { renderStill, toBase64, videoAt } from '../scene/still'
 import { DemoRecorder, type DemoResult } from './demo-recorder'
 import { startCameraMode, type CameraModeHandle } from './camera-mode'
 import { ArCapture } from './ar-capture'
+import { ContactProbe } from '../scene/contact'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const token = document.querySelector<HTMLMetaElement>('meta[name="holo-token"]')?.content ?? location.pathname.split('/').pop() ?? ''
@@ -158,6 +159,8 @@ function bindPanel() {
 }
 
 let fallback: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; resize: () => void } | undefined
+// ?probe=1 — проверить глитч касания без телефона: шар ходит сквозь голограмму, как рука в AR
+let probe: { p: ContactProbe; auto: boolean } | undefined
 
 function startFallback() {
   // Запасной путь: то же сообщение в обычном 3D, орбита пальцем. Без извинений и объяснений (docs/06).
@@ -184,6 +187,16 @@ function startFallback() {
   const resize = () => { if (cameraMode) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
   addEventListener('resize', resize)
   fallback = { scene, camera, controls, resize }
+  if (new URLSearchParams(location.search).has('probe')) {
+    probe = { p: new ContactProbe(0.04), auto: true }
+    scene.add(probe.p.mesh)
+    hooks.probe = {
+      mesh: probe.p.mesh,
+      set: (x: number, y: number, z: number) => { probe!.auto = false; probe!.p.mesh.position.set(x, y, z) },
+      hide: () => { probe!.auto = false; probe!.p.mesh.visible = false },
+      show: () => { probe!.p.mesh.visible = true },
+    }
+  }
   player.holo.startIntro(performance.now() / 1000) // сцена эффекта прорисовывается, фигура появляется
   runFallback()
 }
@@ -198,6 +211,14 @@ function runFallback() {
     controls.update()
     camera.updateMatrixWorld()
     player.frame(performance.now() / 1000, camera)
+    if (probe) {
+      if (probe.auto) {
+        const s = performance.now() / 1000, h = player.manifest.geometry.world_height_m
+        // входит в голограмму и выходит: касание видно там, где шар пересекает её поверхность
+        probe.p.mesh.position.set(Math.sin(s * 0.5) * h * 0.3, h * 0.62 + Math.sin(s * 0.31) * h * 0.1, 0.02 + Math.sin(s * 0.8) * 0.06)
+      }
+      probe.p.update(renderer, camera)
+    }
     renderer.render(scene, camera)
     hooks.frames = ((hooks.frames as number) ?? 0) + 1
     hooks.firstFrameAt ??= performance.now()

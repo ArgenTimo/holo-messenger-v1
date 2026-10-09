@@ -5,6 +5,7 @@ import type { Player } from './player'
 import { addLights } from '../scene/hologram-scene'
 import { placeAt, placeInFront } from './placement'
 import { ArCapture } from './ar-capture'
+import { XrDepthFeed, XR_DEPTH_INIT } from '../scene/contact'
 
 export interface ArHandle {
   end(): void
@@ -47,8 +48,10 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   try {
     session = await xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test', 'local'],
-      optionalFeatures: ['dom-overlay', 'anchors', 'light-estimation', 'camera-access'],
+      // depth-sensing — для глитча касания (рука входит в голограмму); нет — просто без него
+      optionalFeatures: ['dom-overlay', 'anchors', 'light-estimation', 'camera-access', 'depth-sensing'],
       domOverlay: { root: overlay },
+      depthSensing: XR_DEPTH_INIT,
     })
   } catch (e) {
     console.info(`[ar] сессия не открылась: ${(e as Error).message}`)
@@ -93,6 +96,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   const camera = new THREE.PerspectiveCamera()
 
   const capture = ArCapture.supported(session) ? new ArCapture(renderer, session) : null
+  const depth = new XrDepthFeed(session)
   let placed = false
   let frames = 0
   let hitFrames = 0
@@ -130,6 +134,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     hitSource.cancel()
     anchor?.delete()
     capture?.dispose()
+    depth.dispose()
     renderer.xr.enabled = false
     player.pause()
     scene.remove(root)
@@ -155,6 +160,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     }
     const xrCam = renderer.xr.getCamera()
     player.frame(performance.now() / 1000, xrCam)
+    if (placed) depth.update(frame, refSpace())
     renderer.render(scene, camera)
     capture?.frame(frame, refSpace(), scene)
     const hooks = (window as any).__holo
@@ -169,6 +175,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
         маркер_где: reticle.visible ? reticle.position.toArray().map((v) => v.toFixed(2)).join(' ') : '—',
         поставлено: placed,
         запись: capture ? (capture.active ? 'идёт' : 'готова') : 'нет camera-access',
+        касание: depth.available ? `карта глубины, кадров ${depth.frames}` : 'нет depth-sensing',
       })
     }
   })

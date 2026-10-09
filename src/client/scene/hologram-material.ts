@@ -7,6 +7,7 @@ import { EFFECT_INDEX, EFFECT_STAGE, effectParam, type Effect, type Stage } from
 export const STAGE_INDEX: Record<Stage, number> = { coin: 0, pentagram: 1, mist: 2, frost: 3, tesla: 4, pedestal: 5, grid: 6 }
 import { BOX_OVAL, SHAPE_INDEX, TILE_HEIGHT, TILE_WIDTH, type Shape, type ShapeView } from '../../shared/manifest'
 import { SHAPES_GLSL } from './shapes-glsl'
+import { CONTACT_GLSL, CONTACT_VERTEX, attachContact } from './contact'
 
 /** Откуда шейдер берёт каналы. atlas — бандл COLOR|ALPHA|DEPTH. raw — сырой кружок в превью: альфа = овал заглушки. */
 export type SourceKind = 'atlas' | 'raw'
@@ -23,6 +24,7 @@ const vertex = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
   varying float vStretch;   // 0 — честная поверхность, 1 — сильно растянутый треугольник (скачок глубины)
+  ${CONTACT_VERTEX}
 
   float depthAt(vec2 uv) { return textureLod(uAtlas, vec2((clamp(uv, 0.0, 1.0).x + 2.0) / 3.0, uv.y), 0.0).r; }
 
@@ -46,7 +48,9 @@ const vertex = /* glsl */ `
     vec4 world = modelMatrix * vec4(p, 1.0);
     vWorldPos = world.xyz;
     vNormalW = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0));
-    gl_Position = projectionMatrix * viewMatrix * world;
+    vec4 viewPos = viewMatrix * world;
+    vViewZ = -viewPos.z; // глубина пикселя в метрах — для касания с реальными предметами (contact.ts)
+    gl_Position = projectionMatrix * viewPos;
   }
 `
 
@@ -181,6 +185,22 @@ const fragment = /* glsl */ `
     return vec4(c * flick, 0.42 * max(uOpacity, 0.5) * flick);
   }
 
+  ${CONTACT_GLSL}
+  // Глитч касания (contact.ts): 1 — у самого чистого зазора вокруг предмета, 0 — за полосой. Цвета — выбранного эффекта.
+  float gContact = 0.0;
+  vec4 contactGlitch(vec4 c) {
+    if (gContact <= 0.0) return c;
+    float tick = floor(uTime * 14.0);
+    float px = uPixelPx > 0.0 ? max(uPixelPx, 4.0) : 5.0; // «Цифра» — своими пикселями
+    vec2 blk = floor(gl_FragCoord.xy / px);
+    if (hash(blk + tick) < 0.5 * gContact) discard;                                  // блоки выпадают
+    if (hash(vec2(floor(gl_FragCoord.y / 3.0), tick + 5.0)) < 0.25 * gContact) discard; // строки рвутся
+    vec3 g = mix(uTint, uTint2, hash(blk * 1.7 + tick));
+    float edge = smoothstep(0.75, 1.0, gContact); // светящийся край у самого зазора
+    vec3 col = mix(c.rgb, g * 1.3, 0.65 * gContact) + uTint2 * edge * 0.9;
+    return vec4(col, max(c.a, 0.6 * gContact));
+  }
+
   vec4 unseenFill() {
     if (uReveal < 1.0 && vUv.y > uReveal * 1.15 - 0.08) discard; // проявляется вместе с фигурой
     float tick = floor(uTime * 14.0);
@@ -194,13 +214,21 @@ const fragment = /* glsl */ `
   }
 
   void main() {
+    // касание реального предмета: закрытое им и ~1 см вокруг не рисуется, дальше — полоса глитча
+    if (uContactOn > 0.5) {
+      float cd = contactDistance();
+      if (cd <= uContactClear + 1e-4) discard;
+      gContact = 1.0 - smoothstep(uContactClear, uContactClear + uContactBand, cd);
+    }
     if (uShell == 1 || !gl_FrontFacing) {
-      gl_FragColor = unseenFill();
+      gl_FragColor = contactGlitch(unseenFill());
       #include <colorspace_fragment>
       return;
     }
     vec2 uv = vUv;
     float t = uTime;
+    // полоса касания: строки сдвигаются вбок
+    if (gContact > 0.0) uv.x += (hash(vec2(floor(gl_FragCoord.y / 4.0), floor(t * 14.0))) - 0.5) * 0.04 * gContact;
 
     // колыхание (призрак): искажение по высоте вместо смещения вершин
     if (uWobble > 0.0) uv.x += sin(uv.y * 11.0 + t * 1.7) * 0.006 * uWobble;
@@ -221,7 +249,7 @@ const fragment = /* glsl */ `
         // рамка проявляется вместе с сообщением
         if (vUv.y > uReveal * 1.2 - 0.1 && uReveal < 1.0) discard;
         if (fc.a < 0.02) discard;
-        gl_FragColor = vec4(fc.rgb, fc.a * uOpacity);
+        gl_FragColor = contactGlitch(vec4(fc.rgb, fc.a * uOpacity));
         #include <colorspace_fragment>
         return;
       }
@@ -354,7 +382,7 @@ const fragment = /* glsl */ `
       col = mix(col, g.rgb, degrade);
       alpha *= 1.0 - 0.7 * degrade;
     }
-    gl_FragColor = vec4(col * flick, alpha);
+    gl_FragColor = contactGlitch(vec4(col * flick, alpha));
     #include <colorspace_fragment>
   }
 `
@@ -397,6 +425,7 @@ export function createHologramMaterial(texture: THREE.Texture, source: SourceKin
       uFlicker: { value: 0 }, uGlitch: { value: 0 }, uRim: { value: 0 }, uChroma: { value: 0 }, uNoise: { value: 0 }, uSparks: { value: 0 },
     },
   })
+  attachContact(material) // по умолчанию: касание включается само, когда есть карта глубины (AR) или пробник
   return material
 }
 
