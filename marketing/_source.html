@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Голо-сообщения</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", "DejaVu Sans", sans-serif;
+    color: #15181d;
+    font-size: 12.6pt;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page { padding: 20mm 18mm; page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+
+  /* ---------- cover ---------- */
+  .cover {
+    width: 100%;
+    height: 1440px;
+    padding: 0;
+    background: #090c12;
+    color: #fff;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+  }
+  .cover .art {
+    position: absolute; left: 0; top: 0; width: 100%; height: 905px;
+  }
+  .cover .art svg { display: block; width: 100%; height: 100%; }
+  .cover .inner {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 0 18mm 26mm;
+  }
+  .cover h1 {
+    font-size: 54pt; line-height: 1.02; letter-spacing: -.025em;
+    margin: 0 0 14px; font-weight: 800;
+  }
+  .cover .sub { font-size: 14pt; color: #9fb3c8; margin: 0 0 30px; max-width: 420px; line-height: 1.45; }
+  .cover .meta { font-size: 9.5pt; color: #5c6b7d; letter-spacing: .06em; text-transform: uppercase; }
+  .cover .tag {
+    display: inline-block; margin-bottom: 26px;
+    border: 1px solid rgba(91,200,255,.45); color: #7fd8ff;
+    border-radius: 999px; padding: 5px 14px;
+    font-size: 9pt; letter-spacing: .09em; text-transform: uppercase;
+  }
+
+  /* ---------- typography ---------- */
+  h2 {
+    font-size: 25pt; line-height: 1.14; letter-spacing: -.018em;
+    margin: 0 0 16px; font-weight: 750; color: #0d1016;
+  }
+  h2 + .lede { margin-top: -6px; }
+  h3 {
+    font-size: 14pt; margin: 30px 0 10px; font-weight: 700; color: #0d1016;
+  }
+  p { margin: 0 0 11px; }
+  .lede { font-size: 14.2pt; line-height: 1.5; color: #3b4654; margin-bottom: 20px; }
+  strong { font-weight: 650; color: #0d1016; }
+  .sec + .sec { margin-top: 46px; }
+
+  .rule { height: 3px; width: 54px; background: #5BC8FF; border-radius: 2px; margin: 0 0 22px; }
+
+  /* ---------- scene block ---------- */
+  .scene {
+    background: #0d1118; color: #dce6f0; border-radius: 14px;
+    padding: 26px 28px; margin: 0 0 28px;
+  }
+  .scene p { margin: 0 0 13px; font-size: 12.6pt; line-height: 1.6; color: #b9c8d8; }
+  .scene p:last-child { margin-bottom: 0; }
+  .scene strong { color: #7fd8ff; font-weight: 600; }
+
+  /* ---------- cards ---------- */
+  .cards { display: table; width: 100%; border-spacing: 0 9px; }
+  .card { display: table-row; }
+  .card .k {
+    display: table-cell; width: 34%; vertical-align: top;
+    font-weight: 700; color: #0d1016; padding: 13px 16px 13px 14px;
+    background: #f2f6fa; border-left: 3px solid #5BC8FF;
+    font-size: 12.2pt;
+  }
+  .card .v {
+    display: table-cell; vertical-align: top; padding: 13px 14px;
+    background: #f7fafc; color: #3b4654; font-size: 11.9pt; line-height: 1.48;
+  }
+
+  /* ---------- steps ---------- */
+  .cols { display: table; width: 100%; border-spacing: 14px 0; margin-left: -14px; }
+  .col { display: table-cell; width: 50%; vertical-align: top; }
+  .col h3 { margin-top: 0; }
+  ol.steps { margin: 0; padding: 0; counter-reset: s; list-style: none; }
+  ol.steps li {
+    counter-increment: s; position: relative;
+    padding: 0 0 13px 32px; font-size: 11.9pt; line-height: 1.45; color: #3b4654;
+  }
+  ol.steps li::before {
+    content: counter(s);
+    position: absolute; left: 0; top: 1px;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: #0d1118; color: #7fd8ff;
+    font-size: 9.5pt; font-weight: 700;
+    text-align: center; line-height: 22px;
+  }
+
+  /* ---------- pull ---------- */
+  .pull {
+    border-left: 3px solid #B284FF; padding: 2px 0 2px 18px;
+    margin: 26px 0; font-size: 14.2pt; line-height: 1.45; color: #2a3340;
+  }
+
+  .effects { display: table; width: 100%; border-spacing: 0 8px; }
+  .fx { display: table-row; }
+  .fx .n {
+    display: table-cell; width: 30%; padding: 11px 14px; vertical-align: top;
+    font-weight: 700; color: #0d1016; font-size: 12.2pt;
+  }
+  .fx .d {
+    display: table-cell; padding: 9px 14px; vertical-align: top;
+    color: #44505f; font-size: 11.9pt; line-height: 1.45;
+    border-bottom: 1px solid #e6ecf2;
+  }
+  .fx .n { border-bottom: 1px solid #e6ecf2; }
+
+  .foot { margin-top: 30px; font-size: 9pt; color: #8b98a6; }
+</style>
+
+<!-- ============ COVER ============ -->
+<div class="cover">
+  <div class="art">
+    <svg viewBox="0 0 794 905" preserveAspectRatio="none">
+      <defs>
+        <pattern id="scan" width="7" height="7" patternUnits="userSpaceOnUse">
+          <rect x="0" y="0" width="7" height="2" fill="#071822" fill-opacity=".62"/>
+        </pattern>
+        <clipPath id="figclip">
+          <circle cx="397" cy="354" r="32"/>
+          <path d="M397 402c-38 0-66 26-70 62l-16 140c-1 11 7 20 18 20h136c11 0 19-9 18-20l-16-140c-4-36-32-62-70-62z"/>
+        </clipPath>
+      </defs>
+
+      <rect width="794" height="905" fill="#090c12"/>
+
+      <ellipse cx="397" cy="440" rx="470" ry="408" fill="#3d2a7a" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="422" ry="367" fill="#4a3190" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="374" ry="325" fill="#5a3aa6" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="326" ry="283" fill="#6b45b8" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="278" ry="241" fill="#7b55c8" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="230" ry="200" fill="#7a6ad4" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="182" ry="158" fill="#6b86e0" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="134" ry="116" fill="#5fa6ee" fill-opacity=".055"/>
+      <ellipse cx="397" cy="440" rx="86" ry="74" fill="#5BC8FF" fill-opacity=".055"/>
+
+      <path d="M397 310 L640 762 L154 762 Z" fill="#7fd8ff" fill-opacity=".05"/>
+      <path d="M397 310 L560 762 L234 762 Z" fill="#7fd8ff" fill-opacity=".05"/>
+      <path d="M397 310 L640 762" stroke="#9fe2ff" stroke-opacity=".22" stroke-width="1.4" fill="none"/>
+      <path d="M397 310 L154 762" stroke="#9fe2ff" stroke-opacity=".22" stroke-width="1.4" fill="none"/>
+
+      <g clip-path="url(#figclip)">
+        <rect x="150" y="300" width="494" height="340" fill="#bfeeff" fill-opacity=".55"/>
+        <rect x="150" y="300" width="494" height="340" fill="url(#scan)"/>
+      </g>
+
+      <ellipse cx="397" cy="766" rx="150" ry="28" fill="#5BC8FF" fill-opacity=".11"/>
+      <ellipse cx="397" cy="763" rx="92" ry="17" fill="#1b5f8c"/>
+      <ellipse cx="397" cy="758" rx="92" ry="17" fill="#6ec6f2"/>
+      <ellipse cx="397" cy="755" rx="62" ry="11" fill="#cdf0ff" fill-opacity=".75"/>
+
+      <rect x="0" y="765" width="794" height="1" fill="#5BC8FF" fill-opacity=".12"/>
+    </svg>
+  </div>
+  <div class="inner">
+    <div class="tag">ничего не нужно устанавливать</div>
+    <h1>Голо-<br>сообщения</h1>
+    <p class="sub">Записал кружок — друг увидел тебя у себя на столе. По обычной ссылке, в обычном браузере.</p>
+    <div class="meta">HOLO Ink · октябрь 2026</div>
+  </div>
+</div>
+
+<!-- ============ 1 ============ -->
+<div class="page">
+  <div class="rule"></div>
+  <h2>Представьте</h2>
+
+  <div class="scene">
+    <p>Вам приходит ссылка. Обычная ссылка в обычном чате, от друга.</p>
+    <p>Вы нажимаете. Открывается камера телефона — и вы видите свою комнату, как обычно. Появляется подсказка: наведите на стол.</p>
+    <p>Вы наводите. На столе возникает маленький светящийся диск. Из него вверх бьёт конус света, и в этом конусе стоит ваш друг. Сантиметров сорок ростом, полупрозрачный, чуть мерцающий по краям.</p>
+    <p>Он начинает говорить. Голос идёт из динамика телефона, но когда вы отходите — становится тише. Как будто он правда говорит оттуда, со стола.</p>
+    <p>Вы наклоняетесь ближе. Обходите вокруг. Смотрите сбоку. Он стоит на вашем столе и говорит.</p>
+    <p>Потом замолкает. Внизу появляется кнопка: <strong>«Записать ответ»</strong>.</p>
+    <p>Вы при этом ничего не устанавливали. Просто перешли по ссылке.</p>
+  </div>
+
+  <div class="sec">
+    <h2>Что это такое</h2>
+    <p class="lede">Сервис коротких видеосообщений, которые появляются в комнате получателя.</p>
+    <p>Отправитель записывает кружок, как в любом мессенджере. Выбирает, как это будет выглядеть — голограмма, призрак, демон, старая видеокассета. Нажимает отправить и получает ссылку с QR&#8209;кодом.</p>
+    <p>Дальше ссылка живёт своей жизнью: её можно послать в Телеграм, в WhatsApp, в почту, положить на открытку, наклеить на подарок.</p>
+    <p>Тот, кто перешёл, видит сообщение у себя дома.</p>
+  </div>
+</div>
+
+<!-- ============ 2 ============ -->
+<div class="page">
+  <div class="rule"></div>
+  <h2>Почему это не «видео в 3D»</h2>
+  <p class="lede">Трёхмерным видео сегодня никого не удивить. Здесь работает другое, и важно понимать, что именно.</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Оно у вас в комнате</div>
+      <div class="v">Не на экране и не в окне приложения — на вашем столе, рядом с вашей кружкой. Масштаб настоящий: сорок сантиметров это сорок сантиметров.</div>
+    </div>
+    <div class="card">
+      <div class="k">Его нужно поставить</div>
+      <div class="v">Вы выбираете место. Это действие, а не просмотр. Вы решили, что друг будет стоять вот здесь — и он стоит здесь.</div>
+    </div>
+    <div class="card">
+      <div class="k">Вокруг него можно ходить</div>
+      <div class="v">Видео вы смотрите. Голограмму обходите, чтобы рассмотреть, наклоняетесь к ней, отходите, когда громко.</div>
+    </div>
+  </div>
+
+  <div class="pull">Всё вместе даёт то, чего не даёт ни одно видеосообщение: ощущение, что человек был у вас дома.</div>
+
+  <div class="sec">
+    <h2>Почему именно голограмма</h2>
+    <p>Здесь честный ответ интереснее красивого.</p>
+    <p>Из плоского видео нельзя восстановить то, чего на нём не видно. Спина, затылок, обратная сторона — их просто нет в кадре, и выдумать их нельзя.</p>
+    <p>Но <strong>у голограммы и не должно быть затылка</strong>. Проекция — это луч света, а не тело. Рваный край, прозрачность, подрагивающий контур, полосы развёртки — всё то, что в обычной трёхмерной графике считалось бы браком, в голограмме читается как её природа.</p>
+    <p>Это редкий случай, когда техническое ограничение и нужное художественное решение совпали. Мы не прячем ограничение — мы на нём строим.</p>
+    <p>И отсюда же берётся простота. Не нужна дорогая съёмка, не нужны специальные камеры, не нужен мощный телефон у получателя. Нужен обычный кружок, записанный обычной фронталкой.</p>
+  </div>
+</div>
+
+<!-- ============ 3 ============ -->
+<div class="page">
+  <div class="rule"></div>
+  <h2>Эффекты</h2>
+  <p class="lede">Эффект выбирается после записи, и превью показывает ровно то, что увидит друг.</p>
+
+  <div class="effects">
+    <div class="fx"><div class="n">Классическая голограмма</div><div class="d">Голубая, с полосами развёртки и редкими срывами. То самое, из фантастики.</div></div>
+    <div class="fx"><div class="n">Тёплая</div><div class="d">Янтарная и спокойная. Для сообщений, которые не про шутку.</div></div>
+    <div class="fx"><div class="n">Демон</div><div class="d">Красное свечение, искры вверх, рваный контур, низкий гул в голосе.</div></div>
+    <div class="fx"><div class="n">Призрак</div><div class="d">Почти бесцветный, сильно мерцает, еле виден.</div></div>
+    <div class="fx"><div class="n">Плёнка</div><div class="d">Сдвинутые цвета, шум, дрожащие строки и характерный шелест в звуке.</div></div>
+    <div class="fx"><div class="n">Чистый</div><div class="d">Почти без обработки: только контур и лёгкая прозрачность. Когда хочется, чтобы было видно лицо, а не эффект.</div></div>
+  </div>
+
+  <p style="margin-top:20px">Три ползунка под лентой: насколько сильно, сколько помех, какого цвета. Больше настроек специально нет — выбор эффекта должен быть игрой, а не работой.</p>
+
+  <div class="sec">
+    <h2>Ожидание — это не недостаток</h2>
+    <p>Обработка занимает время, меньше минуты. Это могло бы раздражать, но работает наоборот.</p>
+    <p>Мгновенное забывается. То, чего подождали, превращается в событие — и для отправителя, который ждёт результат, и для получателя, который понимает, что ради него что-то делали.</p>
+    <p>Поэтому мы не пытаемся убрать ожидание. Мы делаем его заметным и честным: видно, сколько осталось.</p>
+  </div>
+</div>
+
+<!-- ============ 4 ============ -->
+<div class="page">
+  <div class="rule"></div>
+  <h2>Как это происходит</h2>
+  <p class="lede">Последний шаг слева и последний справа — это одна и та же точка. Круг замыкается.</p>
+
+  <div class="cols">
+    <div class="col">
+      <h3>Отправитель</h3>
+      <ol class="steps">
+        <li>Открыл сайт. Ничего не устанавливал, не регистрировался</li>
+        <li>Нажал «Записать», сказал что хотел — от пяти секунд до тридцати</li>
+        <li>Выбрал: плоское изображение или объёмное</li>
+        <li>Выбрал эффект, сразу увидел, как получится</li>
+        <li>Нажал «Отправить», подождал меньше минуты</li>
+        <li>Получил ссылку и QR&#8209;код</li>
+        <li>Отправил другу чем угодно</li>
+      </ol>
+    </div>
+    <div class="col">
+      <h3>Получатель</h3>
+      <ol class="steps">
+        <li>Получил ссылку в своём обычном чате</li>
+        <li>Открыл. Увидел: «Вам голо-сообщение», одна кнопка</li>
+        <li>Нажал. Открылась камера</li>
+        <li>Навёл на стол, коснулся экрана — проектор поставлен</li>
+        <li>Нажал старт. Посмотрел, послушал, обошёл вокруг</li>
+        <li>Нажал «Записать ответ» — и теперь он отправитель</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h2>Что здесь нового на самом деле</h2>
+    <div class="cards">
+      <div class="card">
+        <div class="k">Ничего не надо ставить</div>
+        <div class="v">Ни отправителю, ни получателю. Ссылка открывается в том браузере, который уже есть в телефоне.</div>
+      </div>
+      <div class="card">
+        <div class="k">Сообщение попадает в комнату</div>
+        <div class="v">Не в приложение. В комнату.</div>
+      </div>
+      <div class="card">
+        <div class="k">Ездит внутри чужих чатов</div>
+        <div class="v">Мы не зовём никого переезжать и не воюем за привычку. Мы добавляем к существующим мессенджерам то, чего в них нет.</div>
+      </div>
+      <div class="card">
+        <div class="k">Каждое сообщение — приглашение</div>
+        <div class="v">Тот, кто его посмотрел, в одно нажатие становится тем, кто его отправляет.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 5 ============ -->
+<div class="page">
+  <div class="rule"></div>
+  <h2>Чего здесь нет и не будет</h2>
+  <p class="lede">Рекламы внутри сообщения. Сбора контактов. Требования зарегистрироваться, чтобы посмотреть присланное. Уведомлений, которые возвращают вас, когда вы не просили.</p>
+  <p>Одноразовую ссылку можно сделать действительно одноразовой: посмотрели — и её больше нет.</p>
+
+  <div class="sec">
+    <h2>Куда это растёт</h2>
+    <p>Сначала — ссылка, потому что ссылка не требует ни от кого ничего.</p>
+    <p>Дальше: приложение, в котором тот же кружок записывается удобнее, эффектов больше, а голограмму можно ставить не только на стол. Коллекции эффектов. Открытки с QR&#8209;кодом, под которыми прячется живое сообщение. Голо-поздравления, которые приходят в нужный день и стоят на столе, пока вы их не отпустите.</p>
+    <div class="pull">Но всё это после того, как первая ссылка дойдёт до первого человека, и он нажмёт «Записать ответ».</div>
+  </div>
+
+  <div class="foot">HOLO Ink · голо-сообщения · внутренний документ, октябрь 2026</div>
+</div>
+</html>
