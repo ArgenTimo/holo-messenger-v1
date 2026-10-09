@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "رسالة هولو",
   "meta.viewerTitle": "وصلك هولوغرام",
+  "og.description": "افتح الرابط وسيظهر الهولوغرام أمامك مباشرة",
   "prefs.language": "اللغة",
   "prefs.toLight": "المظهر الفاتح",
   "prefs.toDark": "المظهر الداكن",
@@ -144,6 +145,7 @@
   "sent.share": "مشاركة",
   "sent.new": "تسجيل رسالة أخرى",
   "sent.shareTitle": "رسالة هولو",
+  "share.text": "لديك هولوغرام 👀 افتحه وسيظهر أمامك مباشرة",
   "reason.no_audio": "التسجيل بلا صوت",
   "reason.not_video": "لا يبدو أن الملف فيديو",
   "reason.unsupported": "نوع ملف غير مدعوم: يلزم webm أو mp4",

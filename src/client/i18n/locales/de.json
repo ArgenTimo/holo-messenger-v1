@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Holo-Nachricht",
   "meta.viewerTitle": "Du hast ein Hologramm erhalten",
+  "og.description": "Öffne den Link – und das Hologramm erscheint direkt vor dir",
   "prefs.language": "Sprache",
   "prefs.toLight": "Helles Design",
   "prefs.toDark": "Dunkles Design",
@@ -144,6 +145,7 @@
   "sent.share": "Teilen",
   "sent.new": "Noch eine aufnehmen",
   "sent.shareTitle": "Holo-Nachricht",
+  "share.text": "Du hast ein Hologramm bekommen 👀 Öffne es – es erscheint direkt vor dir",
   "reason.no_audio": "Die Aufnahme hat keinen Ton",
   "reason.not_video": "Die Datei scheint kein Video zu sein",
   "reason.unsupported": "Nicht unterstützter Dateityp: webm oder mp4 erforderlich",

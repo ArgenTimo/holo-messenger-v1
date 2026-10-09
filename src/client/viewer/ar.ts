@@ -1,6 +1,7 @@
 // AR (docs/06): сессия immersive-ar, хит-тест, указатель на поверхности, касание → проектор, якорь, DOM-оверлей.
 // Любой отказ на пути (нет сессии, нет хит-теста) → null, и вызывающий показывает 3D-просмотрщик (A5).
 import * as THREE from 'three'
+import { frameDone } from './frame-hook'
 import type { Player } from './player'
 import { addLights } from '../scene/hologram-scene'
 import { placeAt, placeInFront } from './placement'
@@ -163,6 +164,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     if (placed) depth.update(frame, refSpace())
     renderer.render(scene, camera)
     capture?.frame(frame, refSpace(), scene)
+    frameDone() // запись демо копирует кадр (с подписью) сразу после отрисовки
     const hooks = (window as any).__holo
     if (hooks) hooks.frames = (hooks.frames ?? 0) + 1
     if (!firstFrame) { firstFrame = true; ev.onFirstFrame() }

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "全息消息",
   "meta.viewerTitle": "你收到了一条全息影像",
+  "og.description": "打开链接，全息影像就会出现在你面前",
   "prefs.language": "语言",
   "prefs.toLight": "浅色主题",
   "prefs.toDark": "深色主题",
@@ -144,6 +145,7 @@
   "sent.share": "分享",
   "sent.new": "再录一条",
   "sent.shareTitle": "全息消息",
+  "share.text": "你收到一条全息影像 👀 打开它，它就会出现在你面前",
   "reason.no_audio": "录像没有声音",
   "reason.not_video": "该文件似乎不是视频",
   "reason.unsupported": "不支持的文件类型：需要 webm 或 mp4",

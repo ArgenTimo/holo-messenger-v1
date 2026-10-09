@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Pesan holo",
   "meta.viewerTitle": "Kamu menerima hologram",
+  "og.description": "Buka tautannya, dan hologram akan muncul tepat di depan Anda",
   "prefs.language": "Bahasa",
   "prefs.toLight": "Tema terang",
   "prefs.toDark": "Tema gelap",
@@ -144,6 +145,7 @@
   "sent.share": "Bagikan",
   "sent.new": "Rekam lagi",
   "sent.shareTitle": "Pesan holo",
+  "share.text": "Ada hologram untukmu 👀 Buka, dan hologram akan muncul tepat di depanmu",
   "reason.no_audio": "Rekaman tidak memiliki suara",
   "reason.not_video": "File ini sepertinya bukan video",
   "reason.unsupported": "Jenis file tidak didukung: perlu webm atau mp4",

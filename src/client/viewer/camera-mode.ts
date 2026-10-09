@@ -2,6 +2,7 @@
 // Это 3DoF: повороты телефона голограмма «держит», шаги — нет. Работает везде, где есть камера,
 // в том числе на iPhone, где WebXR-AR в Safari нет. Запись демо в этом режиме — просто холст.
 import * as THREE from 'three'
+import { frameDone } from './frame-hook'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Player } from './player'
 import { addLights, messageCenterY } from '../scene/hologram-scene'
@@ -102,6 +103,7 @@ export async function startCameraMode(renderer: THREE.WebGLRenderer, player: Pla
     camera.updateMatrixWorld()
     player.frame(performance.now() / 1000, camera)
     renderer.render(scene, camera)
+    frameDone()
     hooks.frames = ((hooks.frames as number) ?? 0) + 1
     hooks.cameraFrames = ((hooks.cameraFrames as number) ?? 0) + 1
   })

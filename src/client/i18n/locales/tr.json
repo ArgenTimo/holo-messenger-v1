@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Holo mesaj",
   "meta.viewerTitle": "Bir hologram aldınız",
+  "og.description": "Bağlantıyı aç, hologram tam önünde belirsin",
   "prefs.language": "Dil",
   "prefs.toLight": "Açık tema",
   "prefs.toDark": "Koyu tema",
@@ -144,6 +145,7 @@
   "sent.share": "Paylaş",
   "sent.new": "Yenisini kaydet",
   "sent.shareTitle": "Holo mesaj",
+  "share.text": "Sana bir hologram var 👀 Aç, tam önünde belirsin",
   "reason.no_audio": "Kayıtta ses yok",
   "reason.not_video": "Dosya bir videoya benzemiyor",
   "reason.unsupported": "Desteklenmeyen dosya türü: webm veya mp4 gerekli",

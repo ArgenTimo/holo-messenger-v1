@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Holowiadomość",
   "meta.viewerTitle": "Masz nowy hologram",
+  "og.description": "Otwórz link, a hologram pojawi się tuż przed tobą",
   "prefs.language": "Język",
   "prefs.toLight": "Jasny motyw",
   "prefs.toDark": "Ciemny motyw",
@@ -144,6 +145,7 @@
   "sent.share": "Udostępnij",
   "sent.new": "Nagraj kolejną",
   "sent.shareTitle": "Holowiadomość",
+  "share.text": "Masz hologram 👀 Otwórz, a pojawi się tuż przed tobą",
   "reason.no_audio": "Nagranie nie ma dźwięku",
   "reason.not_video": "Plik nie wygląda na wideo",
   "reason.unsupported": "Nieobsługiwany typ pliku: wymagany webm lub mp4",

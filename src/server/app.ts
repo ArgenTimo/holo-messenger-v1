@@ -10,6 +10,7 @@ import { Store, type MessageRecord } from './store'
 import { Queue, CANCELLED } from './queue'
 import { sweep, isExpired, expire } from './lifecycle'
 import { RateLimiter, clientAddress, isPrivateAddress, limitKey } from './limits'
+import { CARD, silhouetteCard, genericCard } from './card'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
 import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
 import { DEFAULT_EFFECT, PRESETS, isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
@@ -18,7 +19,7 @@ import { sniffContainer, untrustedInput } from '../worker/sniff'
 import { probeArgs, measureDuration } from '../worker/ffmpeg'
 import { checkGpu, availableQualities } from '../worker/models'
 import { QUALITIES, isQuality, type Quality } from '../shared/quality'
-import { pickLang, parseAcceptLanguage, isRtl, type Lang } from '../shared/locales'
+import { pickLang, parseAcceptLanguage, isRtl, isLang, type Lang } from '../shared/locales'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
 const CLIENT_DIR = resolve('dist/client')
@@ -196,7 +197,7 @@ export function createApp(cfg: Config) {
     return true
   }
 
-  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean }): MessageRecord {
+  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean; lang?: Lang }): MessageRecord {
     let token = newToken()
     while (store.tokenTaken(token)) token = newToken()
     return { id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0, created_at: new Date().toISOString(), views: 0, ...fields }
@@ -213,6 +214,8 @@ export function createApp(cfg: Config) {
     const addr = gate(req, fail, 'message', !b.preview_id)
     if (addr === null) return
     const errors: string[] = []
+    // язык отправителя — для карточки ссылки; строго по списку языков
+    const lang = b.lang === undefined || b.lang === '' ? undefined : isLang(b.lang) ? b.lang : (errors.push('lang: неизвестный язык'), undefined)
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
     if (!isEffectId(b.effect_id)) errors.push('effect_id: неизвестный эффект')
     let params: unknown
@@ -235,14 +238,14 @@ export function createApp(cfg: Config) {
       if (errors.length) return fail(422, { errors })
       if (draft!.published !== false) return fail(409, { error: 'этот черновик уже отправлен' })
       if (draft!.status === 'failed') return fail(422, { errors: [`preview_id: ${draft!.reason ?? 'обработка не удалась'}`] })
-      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view })!
+      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, ...(lang ? { lang } : {}) })!
       return void sent(res, rec)
     }
 
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true, ...(lang ? { lang } : {}) })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
@@ -388,7 +391,39 @@ export function createApp(cfg: Config) {
     const html = existsSync(page)
       ? readFileSync(page, 'utf8')
       : '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Голо-сообщение</title></head><body>Клиент не собран: npm run build</body></html>'
-    res.type('html').send(html.replace('</head>', `<meta name="holo-token" content="${token}"></head>`))
+    // карточка ссылки для мессенджеров (Open Graph) — на языке отправителя; картинка — абсолютной ссылкой
+    const lang: Lang = r.lang ?? pickLang(parseAcceptLanguage(req.get('accept-language')))
+    const d = { ...locale('en'), ...locale(lang) }
+    const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+    const og = [
+      ['og:type', 'website'], ['og:site_name', d['meta.senderTitle']], ['og:title', d['meta.viewerTitle']], ['og:description', d['og.description']],
+      ['og:image', `${cfg.publicBaseUrl}/api/v1/bundles/${token}/card.png`], ['og:image:width', String(CARD.w)], ['og:image:height', String(CARD.h)],
+      ['og:locale', lang],
+    ].map(([k, v]) => `<meta property="${k}" content="${esc(v)}">`).join('') +
+      `<meta name="twitter:card" content="summary_large_image"><meta name="description" content="${esc(d['og.description'])}">`
+    const out = html
+      .replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
+      .replace(/<title[^>]*>[^<]*<\/title>/, `<title data-i18n-title="meta.viewerTitle">${esc(d['meta.viewerTitle'])}</title>`)
+      .replace('</head>', `${og}<meta name="holo-token" content="${token}"><meta name="holo-public" content="${esc(cfg.publicBaseUrl)}"></head>`)
+    res.type('html').send(out)
+  })
+
+  // Картинка карточки: силуэт в цвете эффекта (кешируется рядом с бандлом); once и неготовое — общая, без человека.
+  // Просмотром не считается — её берут роботы мессенджеров.
+  app.get('/api/v1/bundles/:token/card.png', async (req, res, next) => {
+    try {
+      const r = byToken(req, res)
+      if (!r) return
+      let file: string
+      if (r.lifetime === 'once' || r.status !== 'ready' || !store.hasBundle(r.id)) file = await genericCard(cfg.storage)
+      else {
+        const m = JSON.parse(readFileSync(join(store.bundleDir(r.id), 'manifest.json'), 'utf8'))
+        const p = r.effect.params
+        file = await silhouetteCard(join(store.bundleDir(r.id), 'atlas.mp4'), join(store.bundleDir(r.id), `card-${r.effect.id}.png`),
+          { atSeconds: Math.min(2, (m.duration_ms ?? 2000) / 2000), tint: p.tint, tint2: p.tint2 })
+      }
+      res.sendFile(file, { dotfiles: 'allow', headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' } })
+    } catch (e) { next(e) }
   })
 
   // ---------- диагностика с телефонов ----------

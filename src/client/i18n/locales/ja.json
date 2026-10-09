@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "ホロメッセージ",
   "meta.viewerTitle": "ホログラムが届きました",
+  "og.description": "リンクを開くと、目の前にホログラムが現れます",
   "prefs.language": "言語",
   "prefs.toLight": "ライトテーマ",
   "prefs.toDark": "ダークテーマ",
@@ -144,6 +145,7 @@
   "sent.share": "共有",
   "sent.new": "もう一度録画",
   "sent.shareTitle": "ホロメッセージ",
+  "share.text": "ホログラムが届いたよ 👀 開くと目の前に現れるよ",
   "reason.no_audio": "録画に音声がありません",
   "reason.not_video": "このファイルは動画ではないようです",
   "reason.unsupported": "対応していないファイル形式です。webm または mp4 が必要です",

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Messaggio olografico",
   "meta.viewerTitle": "Hai ricevuto un ologramma",
+  "og.description": "Apri il link e l'ologramma apparirà proprio davanti a te",
   "prefs.language": "Lingua",
   "prefs.toLight": "Tema chiaro",
   "prefs.toDark": "Tema scuro",
@@ -144,6 +145,7 @@
   "sent.share": "Condividi",
   "sent.new": "Registrane un altro",
   "sent.shareTitle": "Messaggio olografico",
+  "share.text": "Hai ricevuto un ologramma 👀 Aprilo e apparirà proprio davanti a te",
   "reason.no_audio": "La registrazione non ha audio",
   "reason.not_video": "Il file non sembra un video",
   "reason.unsupported": "Tipo di file non supportato: serve webm o mp4",

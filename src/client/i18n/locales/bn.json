@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "হোলো মেসেজ",
   "meta.viewerTitle": "আপনি একটি হলোগ্রাম পেয়েছেন",
+  "og.description": "লিংকটি খুলুন — হলোগ্রাম ঠিক আপনার সামনে দেখা দেবে",
   "prefs.language": "ভাষা",
   "prefs.toLight": "লাইট থিম",
   "prefs.toDark": "ডার্ক থিম",
@@ -144,6 +145,7 @@
   "sent.share": "শেয়ার করুন",
   "sent.new": "আরেকটি রেকর্ড করুন",
   "sent.shareTitle": "হোলো মেসেজ",
+  "share.text": "তোমার জন্য একটি হলোগ্রাম 👀 খোলো — এটা ঠিক তোমার সামনে দেখা দেবে",
   "reason.no_audio": "রেকর্ডিংয়ে কোনো শব্দ নেই",
   "reason.not_video": "ফাইলটি ভিডিও বলে মনে হচ্ছে না",
   "reason.unsupported": "এই ফাইলের ধরন সমর্থিত নয়: webm বা mp4 দরকার",

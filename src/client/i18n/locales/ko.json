@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "홀로 메시지",
   "meta.viewerTitle": "홀로그램이 도착했습니다",
+  "og.description": "링크를 열면 바로 눈앞에 홀로그램이 나타납니다",
   "prefs.language": "언어",
   "prefs.toLight": "라이트 테마",
   "prefs.toDark": "다크 테마",
@@ -144,6 +145,7 @@
   "sent.share": "공유",
   "sent.new": "하나 더 녹화",
   "sent.shareTitle": "홀로 메시지",
+  "share.text": "홀로그램이 도착했어 👀 열면 바로 눈앞에 나타나",
   "reason.no_audio": "녹화 영상에 소리가 없습니다",
   "reason.not_video": "동영상 파일이 아닌 것 같습니다",
   "reason.unsupported": "지원하지 않는 파일 형식입니다. webm 또는 mp4가 필요합니다",

@@ -40,6 +40,8 @@ export interface MessageRecord {
   deleted_at?: string
   /** сколько раз обработку перезапускали после сбоя сервера */
   recovered?: number
+  /** язык интерфейса отправителя: на нём карточка ссылки в мессенджере (получатель скорее всего говорит так же) */
+  lang?: import('../shared/locales').Lang
 }
 
 export class Store {

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Tin nhắn holo",
   "meta.viewerTitle": "Bạn nhận được một hologram",
+  "og.description": "Mở liên kết và hình ảnh ba chiều sẽ hiện ra ngay trước mặt bạn",
   "prefs.language": "Ngôn ngữ",
   "prefs.toLight": "Giao diện sáng",
   "prefs.toDark": "Giao diện tối",
@@ -144,6 +145,7 @@
   "sent.share": "Chia sẻ",
   "sent.new": "Quay tin khác",
   "sent.shareTitle": "Tin nhắn holo",
+  "share.text": "Bạn nhận được một hologram 👀 Mở ra và nó sẽ hiện ngay trước mặt bạn",
   "reason.no_audio": "Bản quay không có âm thanh",
   "reason.not_video": "Tệp này có vẻ không phải video",
   "reason.unsupported": "Loại tệp không được hỗ trợ: cần webm hoặc mp4",

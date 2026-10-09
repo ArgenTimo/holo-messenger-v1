@@ -49,3 +49,6 @@
 /* пауза превью — в углу, поверх обоих превью и полосы прогресса не закрывает */
 .preview-pause { position: absolute; left: 8px; bottom: 8px; z-index: 3; width: 44px; height: 44px; padding: 0; border-radius: 50%;
   border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.55); color: #fff; font-size: 18px; line-height: 1; }
+/* прямые кнопки мессенджеров (ссылки в виде кнопок) */
+a.button { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 0; min-height: 48px; padding: 12px 20px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--fill); color: var(--text); text-decoration: none; }

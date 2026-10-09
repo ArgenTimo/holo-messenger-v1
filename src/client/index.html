@@ -130,6 +130,11 @@
       <button id="btn-share" data-i18n="sent.share" hidden>Поделиться</button>
       <button id="btn-new" data-i18n="sent.new">Записать ещё</button>
     </div>
+    <!-- без системного меню «Поделиться» (компьютер) — прямо в мессенджер, с готовым текстом -->
+    <div class="row" id="share-direct" hidden>
+      <a class="button" id="share-telegram" target="_blank" rel="noopener noreferrer">Telegram</a>
+      <a class="button" id="share-whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+    </div>
   </section>
 
   <script type="module" src="./sender/main.ts"></script>

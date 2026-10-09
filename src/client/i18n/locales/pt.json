@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Mensagem holográfica",
   "meta.viewerTitle": "Você recebeu um holograma",
+  "og.description": "Abra o link e o holograma vai aparecer bem na sua frente",
   "prefs.language": "Idioma",
   "prefs.toLight": "Tema claro",
   "prefs.toDark": "Tema escuro",
@@ -144,6 +145,7 @@
   "sent.share": "Compartilhar",
   "sent.new": "Gravar outra",
   "sent.shareTitle": "Mensagem holográfica",
+  "share.text": "Você recebeu um holograma 👀 Abra e ele vai aparecer bem na sua frente",
   "reason.no_audio": "A gravação não tem som",
   "reason.not_video": "O arquivo não parece ser um vídeo",
   "reason.unsupported": "Tipo de arquivo não suportado: é preciso webm ou mp4",

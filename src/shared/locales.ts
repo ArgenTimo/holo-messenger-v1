@@ -29,6 +29,8 @@ export const LOCALES = [
 export type Lang = (typeof LOCALES)[number]['code']
 export const LANGS = LOCALES.map((l) => l.code) as Lang[]
 export const DEFAULT_LANG: Lang = 'en'
+/** Строго по списку: `in` пропустил бы унаследованное (toString, __proto__) */
+export const isLang = (v: unknown): v is Lang => typeof v === 'string' && (LANGS as string[]).includes(v)
 export const isRtl = (lang: Lang) => LOCALES.some((l) => l.code === lang && 'rtl' in l && l.rtl)
 
 /** Первый поддерживаемый из списка предпочтений (navigator.languages, Accept-Language): по основному подтегу. */

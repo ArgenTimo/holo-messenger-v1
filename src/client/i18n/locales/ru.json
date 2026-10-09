@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Голо-сообщение",
   "meta.viewerTitle": "Вы получили голограмму",
+  "og.description": "Откройте ссылку — и голограмма появится прямо перед вами",
   "prefs.language": "Язык",
   "prefs.toLight": "Светлая тема",
   "prefs.toDark": "Тёмная тема",
@@ -144,6 +145,7 @@
   "sent.share": "Поделиться",
   "sent.new": "Записать ещё",
   "sent.shareTitle": "Голо-сообщение",
+  "share.text": "Тебе голограмма 👀 Открой — она появится прямо перед тобой",
   "reason.no_audio": "В записи нет звука",
   "reason.not_video": "Файл не похож на видео",
   "reason.unsupported": "Неподдерживаемый тип файла: нужен webm или mp4",

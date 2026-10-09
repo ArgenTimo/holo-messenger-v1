@@ -1,6 +1,10 @@
 // Запись демо при просмотре: картинка — холст, на котором уже есть фон (камера) и голограмма;
 // звук — голограмма в том виде, как её слышит зритель (после панорамирования), плюс микрофон.
 import type { SpatialAudio } from './audio'
+import { afterFrame } from './frame-hook'
+
+/** Подпись в углу ролика: ролик уходит в соцсети — по ней находят сервис (2026-10-09, вирусность) */
+export interface Watermark { title: string; url: string }
 
 export function pickRecordMime(): string {
   const c = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
@@ -16,9 +20,35 @@ export class DemoRecorder {
   private micNode?: MediaStreamAudioSourceNode
   private dest?: MediaStreamAudioDestinationNode
   private t0 = 0
+  private unhook?: () => void
+  /** холст, который пишется: кадр сцены + подпись (tests/e2e/demo-record.e2e.ts) */
+  readonly canvas = document.createElement('canvas')
   withMic = false
 
-  constructor(private audio: SpatialAudio) {}
+  constructor(private audio: SpatialAudio, private mark?: Watermark) {}
+
+  /** Кадр сцены → холст записи, подпись поверх. Зовётся сразу после отрисовки кадра (frame-hook). */
+  private compose(src: HTMLCanvasElement) {
+    const c = this.canvas
+    if (!src.width || !src.height) return
+    if (c.width !== src.width || c.height !== src.height) { c.width = src.width; c.height = src.height }
+    const g = c.getContext('2d')!
+    g.drawImage(src, 0, 0)
+    if (!this.mark) return
+    const s = Math.max(12, Math.round(c.width * 0.034)) // от ширины кадра: телефон стоя и лёжа
+    const x = Math.round(s * 1.1), y = c.height - Math.round(s * 1.2)
+    g.save()
+    g.textBaseline = 'alphabetic'
+    g.shadowColor = 'rgba(94, 200, 255, 0.9)'
+    g.shadowBlur = s * 0.6
+    g.fillStyle = 'rgba(255, 255, 255, 0.92)'
+    g.font = `600 ${s}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
+    g.fillText(`◉ ${this.mark.title}`, x, y - s * 1.15)
+    g.font = `${Math.round(s * 0.8)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
+    g.fillStyle = 'rgba(200, 236, 255, 0.85)'
+    g.fillText(this.mark.url, x, y)
+    g.restore()
+  }
 
   get active() { return this.rec?.state === 'recording' }
 
@@ -35,7 +65,10 @@ export class DemoRecorder {
     } catch {
       this.withMic = false // без микрофона пишем голограмму — лучше, чем не писать
     }
-    const video = canvas.captureStream(fps)
+    // пишется не сам холст сцены, а копия с подписью — копируется сразу после каждого кадра
+    this.compose(canvas)
+    this.unhook = afterFrame(() => this.compose(canvas))
+    const video = this.canvas.captureStream(fps)
     const stream = new MediaStream([...video.getVideoTracks(), ...this.dest.stream.getAudioTracks()])
     const mime = pickRecordMime()
     this.chunks = []
@@ -62,6 +95,7 @@ export class DemoRecorder {
   }
 
   private cleanup() {
+    this.unhook?.()
     this.micNode?.disconnect()
     this.mic?.getTracks().forEach((t) => t.stop())
     if (this.dest) this.audio.untap(this.dest)

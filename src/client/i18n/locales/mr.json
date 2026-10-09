@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "होलो मेसेज",
   "meta.viewerTitle": "तुम्हाला एक होलोग्राम मिळाला आहे",
+  "og.description": "लिंक उघडा — आणि होलोग्राम थेट तुमच्या समोर दिसेल",
   "prefs.language": "भाषा",
   "prefs.toLight": "लाइट थीम",
   "prefs.toDark": "डार्क थीम",
@@ -144,6 +145,7 @@
   "sent.share": "शेअर करा",
   "sent.new": "आणखी एक रेकॉर्ड करा",
   "sent.shareTitle": "होलो मेसेज",
+  "share.text": "तुझ्यासाठी एक होलोग्राम 👀 उघड — तो थेट तुझ्या समोर दिसेल",
   "reason.no_audio": "रेकॉर्डिंगमध्ये आवाज नाही",
   "reason.not_video": "ही फाइल व्हिडिओसारखी वाटत नाही",
   "reason.unsupported": "हा फाइल प्रकार सपोर्ट होत नाही: webm किंवा mp4 हवी",

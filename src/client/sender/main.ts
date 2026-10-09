@@ -8,7 +8,7 @@ import { VolumePreview } from '../scene/volume-preview'
 import { parseManifest, SHAPES, DEFAULT_SHAPE_VIEW, type Manifest, type Shape, type ShapeView } from '../../shared/manifest'
 import { clampShapeView } from '../../shared/shape-view'
 import { QUALITIES, QUALITY, type Quality } from '../../shared/quality'
-import { t, num, setText, setAria, setRaw, applyDom, onLang, type I18nKey } from '../i18n'
+import { t, num, lang, setText, setAria, setRaw, applyDom, onLang, type I18nKey } from '../i18n'
 import { initTheme, mountPrefs } from '../ui/prefs'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../../shared/limits'
 
@@ -435,6 +435,7 @@ $('btn-send').onclick = async () => {
   form.append('effect_id', state.effectId)
   form.append('effect', JSON.stringify(applyKnobs(state.effectId, state.knobs)))
   form.append('lifetime', $<HTMLSelectElement>('lifetime').value)
+  form.append('lang', lang()) // карточка ссылки в мессенджере — на языке отправителя
   form.append('height_m', height.value)
   form.append('lift_m', lift.value)
   form.append('shape', state.mode === 'flat' ? state.shape : 'silhouette')
@@ -472,7 +473,14 @@ function showLink(url: string, qrUrl: string) {
   // через fetch, а не <img src>: картинке не добавить заголовок для ngrok
   void fetch(qrUrl).then((r) => r.blob()).then((b) => { qr.src = URL.createObjectURL(b) }).catch(() => { qr.src = qrUrl })
   qr.hidden = false
+  // готовый текст на языке отправителя: голую ссылку в чате открывают реже
   if ('share' in navigator) $('btn-share').hidden = false
+  else {
+    const text = t('share.text')
+    $<HTMLAnchorElement>('share-telegram').href = `https://t.me/share/url?${new URLSearchParams({ url, text })}`
+    $<HTMLAnchorElement>('share-whatsapp').href = `https://wa.me/?${new URLSearchParams({ text: `${text} ${url}` })}`
+    $('share-direct').hidden = false
+  }
   setText($('sent-title'), 'sent.ready')
 }
 
@@ -500,7 +508,7 @@ $('btn-copy').onclick = async () => {
   try { await navigator.clipboard.writeText(input.value); setText($('btn-copy'), 'sent.copied') }
   catch { input.select(); document.execCommand('copy') }
 }
-$('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
+$('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), text: t('share.text'), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
 $('btn-new').onclick = () => { location.href = '/' }
 
 document.body.dataset.state = 'ready'

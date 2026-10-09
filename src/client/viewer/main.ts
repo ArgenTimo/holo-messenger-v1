@@ -1,5 +1,6 @@
 import '../net' // первым: заголовок для ngrok на всех запросах
 import * as THREE from 'three'
+import { frameDone } from './frame-hook'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { parseManifest, FutureVersionError, type Manifest } from '../../shared/manifest'
 import { addLights } from '../scene/hologram-scene'
@@ -226,6 +227,7 @@ function runFallback() {
       probe.p.update(renderer, camera)
     }
     renderer.render(scene, camera)
+    frameDone()
     hooks.frames = ((hooks.frames as number) ?? 0) + 1
     hooks.firstFrameAt ??= performance.now()
   })
@@ -319,6 +321,14 @@ function showSheet(title: I18nKey, note: I18nKey | { raw: string }, result?: Dem
   $('rec-sheet').hidden = false
 }
 
+function publicHost(): string {
+  const base = document.querySelector<HTMLMetaElement>('meta[name="holo-public"]')?.content
+  let host = location.host
+  try { if (base) host = new URL(base).host } catch { /* битый адрес — останется текущий */ }
+  hooks.watermarkUrl = host
+  return host
+}
+
 async function toggleRecording() {
   const btn = $<HTMLButtonElement>('btn-rec')
   if (recorder?.active) {
@@ -348,7 +358,8 @@ async function toggleRecording() {
   }
   $('rec-sheet').hidden = true
   $('end-card').hidden = true
-  recorder = new DemoRecorder(player.audio!)
+  // подпись в углу ролика: по ней в соцсетях находят сервис — публичный адрес (как в ссылках), не домашний
+  recorder = new DemoRecorder(player.audio!, { title: tr('sent.shareTitle'), url: publicHost() })
   btn.disabled = true
   try {
     await recorder.start(canvas)

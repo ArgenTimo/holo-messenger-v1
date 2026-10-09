@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Holo message",
   "meta.viewerTitle": "You've received a hologram",
+  "og.description": "Open the link and the hologram will appear right in front of you",
   "prefs.language": "Language",
   "prefs.toLight": "Light theme",
   "prefs.toDark": "Dark theme",
@@ -144,6 +145,7 @@
   "sent.share": "Share",
   "sent.new": "Record another",
   "sent.shareTitle": "Holo message",
+  "share.text": "You've got a hologram 👀 Open it and it'll appear right in front of you",
   "reason.no_audio": "The recording has no sound",
   "reason.not_video": "The file doesn't look like a video",
   "reason.unsupported": "Unsupported file type: webm or mp4 is needed",

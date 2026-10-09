@@ -23,7 +23,7 @@ describe('запись демо при просмотре', () => {
   const dir = (() => { mkdirSync('tests/.tmp', { recursive: true }); return mkdtempSync('tests/.tmp/rec-') })()
   beforeAll(async () => {
     if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
-    s = await startServer()
+    s = await startServer({ HOLO_PUBLIC_BASE_URL: 'https://holo.example' }) // адрес в подписи ролика
     const r = await postForm(`${s.base}/api/v1/messages`, {
       mode: 'volumetric', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7',
     }, { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/long.webm') })
@@ -95,6 +95,26 @@ describe('запись демо при просмотре', () => {
     expect(mic).toBeGreaterThan(-35)
     expect(await page.isVisible('#rec-share') || await page.isVisible('#rec-save')).toBe(true)
     expect(errors).toEqual([])
+  })
+
+  // Вирусность (2026-10-09): ролик из AR/3D уходит в TikTok/Reels — в углу кадра название и адрес сервиса
+  it('в записи — подпись сервиса в углу кадра', async () => {
+    const { page } = await openViewer()
+    const file = await recordDemo(page, 'mark.webm', 2)
+    const mean = async (name: string, crop: string) => {
+      const out = join(dir, name)
+      // у WebM от MediaRecorder нет длительности — с конца не перемотать: все кадры, берём последний
+      await run('ffmpeg', ['-i', file, '-an', '-vf', `${crop},scale=1:1:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'gray', out])
+      const px = readFileSync(out)
+      return px[px.length - 1]
+    }
+    // подпись — внизу слева; сравнение — та же полоса справа (тот же пол сцены, без текста)
+    const mark = await mean('mark.gray', 'crop=iw*0.36:ih*0.05:iw*0.03:ih*0.94')
+    const right = await mean('right.gray', 'crop=iw*0.36:ih*0.05:iw*0.61:ih*0.94')
+    console.log(`подпись: яркость ${mark}, справа без подписи ${right}`)
+    expect(mark).toBeGreaterThan(right + 8)
+    // адрес — публичный (тот, что в ссылках и QR), а не адрес в домашней сети
+    expect(await page.evaluate(() => (window as any).__holo.watermarkUrl)).toBe('holo.example')
   })
 
   it('контроль: без микрофона полоса 440 Гц проседает — проверка различает источники', async () => {

@@ -1,6 +1,7 @@
 {
   "meta.senderTitle": "Message holographique",
   "meta.viewerTitle": "Vous avez reçu un hologramme",
+  "og.description": "Ouvrez le lien et l'hologramme apparaîtra juste devant vous",
   "prefs.language": "Langue",
   "prefs.toLight": "Thème clair",
   "prefs.toDark": "Thème sombre",
@@ -144,6 +145,7 @@
   "sent.share": "Partager",
   "sent.new": "En enregistrer un autre",
   "sent.shareTitle": "Message holographique",
+  "share.text": "Tu as reçu un hologramme 👀 Ouvre-le, il apparaîtra juste devant toi",
   "reason.no_audio": "L'enregistrement n'a pas de son",
   "reason.not_video": "Le fichier ne semble pas être une vidéo",
   "reason.unsupported": "Type de fichier non pris en charge : webm ou mp4 requis",
