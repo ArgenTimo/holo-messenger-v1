@@ -33,8 +33,13 @@ export function renderStill(renderer: THREE.WebGLRenderer, material: THREE.Shade
   const prevTarget = renderer.getRenderTarget()
   const prevXr = renderer.xr.enabled
   const prevTime = material.uniforms.uTime.value
+  const prevReveal = material.uniforms.uReveal?.value
+  if (material.uniforms.uReveal) material.uniforms.uReveal.value = 1 // снимок — с проявленной фигурой
   renderer.xr.enabled = false
   material.uniforms.uTime.value = time
+  // кадр после перемотки: не ждём уведомления браузера о новом кадре (с Web Audio оно приходит не всегда) — грузим текущий
+  const tex = material.uniforms.uAtlas?.value as THREE.Texture | undefined
+  if (tex && (tex as THREE.VideoTexture).isVideoTexture) tex.needsUpdate = true
   renderer.setRenderTarget(rt)
   renderer.setClearColor(0x000000, 0)
   renderer.clear()
@@ -44,6 +49,7 @@ export function renderStill(renderer: THREE.WebGLRenderer, material: THREE.Shade
   renderer.setRenderTarget(prevTarget)
   renderer.xr.enabled = prevXr
   material.uniforms.uTime.value = prevTime
+  if (material.uniforms.uReveal) material.uniforms.uReveal.value = prevReveal
   rt.dispose()
   mesh.geometry.dispose()
   return px

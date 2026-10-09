@@ -51,10 +51,11 @@ describe('S4 студия эффектов', () => {
     return { page, errors }
   }
 
-  it('шесть пресетов, три ползунка; выбор пресета сразу меняет превью', async () => {
+  it('все пресеты, три ползунка; выбор пресета сразу меняет превью', async () => {
     const { page, errors } = await recordAndOpenStudio()
     const ids = await page.$$eval('#effects [data-effect]', (b) => b.map((x) => (x as HTMLElement).dataset.effect))
-    expect(ids).toEqual(['hologram_classic', 'hologram_warm', 'demon', 'ghost', 'vhs', 'clean'])
+    // было 6 (docs/07); с 2026-10-09 — ещё 8 из студии holo-effects
+    expect(ids).toEqual((await import('../../src/shared/effects')).EFFECT_IDS)
     expect(await page.$$eval('#knobs input[type=range]', (x) => x.length)).toBe(3)
     const a = await still(page)
     await page.click('[data-effect="demon"]')

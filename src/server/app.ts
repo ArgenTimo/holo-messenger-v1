@@ -9,10 +9,12 @@ import { Store, type MessageRecord } from './store'
 import { Queue } from './queue'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
 import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
-import { isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
-import { HEIGHT_RANGE, DEFAULT_HEIGHT_M, type Lifetime, type Mode } from '../shared/manifest'
+import { DEFAULT_EFFECT, PRESETS, isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
+import { HEIGHT_RANGE, LIFT_RANGE, DEFAULT_HEIGHT_M, SHAPES, SHAPE_VIEW_RANGE, DEFAULT_SHAPE_VIEW, isShape, type Lifetime, type Mode, type Shape, type ShapeView } from '../shared/manifest'
 import { sniffContainer, untrustedInput } from '../worker/sniff'
 import { probeArgs, measureDuration } from '../worker/ffmpeg'
+import { checkGpu, availableQualities } from '../worker/models'
+import { QUALITIES, isQuality, type Quality } from '../shared/quality'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
 const CLIENT_DIR = resolve('dist/client')
@@ -27,28 +29,111 @@ export function createApp(cfg: Config) {
   app.disable('x-powered-by')
   app.set('etag', false)
 
+  // GPU для моделей: проверяется при старте; без неё сообщения собираются на запасном пути
+  let gpu: boolean | 'не проверялось' = 'не проверялось'
+  if (cfg.segmentation === 'rvm' || cfg.depth === 'sapiens') {
+    void checkGpu().then((g) => {
+      gpu = g
+      if (!g) console.warn('[server] ВНИМАНИЕ: модели без GPU (CUDA недоступна) — сообщения пойдут на запасном пути. Драйвер NVIDIA обновился без перезагрузки? Перезагрузите компьютер.')
+    })
+  }
+
   app.get('/api/v1/health', (_req, res) => {
-    res.json({ ok: true, public_base_url: cfg.publicBaseUrl, segmentation: cfg.segmentation, depth: cfg.depth })
+    res.json({ ok: true, public_base_url: cfg.publicBaseUrl, segmentation: cfg.segmentation, depth: cfg.depth, gpu, qualities: cfg.depth === 'sapiens' ? availableQualities() : ['standard'] })
   })
 
   // ---------- POST /api/v1/messages ----------
   const upload = multer({ dest: store.uploadsDir, limits: { fileSize: cfg.maxUploadMb * 1024 * 1024, files: 1, fields: 10 } })
   const publicUrl = (token: string) => `${cfg.publicBaseUrl}/m/${token}`
 
-  app.post('/api/v1/messages', (req, res, next) => {
+  const withUpload = (handler: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler => (req, res, next) => {
     upload.single('video')(req, res, (err: unknown) => {
       if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
         res.status(413).json({ error: `файл больше ${cfg.maxUploadMb} МБ` })
         return
       }
       if (err) return next(err)
-      createMessage(req, res).catch(next)
+      handler(req, res).catch(next)
     })
-  })
+  }
 
-  async function createMessage(req: express.Request, res: express.Response) {
+  type Fail = (status: number, body: object) => void
+  const failer = (req: express.Request, res: express.Response): Fail => (status, body) => {
+    if (req.file?.path) rmSync(req.file.path, { force: true })
+    res.status(status).json(body)
+  }
+
+  const parseHeight = (b: Record<string, string>, errors: string[]) => {
+    const height = b.height_m === undefined || b.height_m === '' ? DEFAULT_HEIGHT_M : Number(b.height_m)
+    if (!Number.isFinite(height) || height < HEIGHT_RANGE[0] || height > HEIGHT_RANGE[1]) errors.push(`height_m: ${HEIGHT_RANGE[0]}–${HEIGHT_RANGE[1]}`)
+    return height
+  }
+
+  const parseShape = (b: Record<string, string>, errors: string[]): Shape => {
+    if (b.shape === undefined || b.shape === '') return 'silhouette'
+    if (!isShape(b.shape)) { errors.push(`shape: ${SHAPES.join(' | ')}`); return 'silhouette' }
+    if (b.shape !== 'silhouette' && b.mode === 'volumetric') errors.push('shape: форма — только для плоского режима')
+    return b.shape
+  }
+
+  const parseShapeView = (b: Record<string, string>, errors: string[]): ShapeView => {
+    const num = (k: string, def: number, [lo, hi]: readonly [number, number]) => {
+      const v = b[k] === undefined || b[k] === '' ? def : Number(b[k])
+      if (!Number.isFinite(v) || v < lo || v > hi) { errors.push(`${k}: ${lo}–${hi}`); return def }
+      return v
+    }
+    return {
+      x: num('shape_x', DEFAULT_SHAPE_VIEW.x, SHAPE_VIEW_RANGE.offset),
+      y: num('shape_y', DEFAULT_SHAPE_VIEW.y, SHAPE_VIEW_RANGE.offset),
+      zoom: num('shape_zoom', DEFAULT_SHAPE_VIEW.zoom, SHAPE_VIEW_RANGE.zoom),
+    }
+  }
+
+  const parseQuality = (b: Record<string, string>, errors: string[]): Quality => {
+    if (b.quality === undefined || b.quality === '' || b.quality === 'standard') return 'standard'
+    if (!isQuality(b.quality)) { errors.push(`quality: ${QUALITIES.join(' | ')}`); return 'standard' }
+    if (b.mode !== 'volumetric') errors.push('quality: качество — только для объёмного режима')
+    else if (!availableQualities().includes(b.quality)) errors.push(`quality: ${b.quality} недоступно — нет весов модели`)
+    return b.quality
+  }
+
+  const parseLift = (b: Record<string, string>, errors: string[]) => {
+    const lift = b.lift_m === undefined || b.lift_m === '' ? 0 : Number(b.lift_m)
+    if (!Number.isFinite(lift) || lift < LIFT_RANGE[0] || lift > LIFT_RANGE[1]) errors.push(`lift_m: ${LIFT_RANGE[0]}–${LIFT_RANGE[1]}`)
+    return lift
+  }
+
+  /** Проверка загруженного видео. true — годится; иначе ответ уже отправлен. */
+  async function acceptVideo(tmp: string, fail: Fail): Promise<boolean> {
+    // Тип — по содержимому (docs/09). Ни расширение, ни Content-Type не учитываются.
+    const container = sniffContainer(tmp)
+    if (!container) { fail(415, { error: 'неподдерживаемый тип файла: нужен webm или mp4' }); return false }
+    const probeOpts = { signal: AbortSignal.timeout(10_000) }
+    const input = untrustedInput(tmp, container)
+    const info = await probeArgs(input, probeOpts).catch(() => undefined)
+    if (!info?.video) { fail(415, { error: 'файл не читается как видео' }); return false }
+    if (!info.audio) { fail(422, { errors: ['video: в записи нет звука'] }); return false }
+    const duration = await measureDuration(input, info, probeOpts).catch(() => 0)
+    if (duration < MIN_DURATION_S - 0.25 || duration > MAX_DURATION_S + 0.5) {
+      fail(422, { errors: [`video: длительность ${duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`] })
+      return false
+    }
+    return true
+  }
+
+  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; published: boolean }): MessageRecord {
+    let token = newToken()
+    while (store.tokenTaken(token)) token = newToken()
+    return { id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0, created_at: new Date().toISOString(), views: 0, ...fields }
+  }
+
+  const sent = (res: express.Response, rec: MessageRecord) =>
+    // Ссылка выдаётся сразу, до окончания обработки (docs/08)
+    res.status(202).json({ id: rec.id, status: rec.status, token: rec.token, url: publicUrl(rec.token), qr_url: `/api/v1/messages/${rec.id}/qr`, delete_key: rec.delete_key })
+
+  app.post('/api/v1/messages', withUpload(async (req, res) => {
     const tmp = req.file?.path
-    const fail = (status: number, body: object) => { if (tmp) rmSync(tmp, { force: true }); res.status(status).json(body) }
+    const fail = failer(req, res)
     const b = req.body ?? {}
     const errors: string[] = []
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
@@ -57,37 +142,53 @@ export function createApp(cfg: Config) {
     try { params = JSON.parse(b.effect ?? '') } catch { errors.push('effect: не JSON') }
     if (params !== undefined) errors.push(...validateEffectParams(params))
     if (!['once', 'days_7', 'days_30'].includes(b.lifetime)) errors.push('lifetime: once | days_7 | days_30')
-    const height = b.height_m === undefined || b.height_m === '' ? DEFAULT_HEIGHT_M : Number(b.height_m)
-    if (!Number.isFinite(height) || height < HEIGHT_RANGE[0] || height > HEIGHT_RANGE[1]) errors.push(`height_m: ${HEIGHT_RANGE[0]}–${HEIGHT_RANGE[1]}`)
+    const height = parseHeight(b, errors)
+    const lift = parseLift(b, errors)
+    const shape = parseShape(b, errors)
+    const shape_view = parseShapeView(b, errors)
+    // качество считается при обработке: у публикации черновика оно уже выбрано при его создании
+    const quality = b.preview_id === undefined ? parseQuality(b, errors) : undefined
+
+    // Публикация черновика: бандл уже строится или готов, эффект накладывается на просмотре (решение 1)
+    if (b.preview_id !== undefined) {
+      const draft = typeof b.preview_id === 'string' && ID_RE.test(b.preview_id) ? store.read(b.preview_id) : undefined
+      if (!draft) errors.push('preview_id: черновик не найден')
+      else if (draft.mode !== b.mode) errors.push('preview_id: черновик построен в другом режиме')
+      if (errors.length) return fail(422, { errors })
+      if (draft!.published !== false) return fail(409, { error: 'этот черновик уже отправлен' })
+      if (draft!.status === 'failed') return fail(422, { errors: [`preview_id: ${draft!.reason ?? 'обработка не удалась'}`] })
+      const rec = store.update(draft!.id, { published: true, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view })!
+      return void sent(res, rec)
+    }
+
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
-
-    // Тип — по содержимому (docs/09). Ни расширение, ни Content-Type не учитываются.
-    const container = sniffContainer(tmp!)
-    if (!container) return fail(415, { error: 'неподдерживаемый тип файла: нужен webm или mp4' })
-    const probeOpts = { signal: AbortSignal.timeout(10_000) }
-    const input = untrustedInput(tmp!, container)
-    const info = await probeArgs(input, probeOpts).catch(() => undefined)
-    if (!info?.video) return fail(415, { error: 'файл не читается как видео' })
-    if (!info.audio) return fail(422, { errors: ['video: в записи нет звука'] })
-    const duration = await measureDuration(input, info, probeOpts).catch(() => 0)
-    if (duration < MIN_DURATION_S - 0.25 || duration > MAX_DURATION_S + 0.5) {
-      return fail(422, { errors: [`video: длительность ${duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`] })
-    }
-
-    let token = newToken()
-    while (store.byTokenRead(token)) token = newToken()
-    const rec: MessageRecord = {
-      id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0,
-      mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime,
-      height_m: height, created_at: new Date().toISOString(), views: 0,
-    }
+    if (!(await acceptVideo(tmp!, fail))) return
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, published: true })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
-    // Ссылка выдаётся сразу, до окончания обработки (docs/08)
-    res.status(202).json({ id: rec.id, status: rec.status, token, url: publicUrl(token), qr_url: `/api/v1/messages/${rec.id}/qr`, delete_key: rec.delete_key })
-  }
+    sent(res, rec)
+  }))
+
+  // ---------- черновик: объём строится до отправки, отправитель видит результат ----------
+  app.post('/api/v1/previews', withUpload(async (req, res) => {
+    const tmp = req.file?.path
+    const fail = failer(req, res)
+    const b = req.body ?? {}
+    const errors: string[] = []
+    if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
+    const height = parseHeight(b, errors)
+    const quality = parseQuality(b, errors)
+    if (!tmp) errors.push('video: обязательно')
+    if (errors.length) return fail(422, { errors })
+    if (!(await acceptVideo(tmp!, fail))) return
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: DEFAULT_EFFECT, params: PRESETS[DEFAULT_EFFECT] }, lifetime: 'days_7', height_m: height, quality, published: false })
+    renameSync(tmp!, store.sourcePath(rec.id))
+    store.write(rec)
+    queue.push(rec.id)
+    res.status(202).json({ id: rec.id, status: rec.status })
+  }))
 
   // ---------- статус и QR ----------
   const byId = (req: express.Request, res: express.Response) => {
@@ -106,6 +207,7 @@ export function createApp(cfg: Config) {
   app.get('/api/v1/messages/:id/qr', async (req, res) => {
     const r = byId(req, res)
     if (!r) return
+    if (r.published === false) return void res.status(404).json({ error: 'черновик ещё не отправлен' })
     const png = await QRCode.toBuffer(publicUrl(r.token), { type: 'png', width: 512, margin: 4, errorCorrectionLevel: 'M' })
     res.set('Content-Type', 'image/png').set('Cache-Control', 'no-store').send(png)
   })
@@ -118,27 +220,55 @@ export function createApp(cfg: Config) {
     return r
   }
 
-  app.get('/api/v1/bundles/:token/manifest.json', (req, res) => {
-    const r = byToken(req, res)
-    if (!r) return
+  /** Манифест бандла. Эффект и высота — из записи: их выбирают и после обработки (эффект не запечён, решение 1). */
+  function sendManifest(res: express.Response, r: MessageRecord, atlasUrl: string, cache: string) {
     res.set('Cache-Control', 'no-store')
     if (r.status === 'failed') return void res.status(410).json({ status: 'failed', reason: r.reason })
     if (r.status !== 'ready' || !store.hasBundle(r.id)) return void res.status(409).json({ status: r.status, progress: r.progress })
     const manifest = JSON.parse(readFileSync(join(store.bundleDir(r.id), 'manifest.json'), 'utf8'))
-    manifest.atlas.url = files.urlFor(r.token, 'atlas.mp4')
+    manifest.atlas.url = atlasUrl
+    manifest.effect = r.effect
+    manifest.geometry.world_height_m = r.height_m
+    manifest.geometry.lift_m = r.lift_m ?? 0
+    manifest.shape = r.shape ?? 'silhouette'
+    manifest.shape_view = r.shape_view ?? DEFAULT_SHAPE_VIEW
     const body = JSON.stringify(manifest)
-    // Одноразовость (сжигание на выдаче манифеста) — этап S6. Здесь только заголовки по docs/08.
-    res.set('Cache-Control', r.lifetime === 'once' ? 'no-store' : 'max-age=3600')
+    res.set('Cache-Control', cache)
     res.set('ETag', `"${createHash('sha256').update(body).digest('hex').slice(0, 16)}"`)
     res.type('application/json').send(body)
+  }
+
+  function sendAtlas(res: express.Response, r: MessageRecord, cache: string) {
+    if (r.status !== 'ready' || !store.hasBundle(r.id)) return void res.status(409).json({ status: r.status })
+    // sendFile отдаёт Range/206 сам — браузер запрашивает диапазоны при перемотке
+    res.sendFile(join(store.bundleDir(r.id), 'atlas.mp4'), { dotfiles: 'allow', headers: { 'Content-Type': 'video/mp4', 'Cache-Control': cache } })
+  }
+
+  const publicCache = (r: MessageRecord) => (r.lifetime === 'once' ? 'no-store' : 'max-age=3600')
+
+  // Одноразовость (сжигание на выдаче манифеста) — этап S6. Здесь только заголовки по docs/08.
+  app.get('/api/v1/bundles/:token/manifest.json', (req, res) => {
+    const r = byToken(req, res)
+    if (r) sendManifest(res, r, files.urlFor(r.token, 'atlas.mp4'), publicCache(r))
   })
 
   app.get('/api/v1/bundles/:token/atlas.mp4', (req, res) => {
     const r = byToken(req, res)
-    if (!r) return
-    if (r.status !== 'ready' || !store.hasBundle(r.id)) return void res.status(409).json({ status: r.status })
-    // sendFile отдаёт Range/206 сам — браузер запрашивает диапазоны при перемотке
-    res.sendFile(join(store.bundleDir(r.id), 'atlas.mp4'), { dotfiles: 'allow', headers: { 'Content-Type': 'video/mp4', 'Cache-Control': r.lifetime === 'once' ? 'no-store' : 'max-age=3600' } })
+    if (r) sendAtlas(res, r, publicCache(r))
+  })
+
+  // Черновик — по id, только отправителю (id знает только он), без кеша
+  app.get('/api/v1/previews/:id/manifest.json', (req, res) => {
+    const r = byId(req, res)
+    // после отправки — только по токену: id виден получателю в манифесте, а одноразовость (S6) живёт на токене
+    if (r?.published !== false) return void (r && res.status(404).json({ error: 'черновик уже отправлен' }))
+    if (r) sendManifest(res, r, `/api/v1/previews/${r.id}/atlas.mp4`, 'no-store')
+  })
+
+  app.get('/api/v1/previews/:id/atlas.mp4', (req, res) => {
+    const r = byId(req, res)
+    if (r?.published !== false) return void (r && res.status(404).json({ error: 'черновик уже отправлен' }))
+    if (r) sendAtlas(res, r, 'no-store')
   })
 
   // ---------- страница получателя ----------

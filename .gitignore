@@ -8,3 +8,8 @@ certs/
 .night/STOP
 .night/artifacts/
 tests/.tmp*
+fixtures/person*.mp4
+models/weights/
+models/.venv/
+__pycache__/
+models/nvidia-*/

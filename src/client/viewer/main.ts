@@ -5,6 +5,9 @@ import { addLights } from '../scene/hologram-scene'
 import { Player } from './player'
 import { arSupported, startAr, type ArHandle } from './ar'
 import { renderStill, toBase64, videoAt } from '../scene/still'
+import { DemoRecorder, type DemoResult } from './demo-recorder'
+import { startCameraMode, type CameraModeHandle } from './camera-mode'
+import { ArCapture } from './ar-capture'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const token = document.querySelector<HTMLMetaElement>('meta[name="holo-token"]')?.content ?? location.pathname.split('/').pop() ?? ''
@@ -13,8 +16,13 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
 const setState = (s: string) => { document.body.dataset.state = s }
 
 // Хуки для проверок: состояние сцены, плеер, камера (tests/e2e)
+// ?debug=1 — состояние AR на экране телефона (там нет консоли)
+const debugBox = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { id: 'debug' }) : null
+if (debugBox) document.getElementById('overlay')!.prepend(debugBox)
 const hooks: Record<string, unknown> = {}
 ;(window as any).__holo = hooks
+// Проверка захвата AR без настоящего WebXR (tests/e2e/ar-capture.e2e.ts)
+hooks.ArCapture = ArCapture
 
 function splash(text: string, opts: { reply?: boolean; progress?: number } = {}) {
   $('splash-status').textContent = text
@@ -70,6 +78,9 @@ async function prefetchAtlas(url: string, total: number): Promise<string> {
 let player: Player
 let renderer: THREE.WebGLRenderer
 let ar: ArHandle | null = null
+let cameraMode: CameraModeHandle | null = null
+let recorder: DemoRecorder | null = null
+let recTimer = 0
 
 function bindPanel() {
   const v = player.video
@@ -90,18 +101,31 @@ function bindPanel() {
   }
   for (const ev of ['play', 'pause', 'timeupdate', 'seeked', 'ended']) v.addEventListener(ev, sync)
   // «Записать ответ» появляется сама, без выхода из AR вручную (docs/06)
-  v.addEventListener('ended', () => { $('end-card').hidden = false })
+  v.addEventListener('ended', () => {
+    // во время записи демо — по кругу и без карточки: ролик короче видео, которое снимают
+    if (recorder?.active) { player.seek(0); void player.play(); return }
+    $('end-card').hidden = false
+  })
   v.addEventListener('play', () => { $('end-card').hidden = true })
   $('btn-replay').onclick = () => { player.seek(0); void player.play() }
   $('btn-replace').onclick = () => ar?.replace()
+  $('btn-rec').onclick = () => void toggleRecording()
+  bindFit()
+  // подъём, который выбрал отправитель; получатель может поправить в «Размер»
+  applyFit({ lift: player.manifest.geometry.lift_m ?? 0 })
+  $('btn-camera').onclick = () => void toggleCamera()
+  $('rec-close').onclick = () => { $('rec-sheet').hidden = true }
   $('btn-exit').onclick = () => { if (ar) ar.end(); else exitFallback() }
   sync()
 }
+
+let fallback: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; resize: () => void } | undefined
 
 function startFallback() {
   // Запасной путь: то же сообщение в обычном 3D, орбита пальцем. Без извинений и объяснений (docs/06).
   const canvas = $<HTMLCanvasElement>('stage')
   canvas.hidden = false
+  if (fallback) return runFallback()
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x07090d)
   addLights(scene)
@@ -119,8 +143,17 @@ function startFallback() {
   controls.maxDistance = 6
   controls.maxPolarAngle = Math.PI * 0.495
   controls.update()
-  const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
+  const resize = () => { if (cameraMode) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
   addEventListener('resize', resize)
+  fallback = { scene, camera, controls, resize }
+  player.holo.startIntro(performance.now() / 1000) // сцена эффекта прорисовывается, фигура появляется
+  runFallback()
+}
+
+function runFallback() {
+  const { scene, camera, controls, resize } = fallback!
+  scene.add(player.holo.root)
+  controls.enabled = true
   resize()
   Object.assign(hooks, { scene, camera, controls, mode: 'fallback' })
   renderer.setAnimationLoop(() => {
@@ -132,7 +165,141 @@ function startFallback() {
     hooks.firstFrameAt ??= performance.now()
   })
   $('btn-replace').hidden = true
-  setState('paused')
+  $('btn-camera').hidden = false
+  $('btn-camera').textContent = 'Камера'
+  if (!player.playing) setState('paused')
+}
+
+// ---------- масштаб и подъём над проектором ----------
+function applyFit(next: { scale?: number; lift?: number }) {
+  player.holo.setFit(next)
+  $<HTMLInputElement>('fit-scale').value = String(player.holo.fit.scale)
+  $<HTMLInputElement>('fit-lift').value = String(player.holo.fit.lift)
+}
+
+function bindFit() {
+  const btn = $('btn-fit')
+  btn.onclick = () => {
+    const open = $('fit-row').hidden
+    $('fit-row').hidden = !open
+    btn.setAttribute('aria-expanded', String(open))
+  }
+  $<HTMLInputElement>('fit-scale').oninput = (e) => applyFit({ scale: Number((e.target as HTMLInputElement).value) })
+  $<HTMLInputElement>('fit-lift').oninput = (e) => applyFit({ lift: Number((e.target as HTMLInputElement).value) })
+  $('fit-reset').onclick = () => applyFit({ scale: 1, lift: 0 })
+
+  // Жесты (слой включается в AR после постановки): два пальца — щипок, один — вверх/вниз
+  const layer = $('gestures')
+  const pts = new Map<number, { x: number; y: number }>()
+  let start: { dist: number; scale: number; y: number; lift: number } | null = null
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) }
+  const midY = () => [...pts.values()].reduce((s, p) => s + p.y, 0) / pts.size
+  const restart = () => { start = pts.size ? { dist: pts.size > 1 ? dist() : 0, scale: player.holo.fit.scale, y: midY(), lift: player.holo.fit.lift } : null }
+  layer.addEventListener('pointerdown', (e) => { layer.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); restart() })
+  layer.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !start) return
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    // вверх по экрану — выше над проектором; полэкрана ≈ 0,5 м
+    const lift = start.lift + ((start.y - midY()) / innerHeight) * 1.0
+    if (pts.size > 1 && start.dist > 0) applyFit({ scale: start.scale * (dist() / start.dist), lift })
+    else applyFit({ lift })
+  })
+  const up = (e: PointerEvent) => { pts.delete(e.pointerId); restart() }
+  layer.addEventListener('pointerup', up)
+  layer.addEventListener('pointercancel', up)
+}
+
+// ---------- режим «Камера» (камера фоном, гироскоп) ----------
+async function toggleCamera() {
+  const btn = $<HTMLButtonElement>('btn-camera')
+  btn.disabled = true
+  try {
+    if (cameraMode) {
+      cameraMode.stop()
+      cameraMode = null
+      startFallback()
+      return
+    }
+    renderer.setAnimationLoop(null)
+    fallback!.controls.enabled = false
+    try {
+      cameraMode = await startCameraMode(renderer, player, hooks)
+      player.holo.startIntro(performance.now() / 1000)
+      btn.textContent = '3D'
+    } catch (e) {
+      startFallback()
+      showSheet('Камера не открылась', (e as Error).name === 'NotAllowedError' ? 'Разрешите доступ к камере в настройках браузера.' : (e as Error).message)
+    }
+  } finally {
+    btn.disabled = false
+  }
+}
+
+// ---------- запись демо ----------
+function showSheet(title: string, note: string, result?: DemoResult) {
+  $('rec-title').textContent = title
+  $('rec-note').textContent = note
+  const share = $<HTMLButtonElement>('rec-share')
+  const save = $<HTMLAnchorElement>('rec-save')
+  share.hidden = save.hidden = !result
+  if (result) {
+    if (save.href) URL.revokeObjectURL(save.href)
+    save.href = URL.createObjectURL(result.blob)
+    save.download = result.file.name
+    share.hidden = !(navigator.canShare?.({ files: [result.file] }))
+    share.onclick = () => void navigator.share({ files: [result.file], title: 'Голо-сообщение' }).catch(() => {})
+  }
+  $('end-card').hidden = true
+  $('rec-sheet').hidden = false
+}
+
+async function toggleRecording() {
+  const btn = $<HTMLButtonElement>('btn-rec')
+  if (recorder?.active) {
+    clearInterval(recTimer)
+    btn.disabled = true
+    if (ar?.capture) ar.capture.active = false
+    const result = await recorder.stop()
+    recorder = null
+    btn.disabled = false
+    btn.setAttribute('aria-pressed', 'false')
+    btn.textContent = '● Запись'
+    document.body.dataset.rec = 'off'
+    hooks.lastRecording = result.blob
+    showSheet('Видео готово', `${Math.round(result.seconds)} с${result.withMic ? ', голограмма и микрофон' : ', только звук голограммы — микрофон недоступен'}`, result)
+    return
+  }
+  let canvas: HTMLCanvasElement
+  if (ar) {
+    if (!ar.capture) {
+      showSheet('В AR запись недоступна', 'Этот браузер не отдаёт изображение камеры в AR. Выйдите из AR и включите «Камера» — там запись работает.')
+      return
+    }
+    ar.capture.active = true
+    canvas = ar.capture.canvas
+  } else {
+    canvas = $<HTMLCanvasElement>('stage')
+  }
+  $('rec-sheet').hidden = true
+  $('end-card').hidden = true
+  recorder = new DemoRecorder(player.audio!)
+  btn.disabled = true
+  try {
+    await recorder.start(canvas)
+  } catch (e) {
+    recorder = null
+    if (ar?.capture) ar.capture.active = false
+    btn.disabled = false
+    showSheet('Запись не началась', (e as Error).message)
+    return
+  }
+  btn.disabled = false
+  btn.setAttribute('aria-pressed', 'true')
+  document.body.dataset.rec = 'on'
+  const t0 = performance.now()
+  const tick = () => { btn.textContent = `■ ${fmt((performance.now() - t0) / 1000)}` }
+  tick()
+  recTimer = window.setInterval(tick, 500)
 }
 
 function showSplashAgain() {
@@ -147,6 +314,9 @@ function showSplashAgain() {
 }
 
 function exitFallback() {
+  if (recorder?.active) void toggleRecording()
+  cameraMode?.stop()
+  cameraMode = null
   player.pause()
   renderer.setAnimationLoop(null)
   showSplashAgain()
@@ -162,14 +332,16 @@ async function view() {
   hooks.renderer = renderer
   if (await arSupported()) {
     ar = await startAr(renderer, player, $('overlay'), {
-      onEnd: () => { ar = null; showSplashAgain() },
-      onSearching: () => { $('ar-hint').hidden = false; $<HTMLButtonElement>('btn-play').disabled = true; setState('ar-searching') },
-      onPlaced: () => { $('ar-hint').hidden = true; $<HTMLButtonElement>('btn-play').disabled = false; setState('paused') },
+      onEnd: () => { if (recorder?.active) void toggleRecording(); ar = null; $('gestures').hidden = true; showSplashAgain() },
+      onSearching: () => { $('ar-hint').hidden = false; $('gestures').hidden = true; $<HTMLButtonElement>('btn-play').disabled = true; setState('ar-searching') },
+      onPlaced: () => { player.holo.startIntro(performance.now() / 1000); $('ar-hint').hidden = true; $('gestures').hidden = false; $<HTMLButtonElement>('btn-play').disabled = false; setState('paused') },
       onFirstFrame: () => { hooks.firstFrameAt = performance.now() },
+      onDebug: debugBox ? (info) => { debugBox!.textContent = Object.entries(info).map(([k, v]) => `${k}: ${v}`).join('\n') } : undefined,
     })
     if (ar) {
       hooks.mode = 'ar'
       $('btn-replace').hidden = false
+      $('btn-camera').hidden = true
       return
     }
   }

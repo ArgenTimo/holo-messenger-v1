@@ -17,7 +17,8 @@ describe('сквозной путь 1–9', () => {
 
   it('записал → режим → эффект → отправил → ссылка+QR → открыл у другого → посмотрел → «Записать ответ»', async () => {
     const errors: string[] = []
-    const sender = await (await phoneContext(browser)).newPage()
+    const senderCtx = await phoneContext(browser)
+    const sender = await senderCtx.newPage()
     sender.on('pageerror', (e) => errors.push(`отправитель: ${e.message}`))
     await sender.goto(s.base + '/')
     // 1. запись кружка со звуком
@@ -36,6 +37,8 @@ describe('сквозной путь 1–9', () => {
     const link = await sender.inputValue('#link')
     expect(link.startsWith(s.base + '/m/')).toBe(true)
     await sender.waitForFunction(() => document.body.dataset.state === 'ready-sent', null, { timeout: 60000 })
+    // отправитель своё сделал; его 3D-превью в программном GL не должно отнимать кадры у получателя
+    await senderCtx.close()
 
     // 5. другое устройство
     const viewer = await (await phoneContext(browser)).newPage()

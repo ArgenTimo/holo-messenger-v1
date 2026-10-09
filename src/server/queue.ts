@@ -42,7 +42,7 @@ export class Queue {
       if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs)) // искусственно медленный воркер (A2)
       let last = 0
       await processMessage(
-        { id, sourcePath: this.store.sourcePath(id), outDir: this.store.bundleDir(id), mode: rec.mode, effect: rec.effect, heightM: rec.height_m },
+        { id, sourcePath: this.store.sourcePath(id), outDir: this.store.bundleDir(id), mode: rec.mode, effect: rec.effect, heightM: rec.height_m, quality: rec.quality },
         (p) => { if (p - last >= 0.05 || p === 1) { last = p; this.store.update(id, { progress: Math.round(p * 100) / 100 }) } },
       )
       this.store.update(id, { status: 'ready', progress: 1 })

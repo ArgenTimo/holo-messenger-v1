@@ -3,11 +3,19 @@
 import * as THREE from 'three'
 import type { Player } from './player'
 import { addLights } from '../scene/hologram-scene'
-import { placeAt } from './placement'
+import { placeAt, placeInFront } from './placement'
+import { ArCapture } from './ar-capture'
 
-export interface ArHandle { end(): void; replace(): void }
+export interface ArHandle {
+  end(): void
+  replace(): void
+  /** Холст для записи демо (камера + голограмма) или null, если телефон не даёт камеру в AR */
+  capture: ArCapture | null
+}
 
 export interface ArEvents {
+  /** ?debug=1 — состояние AR поверх экрана, чтобы видеть причину на телефоне */
+  onDebug?(info: Record<string, unknown>): void
   onEnd(): void
   onPlaced(): void
   onSearching(): void
@@ -39,7 +47,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   try {
     session = await xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test', 'local'],
-      optionalFeatures: ['dom-overlay', 'anchors', 'light-estimation'],
+      optionalFeatures: ['dom-overlay', 'anchors', 'light-estimation', 'camera-access'],
       domOverlay: { root: overlay },
     })
   } catch (e) {
@@ -50,11 +58,15 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   let hitSource: XRHitTestSource
   try {
     const viewerSpace = await session.requestReferenceSpace('viewer')
-    const src = await session.requestHitTestSource?.({ space: viewerSpace })
+    // Только плоскости (по умолчанию): пол, стол, подоконник — это плоскости. entityTypes ['plane','point']
+    // на Android маркер больше не показывал (2026-10-09) — вернули как было. «Где угодно» — касанием без поверхности.
+    if (!session.requestHitTestSource) throw new Error('requestHitTestSource недоступен')
+    const src = await session.requestHitTestSource({ space: viewerSpace })
     if (!src) throw new Error('requestHitTestSource недоступен')
     hitSource = src
   } catch (e) {
     console.info(`[ar] хит-тест недоступен: ${(e as Error).message}`)
+    ev.onDebug?.({ ошибка_хит_теста: (e as Error).message })
     await session.end().catch(() => {})
     return null
   }
@@ -80,7 +92,10 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   scene.add(root)
   const camera = new THREE.PerspectiveCamera()
 
+  const capture = ArCapture.supported(session) ? new ArCapture(renderer, session) : null
   let placed = false
+  let frames = 0
+  let hitFrames = 0
   let anchor: XRAnchor | undefined
   let lastHit: XRHitTestResult | undefined
   let firstFrame = false
@@ -91,12 +106,19 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   overlay.addEventListener('beforexrselect', swallow)
 
   const onSelect = () => {
-    if (placed || !reticle.visible) return
-    placeAt(root, { position: reticle.position })
+    if (placed) return
+    const xrCam = renderer.xr.getCamera()
+    if (reticle.visible) {
+      // на найденную поверхность, лицом к телефону
+      placeAt(root, { position: reticle.position }, new THREE.Vector3().setFromMatrixPosition(xrCam.matrixWorld))
+      lastHit?.createAnchor?.()?.then((a) => { anchor = a }).catch(() => {})
+    } else {
+      // поверхности нет — прямо перед телефоном, в воздухе
+      placeInFront(root, xrCam)
+    }
     root.visible = true
     placed = true
     reticle.visible = false
-    lastHit?.createAnchor?.()?.then((a) => { anchor = a }).catch(() => {})
     ev.onPlaced()
   }
   session.addEventListener('select', onSelect)
@@ -107,6 +129,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     session.removeEventListener('select', onSelect)
     hitSource.cancel()
     anchor?.delete()
+    capture?.dispose()
     renderer.xr.enabled = false
     player.pause()
     scene.remove(root)
@@ -121,23 +144,38 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
       lastHit = hits[0]
       const pose = lastHit?.getPose(refSpace())
       reticle.visible = !!pose
+      if (hits.length) hitFrames++
       // указатель лежит на поверхности: берём только точку, кольцо и так горизонтально
       if (pose) reticle.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z)
     } else if (anchor) {
       // якорь уточняет точку по мере того, как система лучше понимает стол; поворот по-прежнему не берём
       const pose = frame.getPose(anchor.anchorSpace, refSpace())
-      if (pose) placeAt(root, { position: pose.transform.position })
+      // якорь уточняет только точку; разворот, заданный при постановке, не трогаем
+      if (pose) root.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z)
     }
     const xrCam = renderer.xr.getCamera()
     player.frame(performance.now() / 1000, xrCam)
     renderer.render(scene, camera)
+    capture?.frame(frame, refSpace(), scene)
     const hooks = (window as any).__holo
     if (hooks) hooks.frames = (hooks.frames ?? 0) + 1
     if (!firstFrame) { firstFrame = true; ev.onFirstFrame() }
+    if (ev.onDebug && ++frames % 15 === 0) {
+      ev.onDebug({
+        функции: (session as any).enabledFeatures?.join(', ') ?? '?',
+        кадров: frames,
+        кадров_с_попаданием: hitFrames,
+        маркер: reticle.visible,
+        маркер_где: reticle.visible ? reticle.position.toArray().map((v) => v.toFixed(2)).join(' ') : '—',
+        поставлено: placed,
+        запись: capture ? (capture.active ? 'идёт' : 'готова') : 'нет camera-access',
+      })
+    }
   })
   ev.onSearching()
 
   return {
+    capture,
     end: () => void session.end().catch(() => {}),
     replace: () => {
       // «Переставить» просто возвращает в режим поиска (docs/06)

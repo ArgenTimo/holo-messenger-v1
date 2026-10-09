@@ -2,12 +2,16 @@
 import * as THREE from 'three'
 import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_LABELS, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { DEFAULT_HEIGHT_M } from '../../shared/manifest'
-import { createHologramMaterial, setEffect, setRawCrop } from '../scene/hologram-material'
+import { createHologramMaterial, setEffect, setRawCrop, setShape, setShapeView } from '../scene/hologram-material'
+import type { Shape, ShapeView } from '../../shared/manifest'
+import { createVoiceFx, type VoiceFx } from '../audio/voice-fx'
 import { frameCamera, messagePlane, renderStill, toBase64, videoAt } from '../scene/still'
 
 export interface Studio {
   setSource(blob: Blob, mirror: boolean): void
   setHeight(m: number): void
+  setShape(shape: Shape): void
+  setShapeView(view: ShapeView): void
   pause(): void
 }
 
@@ -25,7 +29,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   const video = document.createElement('video')
   video.playsInline = true
   video.loop = true
-  video.muted = true // превью без звука: звук получатель услышит в просмотре
+  video.muted = false // превью со звуком: отправитель слышит голос так, как его обработает эффект
   const texture = new THREE.VideoTexture(video)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.minFilter = THREE.LinearFilter
@@ -47,8 +51,22 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   }
   rebuild()
 
-  const apply = () => {
+  // Голос: видео → ресинтез эффекта → динамик. AudioContext — из жеста («Дальше»), иначе браузер не даст звук
+  let audio: { ctx: AudioContext; src: MediaElementAudioSourceNode; voice?: VoiceFx } | undefined
+  const rewireVoice = () => {
+    if (!audio) return
+    audio.voice?.dispose()
+    audio.src.disconnect()
+    const params = applyKnobs(effectId, knobs)
+    audio.voice = createVoiceFx(audio.ctx, effectId, params.audio_artifact, { pitch: params.voice_pitch, space: params.voice_space })
+    audio.src.connect(audio.voice.input)
+    audio.voice.output.connect(audio.ctx.destination)
+    ;((window as any).__holo ??= {}).studioVoice = { effect: effectId, amount: params.audio_artifact, pitch: params.voice_pitch ?? 0, space: params.voice_space ?? 0 }
+  }
+
+  let apply = () => {
     setEffect(material, { id: effectId, params: applyKnobs(effectId, knobs) })
+    rewireVoice()
     for (const b of effectsEl.querySelectorAll<HTMLButtonElement>('[data-effect]')) {
       const on = b.dataset.effect === effectId
       b.classList.toggle('selected', on)
@@ -76,10 +94,48 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     input.id = `knob-${k.key}`
     input.min = String(k.min); input.max = String(k.max); input.step = String(k.step)
     input.value = String(NEUTRAL_KNOBS[k.key])
-    input.oninput = () => { knobs[k.key] = Number(input.value); apply() }
+    input.oninput = () => { (knobs as unknown as Record<string, number>)[k.key] = Number(input.value); apply() }
     label.append(input)
     knobsEl.append(label)
   }
+
+  // ---- голос: сила, высота, пространство — свой блок (три ползунка эффекта по docs/07 — отдельно) ----
+  const voiceEl = document.createElement('div')
+  voiceEl.className = 'knobs'
+  voiceEl.id = 'voice-knobs'
+  knobsEl.after(voiceEl)
+  const voiceTitle = document.createElement('p')
+  voiceTitle.className = 'knobs-title'
+  voiceTitle.textContent = 'Голос'
+  voiceEl.append(voiceTitle)
+  const strengthOut = document.createElement('span')
+  const VOICE: { id: string; label: string; min: number; max: number; step: number; value: () => number; set: (v: number) => void; show: (v: number) => string; out?: HTMLSpanElement }[] = [
+    { id: 'voice-strength', label: 'Сила эффекта', min: 0, max: 1, step: 0.01, value: () => knobs.voiceStrength ?? applyKnobs(effectId, { ...knobs, voiceStrength: undefined }).audio_artifact,
+      set: (v) => { knobs.voiceStrength = v }, show: (v) => `${Math.round(v * 100)}%`, out: strengthOut },
+    { id: 'voice-pitch', label: 'Высота', min: -8, max: 8, step: 1, value: () => knobs.voicePitch ?? 0, set: (v) => { knobs.voicePitch = v }, show: (v) => (v > 0 ? `+${v}` : `${v}`) + ' пт' },
+    { id: 'voice-space', label: 'Пространство', min: 0, max: 1, step: 0.01, value: () => knobs.voiceSpace ?? 0, set: (v) => { knobs.voiceSpace = v }, show: (v) => `${Math.round(v * 100)}%` },
+  ]
+  const syncVoice: (() => void)[] = []
+  for (const v of VOICE) {
+    const label = document.createElement('label')
+    label.className = 'field'
+    const out = v.out ?? document.createElement('span')
+    out.className = 'knob-value'
+    label.append(`${v.label} `, out)
+    const input = document.createElement('input')
+    input.type = 'range'
+    input.id = `knob-${v.id}`
+    input.min = String(v.min); input.max = String(v.max); input.step = String(v.step)
+    const sync = () => { input.value = String(v.value()); out.textContent = v.show(v.value()) }
+    input.oninput = () => { v.set(Number(input.value)); sync(); apply() }
+    sync()
+    syncVoice.push(sync)
+    label.append(input)
+    voiceEl.append(label)
+  }
+  // смена эффекта: сила голоса, если её не трогали, — пресетная у нового эффекта
+  const origApply = apply
+  apply = () => { origApply(); for (const s of syncVoice) s() }
   apply()
 
   const resize = () => {
@@ -103,6 +159,12 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
 
   return {
     setSource(blob) {
+      if (!audio) {
+        const ctx = new AudioContext()
+        audio = { ctx, src: ctx.createMediaElementSource(video) }
+        rewireVoice()
+      }
+      void audio.ctx.resume()
       if (video.src) URL.revokeObjectURL(video.src)
       video.src = URL.createObjectURL(blob)
       video.addEventListener('loadedmetadata', () => {
@@ -113,6 +175,8 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
       void video.play().catch(() => {})
     },
     setHeight(m) { heightM = m; rebuild() },
+    setShape(shape) { setShape(material, shape) },
+    setShapeView(view) { setShapeView(material, view) },
     pause() { running = false; video.pause() },
   }
 }

@@ -60,7 +60,15 @@ describe('S2 просмотрщик без AR', () => {
     h.camera.lookAt(0, 0, 0)
     h.controls.enabled = true
     h.controls.update()
-  }, [d, angle])
+  }, [d, angle]).then(() => framesPassed(page, 3))
+
+  /** Слушатель звука двигается вместе с камерой на кадре; в программном GL кадров ~5 в секунду — ждём кадры, а не время */
+  const framesPassed = (page: Page, n: number) => page.evaluate(async (n) => {
+    const h = (window as any).__holo
+    const f0 = h.frames
+    while (h.frames < f0 + n) await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 150)) // setTargetAtTime у панорамы — 20 мс, с запасом
+  }, n)
 
   it('заставка → «Посмотреть сообщение» → 3D без AR, без автозапуска', async () => {
     const { page, errors } = await open()
@@ -105,10 +113,14 @@ describe('S2 просмотрщик без AR', () => {
     // из начала: +5/−5 по очереди держит позицию в 0–6 с и не доводит до конца ролика
     await page.evaluate(() => (window as any).__holo.player.seek(0))
     await page.click('#btn-play')
-    for (let i = 0; i < 20; i++) {
-      await page.click(i % 2 ? '#btn-back5' : '#btn-fwd5')
-      await sleep(60)
-    }
+    // клики — внутри страницы, через те же обработчики кнопок: клики Playwright в программном GL
+    // идут по секунде и больше, ролик успевает доиграть до конца — тест мерил бы скорость headless, а не синхрон
+    await page.evaluate(async () => {
+      for (let i = 0; i < 20; i++) {
+        document.getElementById(i % 2 ? 'btn-back5' : 'btn-fwd5')!.click()
+        await new Promise((r) => setTimeout(r, 60))
+      }
+    })
     await sleep(700)
     const r = await page.evaluate(() => {
       const p = (window as any).__holo.player

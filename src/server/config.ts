@@ -1,3 +1,4 @@
+import { resolveModels, hasWeights, RVM_WEIGHTS, SAPIENS_WEIGHTS, type SegmentationName, type DepthName } from '../worker/models'
 import { networkInterfaces } from 'node:os'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -8,8 +9,8 @@ export interface Config {
   publicBaseUrl: string
   tlsCert: string
   tlsKey: string
-  segmentation: 'box' | 'mediapipe'
-  depth: 'flat' | 'vda_small'
+  segmentation: SegmentationName
+  depth: DepthName
   moderation: 'off' | 'stub' | 'real'
   storage: string
   maxUploadMb: number
@@ -41,9 +42,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (host === 'localhost' || host.startsWith('127.') || host === '0.0.0.0' || host === '[::1]') {
     throw new Error(`HOLO_PUBLIC_BASE_URL=${publicBaseUrl}: localhost не годится — этот адрес уходит в ссылки и QR`)
   }
-  const segmentation = oneOf('HOLO_SEGMENTATION', env.HOLO_SEGMENTATION || 'box', ['box', 'mediapipe'] as const)
-  const depth = oneOf('HOLO_DEPTH', env.HOLO_DEPTH || 'flat', ['flat', 'vda_small'] as const)
-  if (segmentation !== 'box' || depth !== 'flat') throw new Error('настоящие модели — этап S5, сейчас доступны только box/flat')
+  // box/inflate — заглушки без сети; rvm/sapiens — модели для демо (веса в models/weights, лицензии NC/GPL).
+  // Не задано — модели, если их веса на месте (resolveModels).
+  const resolved = resolveModels(env)
+  const segmentation = oneOf('HOLO_SEGMENTATION', resolved.segmentation, ['box', 'rvm'] as const)
+  const depth = oneOf('HOLO_DEPTH', resolved.depth, ['flat', 'inflate', 'sapiens'] as const)
+  if (segmentation === 'rvm' && !hasWeights(RVM_WEIGHTS, env)) throw new Error(`HOLO_SEGMENTATION=rvm: нет весов ${RVM_WEIGHTS} в models/weights`)
+  if (depth === 'sapiens' && !hasWeights(SAPIENS_WEIGHTS, env)) throw new Error(`HOLO_DEPTH=sapiens: нет весов ${SAPIENS_WEIGHTS} в models/weights`)
+  if (depth === 'sapiens' && segmentation !== 'rvm') throw new Error('HOLO_DEPTH=sapiens требует покадровую маску: HOLO_SEGMENTATION=rvm')
+  // воркер в том же процессе берёт выбор отсюда — только если конфиг читали из окружения процесса
+  if (env === process.env) Object.assign(process.env, { HOLO_SEGMENTATION: segmentation, HOLO_DEPTH: depth })
   return {
     port,
     host: env.HOLO_HOST || '0.0.0.0',

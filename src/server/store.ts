@@ -17,8 +17,17 @@ export interface MessageRecord {
   effect: Effect
   lifetime: Lifetime
   height_m: number
+  /** подъём над проектором, м */
+  lift_m?: number
+  /** форма плоского сообщения */
+  shape?: import('../shared/manifest').Shape
+  shape_view?: import('../shared/manifest').ShapeView
+  /** качество объёма */
+  quality?: import('../shared/quality').Quality
   created_at: string
   views: number
+  /** false — черновик отправителя: обрабатывается, но по ссылке не открывается. Нет поля — опубликовано. */
+  published?: boolean
 }
 
 export class Store {
@@ -45,10 +54,14 @@ export class Store {
     try { return JSON.parse(readFileSync(this.path(id), 'utf8')) } catch { return undefined }
   }
 
+  /** Только опубликованные: черновик по токену не находится. */
   byTokenRead(token: string): MessageRecord | undefined {
     const id = this.byToken.get(token)
-    return id ? this.read(id) : undefined
+    const r = id ? this.read(id) : undefined
+    return r && r.published !== false ? r : undefined
   }
+
+  tokenTaken(token: string) { return this.byToken.has(token) }
 
   write(r: MessageRecord) {
     const tmp = this.path(r.id) + '.tmp'

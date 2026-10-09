@@ -1,0 +1,153 @@
+// Готовый объём у отправителя: тот же бандл и та же сцена, что увидит друг. Крутится пальцем,
+// пока не трогают — медленно облетает сам. Эффект и высота меняются на лету: в бандл они не запечены.
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import type { Manifest, Shape } from '../../shared/manifest'
+import type { Effect } from '../../shared/effects'
+import { addLights, buildHologramScene, messageCenterY, type HologramScene } from './hologram-scene'
+
+export class VolumePreview {
+  readonly renderer: THREE.WebGLRenderer
+  readonly scene = new THREE.Scene()
+  readonly camera = new THREE.PerspectiveCamera(40, 512 / 910, 0.01, 20)
+  readonly controls: OrbitControls
+  manifest?: Manifest
+  frames = 0
+  private holo?: HologramScene
+  private video?: HTMLVideoElement
+  private texture?: THREE.VideoTexture
+  private running = false
+
+  constructor(private container: HTMLElement) {
+    const canvas = document.createElement('canvas')
+    container.append(canvas)
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setClearColor(0x000000, 1)
+    addLights(this.scene)
+    this.controls = new OrbitControls(this.camera, canvas)
+    this.controls.enableDamping = true
+    this.controls.enablePan = false
+    this.controls.autoRotate = true
+    this.controls.autoRotateSpeed = 3
+    this.controls.minDistance = 0.3
+    this.controls.maxDistance = 3
+    // взял пальцем — автоповорот больше не мешает
+    this.controls.addEventListener('start', () => { this.controls.autoRotate = false })
+    new ResizeObserver(() => this.resize()).observe(container)
+    this.resize()
+    this.renderer.setAnimationLoop(() => {
+      if (!this.running || !this.holo) return
+      this.controls.update()
+      this.holo.update(performance.now() / 1000)
+      this.renderer.render(this.scene, this.camera)
+      this.frames++
+    })
+  }
+
+  private resize() {
+    const r = this.container.getBoundingClientRect()
+    if (!r.width || !r.height) return
+    this.renderer.setSize(r.width, r.height, false)
+    this.camera.aspect = r.width / r.height
+    this.camera.updateProjectionMatrix()
+  }
+
+  show(manifest: Manifest, atlasUrl: string) {
+    this.dispose()
+    this.manifest = manifest
+    const v = document.createElement('video')
+    v.src = atlasUrl
+    v.muted = true
+    v.loop = true
+    v.playsInline = true
+    this.video = v
+    const tex = new THREE.VideoTexture(v)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.minFilter = THREE.LinearFilter
+    tex.generateMipmaps = false
+    this.texture = tex
+    this.build()
+    // начинаем под углом, чтобы объём читался сразу, а не после первого поворота
+    this.camera.position.set(Math.sin(0.6), 0.12, Math.cos(0.6))
+    this.reframe()
+    this.controls.autoRotate = true
+    this.controls.update()
+    this.holo?.startIntro(performance.now() / 1000) // отправитель видит появление, как у получателя
+    this.running = true
+    void v.play().catch(() => {})
+  }
+
+  private build() {
+    if (!this.manifest || !this.texture) return
+    if (this.holo) { this.scene.remove(this.holo.root); this.holo.dispose() }
+    this.holo = buildHologramScene(this.manifest, this.texture)
+    this.holo.setFit({ lift: this.manifest.geometry.lift_m ?? 0 })
+    this.scene.add(this.holo.root)
+  }
+
+  setEffect(effect: Effect) {
+    if (!this.manifest) return
+    const before = this.holo?.state.stage
+    this.manifest = { ...this.manifest, effect }
+    this.holo?.setEffect(effect)
+    // другая сцена появления — показать её заново
+    if (this.holo && this.holo.state.stage !== before) this.holo.startIntro(performance.now() / 1000)
+  }
+
+  setHeight(h: number) {
+    if (!this.manifest) return
+    this.manifest = { ...this.manifest, geometry: { ...this.manifest.geometry, world_height_m: h } }
+    this.build()
+    this.reframe()
+  }
+
+  /**
+   * В кадре — вся композиция от монетки до верха сообщения: иначе подъём над проектором не виден.
+   * Направление взгляда, которое выбрал человек, сохраняется; меняются только центр и расстояние.
+   */
+  private reframe() {
+    if (!this.manifest) return
+    const g = this.manifest.geometry
+    const top = messageCenterY(g.world_height_m) + g.world_height_m / 2 + (g.lift_m ?? 0)
+    const dir = this.camera.position.clone().sub(this.controls.target)
+    if (dir.lengthSq() < 1e-9) dir.set(0, 0, 1)
+    dir.normalize()
+    const fov = THREE.MathUtils.degToRad(this.camera.fov)
+    const dist = Math.max(0.3, ((top * 1.25) / 2 / Math.tan(fov / 2)) * Math.max(1, 0.75 / this.camera.aspect) * 0.62)
+    this.controls.target.set(0, top * 0.46, 0) // чуть ниже середины: монетке нужен воздух снизу
+    this.camera.position.copy(this.controls.target).addScaledVector(dir, dist)
+    this.controls.update()
+  }
+
+  /** Подъём над проектором; камера следит за сообщением, чтобы оно не уезжало из кадра */
+  setLift(lift: number) {
+    if (!this.manifest || !this.holo) return
+    this.manifest = { ...this.manifest, geometry: { ...this.manifest.geometry, lift_m: lift } }
+    this.holo.setFit({ lift })
+    this.reframe()
+  }
+
+  fit() { return this.holo?.fit }
+
+  setShape(shape: Shape) {
+    if (!this.manifest) return
+    this.manifest = { ...this.manifest, shape }
+    this.holo?.setShape(shape)
+  }
+
+  effectIndex() { return this.holo?.material.uniforms.uEffect.value }
+
+  pause() { this.running = false; this.video?.pause() }
+  resume() { if (this.holo) { this.running = true; void this.video?.play().catch(() => {}) } }
+
+  dispose() {
+    this.running = false
+    if (this.holo) { this.scene.remove(this.holo.root); this.holo.dispose(); this.holo = undefined }
+    this.texture?.dispose()
+    if (this.video) { this.video.pause(); this.video.removeAttribute('src'); this.video.load() }
+    this.video = undefined
+    this.manifest = undefined
+    this.frames = 0
+  }
+}

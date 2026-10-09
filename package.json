@@ -13,7 +13,9 @@
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "typecheck": "tsc --noEmit",
-    "measure": "tsx scripts/measure.ts"
+    "measure": "tsx scripts/measure.ts",
+    "test:models": "vitest run --config vitest.models.config.ts",
+    "public": "vite build && tsx scripts/public.ts"
   },
   "dependencies": {
     "express": "^5.2.1",

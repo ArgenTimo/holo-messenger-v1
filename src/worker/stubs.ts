@@ -30,3 +30,36 @@ export class FlatDepth implements DepthProvider {
     return { depth: { kind: 'still', path } as MaskSource, near_m: 0.45, far_m: 1.3 }
   }
 }
+
+/**
+ * Объём без моделей: глубина «надувается» из маски. Размытая маска даёт купол — середина силуэта
+ * ближе к зрителю, край на нулевом смещении, фон нейтральный (128). Работает и для картинки,
+ * и для покадровой маски (настоящая сегментация в S5) — это обычные фильтры ffmpeg.
+ * Это не восстановление глубины, а форма для подачи. Настоящая глубина — VideoDepthAnythingSmall (S5).
+ */
+export class InflateDepth implements DepthProvider {
+  readonly name = 'inflate'
+  /**
+   * sigmaFrac — размытие в долях ширины кадра: для круга заглушки крупное (купол), для силуэта человека —
+   * мелкое, иначе тонкие руки и ноги размываются ниже порога и выходят плоскими.
+   * depthScale — рельеф в манифесте (без него — значение по умолчанию).
+   */
+  constructor(private opts: { sigmaFrac?: number; depthScale?: number } = {}) {}
+  async estimate(clip: ClipInfo, mask?: MaskSource) {
+    if (!mask) throw new Error('InflateDepth: нужна маска')
+    const still = mask.kind === 'still'
+    const path = join(clip.workDir, still ? 'depth.png' : 'depth.mkv')
+    const sigma = Math.max(2, Math.round(clip.width * (this.opts.sigmaFrac ?? 0.16)))
+    // B — размытая маска: 1 в глубине силуэта, 0.5 на краю. Купол: s = (2B-1)^0.6, глубина = 0.5 − 0.33·s.
+    // 0.33 — чтобы при depth_scale 0.35 купол выступал примерно на радиус круга, а не вдвое больше
+    const expr = `if(gt(A,127),128-84*pow(clip((B/255-0.5)*2,0,1),0.6),128)`
+    await run('ffmpeg', [
+      '-i', mask.path,
+      // чёрные поля перед размытием: иначе gblur отражает кадр у границы, и круг, почти касающийся
+      // краёв, «продолжается» за ними — купол становится плоским
+      '-filter_complex', `[0:v]format=gray,split[a][b];[b]pad=iw+${6 * sigma}:ih+${6 * sigma}:${3 * sigma}:${3 * sigma}:black,gblur=sigma=${sigma},crop=${clip.width}:${clip.height}:${3 * sigma}:${3 * sigma}[bb];[a][bb]blend=all_expr='${expr}',format=gray`,
+      ...(still ? ['-frames:v', '1'] : ['-c:v', 'ffv1']), path,
+    ])
+    return { depth: { kind: mask.kind, path } as MaskSource, near_m: 0.45, far_m: 1.3, ...(this.opts.depthScale ? { depth_scale: this.opts.depthScale } : {}) }
+  }
+}

@@ -1,12 +1,17 @@
-// Звук docs/06: PannerNode в позиции проектора, inverse, HRTF; артефакты эффекта — Biquad + Gain на том же графе.
+// Звук docs/06: PannerNode в позиции проектора, inverse, HRTF. Голос — через ресинтез эффекта (audio/voice-fx),
+// дропауты синхронно со срывами картинки — Gain на том же графе.
 import type * as THREE from 'three'
 import type { Manifest } from '../../shared/manifest'
+import { createVoiceFx, type VoiceFx } from '../audio/voice-fx'
 
 export class SpatialAudio {
   readonly ctx: AudioContext
   readonly panner: PannerNode
   readonly analyser: AnalyserNode
-  private filter: BiquadFilterNode
+  /** ресинтез голоса эффекта */
+  readonly voice: VoiceFx
+  readonly voiceEffect: string
+  readonly voiceOptions: { pitch: number; space: number; strength: number }
   private artifact: GainNode
   private source: MediaElementAudioSourceNode
   private buf = new Float32Array(2048)
@@ -14,7 +19,6 @@ export class SpatialAudio {
   constructor(video: HTMLVideoElement, m: Manifest) {
     this.ctx = new AudioContext()
     this.source = this.ctx.createMediaElementSource(video)
-    this.filter = this.ctx.createBiquadFilter()
     this.artifact = this.ctx.createGain()
     this.panner = new PannerNode(this.ctx, {
       panningModel: 'HRTF',
@@ -25,18 +29,18 @@ export class SpatialAudio {
     })
     this.analyser = this.ctx.createAnalyser()
     this.analyser.fftSize = 2048
-    const fx = m.effect.id
-    const a = m.effect.params.audio_artifact
-    // характер эффекта в звуке
-    if (fx === 'vhs') { this.filter.type = 'lowpass'; this.filter.frequency.value = 5200 - 2500 * a }
-    else if (fx === 'demon') { this.filter.type = 'lowshelf'; this.filter.frequency.value = 180; this.filter.gain.value = 9 * a }
-    else if (fx === 'ghost') { this.filter.type = 'highpass'; this.filter.frequency.value = 120 + 500 * a }
-    else if (fx === 'clean') { this.filter.type = 'allpass' }
-    else { this.filter.type = 'peaking'; this.filter.frequency.value = 2400; this.filter.Q.value = 1.2; this.filter.gain.value = 4 * a }
-    this.source.connect(this.filter).connect(this.artifact).connect(this.panner).connect(this.analyser).connect(this.ctx.destination)
+    this.voice = createVoiceFx(this.ctx, m.effect.id, m.effect.params.audio_artifact, { pitch: m.effect.params.voice_pitch, space: m.effect.params.voice_space })
+    this.voiceEffect = m.effect.id
+    this.voiceOptions = { pitch: m.effect.params.voice_pitch ?? 0, space: m.effect.params.voice_space ?? 0, strength: m.effect.params.audio_artifact }
+    this.source.connect(this.voice.input)
+    this.voice.output.connect(this.artifact).connect(this.panner).connect(this.analyser).connect(this.ctx.destination)
   }
 
   resume() { return this.ctx.resume() }
+
+  /** Отвод звука голограммы (как его слышит зритель) — для записи демо. */
+  tap(node: AudioNode) { this.analyser.connect(node) }
+  untap(node: AudioNode) { try { this.analyser.disconnect(node) } catch { /* уже отключён */ } }
 
   /** Источник — проектор, слушатель — камера. Обе позиции в мировых координатах. */
   update(sourcePos: THREE.Vector3, camera: THREE.Camera, glitching: boolean, audioArtifact: number) {

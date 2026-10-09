@@ -2,6 +2,11 @@ import { CircleRecorder, MIN_S, MAX_S, openCamera, NoAudioError, type Recording 
 import { DEFAULT_EFFECT, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { setupStudio, type Studio } from './studio'
 import { scanlineProbe } from '../scene/scanline-probe'
+import * as voiceFx from '../audio/voice-fx'
+import { VolumePreview } from '../scene/volume-preview'
+import { parseManifest, SHAPES, DEFAULT_SHAPE_VIEW, type Manifest, type Shape, type ShapeView } from '../../shared/manifest'
+import { clampShapeView } from '../../shared/shape-view'
+import { QUALITIES, QUALITY, type Quality } from '../../shared/quality'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -12,8 +17,22 @@ const state = {
   mode: 'flat' as 'flat' | 'volumetric',
   effectId: DEFAULT_EFFECT as EffectId,
   knobs: { ...NEUTRAL_KNOBS } as StudioKnobs,
+  shape: 'silhouette' as Shape,
+  shapeView: { ...DEFAULT_SHAPE_VIEW } as ShapeView,
+  /** Черновики на сервере для текущей записи — по режиму. Готовый черновик и уходит при отправке */
+  /** ключ — режим, у объёмного ещё и качество: каждый пересчёт помнится */
+  drafts: {} as Record<string, Draft>,
+  quality: 'standard' as Quality,
 }
+type Mode = 'flat' | 'volumetric'
+interface Draft { mode: Mode; quality: Quality; blob: Blob; id?: string; status: 'uploading' | 'processing' | 'ready' | 'failed'; reason?: string; atlasUrl?: string; manifest?: Manifest }
 let studio: Studio | undefined
+// Настоящая сегментация на сервере → плоский результат — силуэт, а не круг. Превью тогда тоже с сервера.
+const health = fetch('/api/v1/health').then((r) => r.json()).catch(() => ({})) as Promise<{ segmentation?: string; gpu?: boolean | string; qualities?: Quality[] }>
+const serverSegments = health.then((h) => !!h.segmentation && h.segmentation !== 'box')
+const draftKey = (mode: Mode, quality: Quality = state.quality) => (mode === 'volumetric' ? `volumetric:${quality}` : 'flat')
+let volume: VolumePreview | undefined
+const currentEffect = () => ({ id: state.effectId, params: applyKnobs(state.effectId, state.knobs) })
 
 function show(id: 'record' | 'studio' | 'sent') {
   for (const s of document.querySelectorAll<HTMLElement>('.screen')) s.hidden = s.id !== `screen-${id}`
@@ -98,6 +117,8 @@ $('btn-rerecord').onclick = () => {
   if (recorded.src) URL.revokeObjectURL(recorded.src)
   recorded.pause(); recorded.removeAttribute('src'); recorded.hidden = true
   state.recording = undefined
+  state.drafts = {}
+  volume?.dispose()
   live.hidden = false
   $('record-controls').hidden = false
   $('recorded-controls').hidden = true
@@ -111,9 +132,11 @@ $('btn-next').onclick = () => {
   if (!state.recording) return
   recorded.pause()
   show('studio')
-  studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs })
+  studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs; volume?.setEffect(currentEffect()) })
   studio.setSource(state.recording.blob, state.facing === 'user')
   studio.setHeight(Number($<HTMLInputElement>('height').value))
+  studio.setShape(state.shape)
+  studio.setShapeView(state.shapeView)
 }
 
 // ---------------- режим, эффект, отправка ----------------
@@ -124,35 +147,234 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
       o.classList.toggle('selected', o === b)
       o.setAttribute('aria-checked', String(o === b))
     }
-    $('preview-note').hidden = state.mode === 'flat'
+    void showMode()
   }
 }
-$('preview-note').hidden = true
+
+// ---------------- форма плоского сообщения ----------------
+const SHAPE_LABELS: Record<Shape, string> = {
+  silhouette: 'Силуэт', circle: 'Круг', square: 'Квадрат', heart: 'Сердце', star: 'Звезда', hexagon: 'Шестиугольник', diamond: 'Ромб',
+}
+function selectShape(shape: Shape) {
+  state.shape = shape
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#shapes [data-shape]')) {
+    const on = b.dataset.shape === shape
+    b.classList.toggle('selected', on)
+    b.setAttribute('aria-checked', String(on))
+  }
+  studio?.setShape(shape)
+  if (state.mode === 'flat') volume?.setShape(shape)
+  setShapeView(state.shapeView)
+  if (state.recording) void showMode() // форма — сразу 2D-превью; силуэт — черновик с сервера
+}
+
+// ---------------- подгонка видео внутри формы ----------------
+function setShapeView(v: ShapeView) {
+  state.shapeView = clampShapeView(state.shape, v)
+  studio?.setShapeView(state.shapeView)
+  ;((window as any).__holo ??= {}).shapeView = state.shapeView
+  $<HTMLInputElement>('shape-zoom').value = String(state.shapeView.zoom)
+  $('shape-zoom-label').textContent = `${state.shapeView.zoom.toFixed(1).replace('.', ',')}×`
+  const show = state.mode === 'flat' && state.shape !== 'silhouette'
+  $('shape-fit').hidden = !show
+  $('preview').classList.toggle('draggable', show)
+}
+
+$<HTMLInputElement>('shape-zoom').oninput = (e) => setShapeView({ ...state.shapeView, zoom: Number((e.target as HTMLInputElement).value) })
+
+{
+  // Перетаскивание видео под формой (как аватарку) и щипок — масштаб
+  const el = $('preview')
+  const pts = new Map<number, { x: number; y: number }>()
+  let start: { view: ShapeView; x: number; y: number; dist: number } | null = null
+  const center = () => { const v = [...pts.values()]; return { x: v.reduce((s, p) => s + p.x, 0) / v.length, y: v.reduce((s, p) => s + p.y, 0) / v.length } }
+  const dist = () => { const [a, b] = [...pts.values()]; return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 }
+  const restart = () => { const c = center(); start = pts.size ? { view: { ...state.shapeView }, x: c.x, y: c.y, dist: dist() } : null }
+  const active = () => state.mode === 'flat' && state.shape !== 'silhouette'
+  el.addEventListener('pointerdown', (e) => { if (!active()) return; el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); restart() })
+  el.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !start) return
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const r = el.getBoundingClientRect()
+    const c = center()
+    const zoom = start.dist > 0 && pts.size > 1 ? start.view.zoom * (dist() / start.dist) : start.view.zoom
+    // видео едет за пальцем: сдвиг в долях кадра, y — вверх
+    setShapeView({ x: start.view.x + (c.x - start.x) / r.width / zoom, y: start.view.y - (c.y - start.y) / r.height / zoom, zoom })
+  })
+  const up = (e: PointerEvent) => { pts.delete(e.pointerId); restart() }
+  el.addEventListener('pointerup', up)
+  el.addEventListener('pointercancel', up)
+}
+for (const s of SHAPES) {
+  const b = document.createElement('button')
+  b.dataset.shape = s
+  b.textContent = SHAPE_LABELS[s]
+  b.setAttribute('role', 'radio')
+  b.onclick = () => selectShape(s)
+  $('shapes').append(b)
+}
+selectShape('silhouette')
+
+// ---------------- качество объёма (эксперимент) ----------------
+for (const q of QUALITIES) {
+  const b = document.createElement('button')
+  b.dataset.quality = q
+  b.setAttribute('role', 'radio')
+  b.innerHTML = `${QUALITY[q].label}<small>${QUALITY[q].hint}</small>`
+  b.onclick = () => { if (state.quality !== q) { state.quality = q; renderQuality(); void showMode() } }
+  $('quality-buttons').append(b)
+}
+async function renderQuality() {
+  const h = await health
+  const gpuOk = h.gpu !== false
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#quality-buttons [data-quality]')) {
+    const q = b.dataset.quality as Quality
+    const on = q === state.quality
+    b.classList.toggle('selected', on)
+    b.setAttribute('aria-checked', String(on))
+    // выше обычного — только с видеокартой и скачанными весами
+    b.disabled = q !== 'standard' && (!gpuOk || !(h.qualities ?? ['standard']).includes(q))
+  }
+  $('quality-hint').textContent = !gpuOk
+    ? 'Видеокарта сервера сейчас недоступна — доступно только обычное качество'
+    : state.quality === 'standard' ? 'Выше качество — точнее рельеф и гуще сетка, но дольше пересчёт' : `Пересчёт на видеокарте сервера: ${QUALITY[state.quality].hint}`
+}
+void renderQuality()
+
+// ---------------- черновик на сервере: прогресс и готовый результат в 3D ----------------
+const DRAFT_TEXT: Record<Mode, { title: string; failed: string }> = {
+  flat: { title: 'Вырезаем фигуру', failed: 'Не получилось вырезать фигуру' },
+  volumetric: { title: 'Строим объём', failed: 'Не получилось построить объём' },
+}
+
+async function showMode() {
+  const mode = state.mode
+  // форме сегментация не нужна — сразу точное 2D-превью; силуэт плоского с настоящими моделями — с сервера
+  const useDraft = mode === 'volumetric' || (state.shape === 'silhouette' && (await serverSegments))
+  if (mode !== state.mode) return
+  $('preview').hidden = useDraft
+  $('volume-preview').hidden = !useDraft
+  $('preview-note').hidden = mode !== 'volumetric'
+  $('shapes').hidden = mode !== 'flat' // форма — только у плоского
+  $('quality').hidden = mode !== 'volumetric'
+  setShapeView(state.shapeView)
+  $('volume-progress').hidden = true
+  volume?.pause()
+  if (!useDraft) return
+  volume ??= new VolumePreview($('volume-preview'))
+  ;((window as any).__holo ??= {}).volume = volume
+  const rec = state.recording!
+  const d = state.drafts[draftKey(mode)]
+  if (d?.blob === rec.blob && d.status !== 'failed') {
+    if (d.status === 'ready') showDraft(d)
+    else draftProgress(mode, 0.1, 'Обработка…')
+    return
+  }
+  await buildDraft(rec, mode)
+}
+
+/** Готовый черновик в 3D — с текущими эффектом, размером и подъёмом из студии */
+function showDraft(d: Draft) {
+  const h = Number($<HTMLInputElement>('height').value)
+  volume!.show({ ...d.manifest!, effect: currentEffect(), shape: d.mode === 'flat' ? state.shape : 'silhouette', geometry: { ...d.manifest!.geometry, world_height_m: h, lift_m: Number($<HTMLInputElement>('lift').value) } }, d.atlasUrl!)
+}
+
+function draftProgress(mode: Mode, p: number, text: string) {
+  if (state.mode !== mode) return // прогресс другого режима не перекрывает текущий вид
+  $('volume-progress').hidden = false
+  $('vp-title').textContent = DRAFT_TEXT[mode].title
+  $('volume-bar').style.width = `${Math.round(p * 100)}%`
+  $('volume-text').textContent = text
+}
+
+async function buildDraft(rec: Recording, mode: Mode) {
+  const quality = mode === 'volumetric' ? state.quality : 'standard'
+  const key = draftKey(mode, quality)
+  const draft: Draft = { mode, quality, blob: rec.blob, status: 'uploading' }
+  state.drafts[key] = draft
+  // «устарел» — перезаписали, или человек уже смотрит другой режим/качество (прогресс этого не показываем)
+  const stale = () => state.drafts[key] !== draft
+  const current = () => draftKey(state.mode) === key
+  if (current()) draftProgress(mode, 0.03, 'Загружаем запись…')
+  try {
+    const form = new FormData()
+    form.append('video', rec.blob, `circle.${rec.mime.includes('mp4') ? 'mp4' : 'webm'}`)
+    form.append('mode', mode)
+    form.append('height_m', $<HTMLInputElement>('height').value)
+    if (quality !== 'standard') form.append('quality', quality)
+    const res = await fetch('/api/v1/previews', { method: 'POST', body: form })
+    const body = await res.json().catch(() => ({}))
+    if (res.status !== 202) throw new Error(body.errors?.join('; ') || body.error || `ошибка ${res.status}`)
+    draft.id = body.id
+    draft.status = 'processing'
+    for (;;) {
+      if (stale()) return
+      const s = await (await fetch(`/api/v1/messages/${draft.id}/status`)).json()
+      if (s.status === 'ready') break
+      if (s.status === 'failed') throw new Error(s.reason || 'обработка не удалась')
+      if (current()) draftProgress(mode, 0.1 + 0.85 * (s.progress ?? 0), s.status === 'queued' ? 'В очереди…' : `Обработка ${Math.round((s.progress ?? 0) * 100)}%`)
+      await new Promise((r) => setTimeout(r, 700))
+    }
+    if (current()) draftProgress(mode, 0.97, 'Загружаем результат…')
+    const manifest = parseManifest(await (await fetch(`/api/v1/previews/${draft.id}/manifest.json`)).json())
+    const atlas = await (await fetch(manifest.atlas.url)).blob()
+    if (stale()) return
+    Object.assign(draft, { status: 'ready', manifest, atlasUrl: URL.createObjectURL(atlas) })
+    if (current()) {
+      showDraft(draft)
+      $('volume-progress').hidden = true
+    }
+  } catch (e) {
+    if (stale()) return
+    draft.status = 'failed'
+    draft.reason = (e as Error).message
+    if (current()) draftProgress(mode, 0, `${DRAFT_TEXT[mode].failed}: ${draft.reason}`)
+  }
+}
 
 const height = $<HTMLInputElement>('height')
 height.oninput = () => {
   $('height-label').textContent = `${Number(height.value).toFixed(2).replace('.', ',')} м`
   studio?.setHeight(Number(height.value))
+  volume?.setHeight(Number(height.value))
+}
+const lift = $<HTMLInputElement>('lift')
+lift.oninput = () => {
+  $('lift-label').textContent = `${Math.round(Number(lift.value) * 100)} см`
+  volume?.setLift(Number(lift.value))
 }
 
-$('btn-back').onclick = () => { studio?.pause(); show('record'); void recorded.play().catch(() => {}) }
+$('btn-back').onclick = () => { studio?.pause(); volume?.pause(); show('record'); void recorded.play().catch(() => {}) }
 $('btn-back').addEventListener('click', () => { (window as any).__holo && ((window as any).__holo.studioReady = false) })
 
 $('btn-send').onclick = async () => {
   const rec = state.recording
   if (!rec) return
   studio?.pause()
+  volume?.pause()
   const btn = $<HTMLButtonElement>('btn-send')
   btn.disabled = true
   $('send-error').textContent = ''
   const form = new FormData()
-  const ext = rec.mime.includes('mp4') ? 'mp4' : 'webm'
-  form.append('video', rec.blob, `circle.${ext}`)
+  const draft = state.drafts[draftKey(state.mode)]
+  // черновик уже строится или готов — отправляем его же, без повторной загрузки и обработки
+  if (draft?.id && draft.blob === rec.blob && draft.status !== 'failed') form.append('preview_id', draft.id)
+  else {
+    if (state.mode === 'volumetric' && state.quality !== 'standard') form.append('quality', state.quality)
+    form.append('video', rec.blob, `circle.${rec.mime.includes('mp4') ? 'mp4' : 'webm'}`)
+  }
   form.append('mode', state.mode)
   form.append('effect_id', state.effectId)
   form.append('effect', JSON.stringify(applyKnobs(state.effectId, state.knobs)))
   form.append('lifetime', $<HTMLSelectElement>('lifetime').value)
   form.append('height_m', height.value)
+  form.append('lift_m', lift.value)
+  form.append('shape', state.mode === 'flat' ? state.shape : 'silhouette')
+  if (state.mode === 'flat' && state.shape !== 'silhouette') {
+    form.append('shape_x', String(state.shapeView.x))
+    form.append('shape_y', String(state.shapeView.y))
+    form.append('shape_zoom', String(state.shapeView.zoom))
+  }
   show('sent')
   setProgress(0.02, 'Загрузка')
   try {
@@ -217,3 +439,4 @@ show('record')
 
 // Проверка C2 (tests/e2e/studio.e2e.ts): полосы развёртки в мировых координатах
 ;((window as any).__holo ??= {}).scanlineProbe = scanlineProbe
+;((window as any).__holo ??= {}).voiceFx = voiceFx // проверка ресинтеза голоса (tests/e2e/voice.e2e.ts)

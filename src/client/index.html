@@ -33,13 +33,45 @@
 
   <!-- 2–3. Режим и эффект -->
   <section class="screen" id="screen-studio" hidden>
-    <div class="preview" id="preview"></div>
-    <p class="hint" id="preview-note">Превью плоское — объём появится после обработки</p>
+    <div class="preview-wrap">
+      <div class="preview" id="preview"></div>
+      <div class="preview volume" id="volume-preview" hidden></div>
+      <div class="volume-progress" id="volume-progress" role="status" hidden>
+        <p class="vp-title" id="vp-title">Строим объём</p>
+        <div class="progress" aria-hidden="true"><div id="volume-bar"></div></div>
+        <p class="hint" id="volume-text">Загружаем запись…</p>
+      </div>
+    </div>
+    <!-- Размер и подъём над проектором — сразу под превью: видно, как меняется -->
+    <div class="studio-fit">
+      <label>Размер <span id="height-label">0,42 м</span>
+        <input type="range" id="height" min="0.25" max="0.8" step="0.01" value="0.42">
+      </label>
+      <label>Над проектором <span id="lift-label">0 см</span>
+        <input type="range" id="lift" min="0" max="0.5" step="0.01" value="0">
+      </label>
+    </div>
+    <p class="hint" id="preview-note" hidden>Объём строится на сервере — здесь то, что увидит друг. Покрутите пальцем</p>
     <div class="row" role="radiogroup" aria-label="Режим">
       <button id="mode-flat" class="selected" data-mode="flat" role="radio" aria-checked="true">Плоский</button>
       <button id="mode-volumetric" data-mode="volumetric" role="radio" aria-checked="false">Объёмный</button>
     </div>
     <p class="hint">объёмный интереснее, если друг будет ходить вокруг</p>
+    <!-- Качество объёма (эксперимент): пересчёт на сервере, дольше — точнее -->
+    <div class="quality" id="quality" hidden>
+      <p class="quality-title">Качество объёма · эксперимент</p>
+      <div class="row" id="quality-buttons" role="radiogroup" aria-label="Качество объёма"></div>
+      <p class="hint" id="quality-hint"></p>
+    </div>
+    <!-- Форма плоского сообщения: силуэт человека или фигура-рамка. Применяется на просмотре, как эффект -->
+    <div class="shapes" id="shapes" role="radiogroup" aria-label="Форма"></div>
+    <!-- Подгонка видео в форме: перетаскивание по превью + масштаб -->
+    <div class="shape-fit" id="shape-fit" hidden>
+      <label>Масштаб в форме <span id="shape-zoom-label">1,0×</span>
+        <input type="range" id="shape-zoom" min="1" max="3" step="0.01" value="1">
+      </label>
+      <p class="hint">Двигайте видео пальцем по превью, чтобы лицо встало в форму</p>
+    </div>
     <div class="effects" id="effects" role="radiogroup" aria-label="Эффект"></div>
     <div class="knobs" id="knobs"></div>
     <label class="field">Срок жизни ссылки
@@ -48,10 +80,6 @@
         <option value="days_30">30 дней</option>
         <option value="once">Один просмотр</option>
       </select>
-    </label>
-    <label class="field">Высота в комнате: <span id="height-label">0,42 м</span>
-      <input type="range" id="height" min="0.25" max="0.8" step="0.01" value="0.42" list="height-marks">
-      <datalist id="height-marks"><option value="0.3" label="на стол"></option><option value="0.6" label="на пол"></option></datalist>
     </label>
     <p class="error" id="send-error" role="alert"></p>
     <div class="row">
