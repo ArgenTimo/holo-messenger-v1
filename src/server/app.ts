@@ -2,11 +2,11 @@ import express from 'express'
 import multer from 'multer'
 import QRCode from 'qrcode'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Config } from './config'
 import { Store, type MessageRecord } from './store'
-import { Queue } from './queue'
+import { Queue, CANCELLED } from './queue'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
 import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
 import { DEFAULT_EFFECT, PRESETS, isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
@@ -97,6 +97,12 @@ export function createApp(cfg: Config) {
     return b.quality
   }
 
+  const parseFrameZoom = (b: Record<string, string>, errors: string[]) => {
+    const z = b.frame_zoom === undefined || b.frame_zoom === '' ? 0 : Number(b.frame_zoom)
+    if (!Number.isFinite(z) || z < 0 || z > 1) { errors.push('frame_zoom: 0–1 (0 — весь кадр, 1 — заполнение)'); return 0 }
+    return z
+  }
+
   const parseLift = (b: Record<string, string>, errors: string[]) => {
     const lift = b.lift_m === undefined || b.lift_m === '' ? 0 : Number(b.lift_m)
     if (!Number.isFinite(lift) || lift < LIFT_RANGE[0] || lift > LIFT_RANGE[1]) errors.push(`lift_m: ${LIFT_RANGE[0]}–${LIFT_RANGE[1]}`)
@@ -121,7 +127,7 @@ export function createApp(cfg: Config) {
     return true
   }
 
-  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; published: boolean }): MessageRecord {
+  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean }): MessageRecord {
     let token = newToken()
     while (store.tokenTaken(token)) token = newToken()
     return { id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0, created_at: new Date().toISOString(), views: 0, ...fields }
@@ -148,6 +154,7 @@ export function createApp(cfg: Config) {
     const shape_view = parseShapeView(b, errors)
     // качество считается при обработке: у публикации черновика оно уже выбрано при его создании
     const quality = b.preview_id === undefined ? parseQuality(b, errors) : undefined
+    const frame_zoom = b.preview_id === undefined ? parseFrameZoom(b, errors) : undefined
 
     // Публикация черновика: бандл уже строится или готов, эффект накладывается на просмотре (решение 1)
     if (b.preview_id !== undefined) {
@@ -164,7 +171,7 @@ export function createApp(cfg: Config) {
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, published: true })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
@@ -180,15 +187,30 @@ export function createApp(cfg: Config) {
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
     const height = parseHeight(b, errors)
     const quality = parseQuality(b, errors)
+    const frame_zoom = parseFrameZoom(b, errors)
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: DEFAULT_EFFECT, params: PRESETS[DEFAULT_EFFECT] }, lifetime: 'days_7', height_m: height, quality, published: false })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: DEFAULT_EFFECT, params: PRESETS[DEFAULT_EFFECT] }, lifetime: 'days_7', height_m: height, quality, frame_zoom, published: false })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
     res.status(202).json({ id: rec.id, status: rec.status })
   }))
+
+  // Студия отменяет черновики, которые человек уже не смотрит: очередь одна, выбранное не должно ждать ненужное
+  app.delete('/api/v1/previews/:id', (req, res) => {
+    const id = String(req.params.id)
+    const r = ID_RE.test(id) ? store.read(id) : undefined
+    if (!r || r.published !== false) return void res.status(404).json({ error: 'черновик не найден' })
+    if (r.status === 'queued' || r.status === 'processing') {
+      queue.cancel(id)
+      store.update(id, { status: 'failed', reason: CANCELLED })
+      rmSync(store.sourcePath(id), { force: true })
+    }
+    rmSync(store.bundleDir(id), { recursive: true, force: true })
+    res.status(204).end()
+  })
 
   // ---------- статус и QR ----------
   const byId = (req: express.Request, res: express.Response) => {
@@ -228,7 +250,10 @@ export function createApp(cfg: Config) {
     const manifest = JSON.parse(readFileSync(join(store.bundleDir(r.id), 'manifest.json'), 'utf8'))
     manifest.atlas.url = atlasUrl
     manifest.effect = r.effect
-    manifest.geometry.world_height_m = r.height_m
+    // рельеф — в пропорции к фигуре: высоту выбирают и после обработки
+    const g = manifest.geometry
+    if (g.world_height_m > 0 && r.height_m !== g.world_height_m) g.depth_scale = g.depth_scale * r.height_m / g.world_height_m
+    g.world_height_m = r.height_m
     manifest.geometry.lift_m = r.lift_m ?? 0
     manifest.shape = r.shape ?? 'silhouette'
     manifest.shape_view = r.shape_view ?? DEFAULT_SHAPE_VIEW
@@ -284,10 +309,25 @@ export function createApp(cfg: Config) {
     res.type('html').send(html.replace('</head>', `<meta name="holo-token" content="${token}"></head>`))
   })
 
+  // ---------- диагностика с телефонов ----------
+  // На iPhone нет консоли: просмотрщик присылает короткий снимок (ошибки, состояние видео, шейдеры).
+  // Только то, что прислала страница, и браузер; без адреса. Файл ограничен, чтобы его нельзя было раздуть.
+  const clientLog = join(cfg.storage, 'client-errors.log')
+  app.post('/api/v1/client-log', express.text({ type: () => true, limit: '4kb' }), (req, res) => {
+    let body: unknown
+    try { body = JSON.parse(String(req.body)) } catch { return void res.status(400).end() }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return void res.status(400).end()
+    if (existsSync(clientLog) && statSync(clientLog).size > 2_000_000) return void res.status(204).end()
+    const line = JSON.stringify({ ...(body as object), t: new Date().toISOString(), ua: String(req.get('user-agent') ?? '').slice(0, 200) })
+    appendFileSync(clientLog, line + '\n')
+    res.status(204).end()
+  })
+
   // ---------- статика клиента ----------
   app.use(express.static(CLIENT_DIR, { index: 'index.html', setHeaders: (res) => res.set('Referrer-Policy', 'no-referrer') }))
 
-  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err.status === 413) return void res.status(413).json({ error: 'слишком большой запрос' })
     console.error(`[api] ${err.message}`)
     res.status(500).json({ error: 'внутренняя ошибка' })
   })

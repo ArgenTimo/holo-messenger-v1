@@ -12,16 +12,18 @@ import { launch, phoneContext, sleep } from './browser'
 describe('качество объёма в студии', () => {
   let s: RunningServer
   let browser: Browser
+  let env: Record<string, string>
   beforeAll(async () => {
     if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
     mkdirSync('tests/.tmp', { recursive: true })
     const w = mkdtempSync('tests/.tmp/w-')
     for (const q of QUALITIES) writeFileSync(join(w, QUALITY[q].weights), '')
     writeFileSync(join(w, 'rvm_mobilenetv3_fp32.torchscript'), '')
-    s = await startServer({
+    env = {
       HOLO_WEIGHTS: w, HOLO_SEGMENTATION: 'rvm', HOLO_DEPTH: 'sapiens',
-      HOLO_PYTHON: resolve('tests/helpers/python-no-gpu.sh'), NO_GPU_HARD: '1', FAKE_GPU: 'yes', HOLO_WORKER_DELAY_MS: '800',
-    })
+      HOLO_PYTHON: resolve('tests/helpers/python-no-gpu.sh'), NO_GPU_HARD: '1', FAKE_GPU: 'yes',
+    }
+    s = await startServer({ ...env, HOLO_WORKER_DELAY_MS: '800' })
     browser = await launch()
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
@@ -63,5 +65,32 @@ describe('качество объёма в студии', () => {
     const m = (await getJson(`${s.base}/api/v1/bundles/${token}/manifest.json`)).json
     expect([m.geometry.grid_w, m.geometry.grid_h]).toEqual(QUALITY.high.grid)
     expect(errors).toEqual([])
+  }, 180000)
+
+  // Жалоба 2026-10-09: включил объём — пошло «обычное», нажал «Максимум» — ждёшь, пока достроится ненужное
+  it('переключение до готовности: недостроенный черновик отменяется, выбранный не ждёт его', async () => {
+    // свой сервер с медленной «обработкой» — чтобы переключиться, пока обычное ещё строится
+    const slow = await startServer({ ...env, HOLO_WORKER_DELAY_MS: '8000' })
+    try {
+    const page = await (await phoneContext(browser)).newPage()
+    await page.goto(slow.base + '/')
+    await page.click('#btn-record')
+    await sleep(6200)
+    await page.click('#btn-record')
+    await page.waitForFunction(() => document.body.dataset.state === 'recorded')
+    await page.click('#btn-next')
+    await page.click('#mode-volumetric')
+    await page.waitForFunction(() => /Обработка|В очереди/.test(document.getElementById('volume-text')!.textContent!), null, { timeout: 20000 })
+    await page.click('[data-quality="max"]')
+    await page.waitForFunction(() => document.getElementById('volume-progress')!.hidden, null, { timeout: 60000 })
+    const grid = await page.evaluate(() => { const m = (window as any).__holo.volume.manifest; return [m.geometry.grid_w, m.geometry.grid_h] })
+    expect(grid).toEqual(QUALITY.max.grid)
+    await sleep(500)
+    const recs = readdirSync(join(slow.storage, 'messages')).filter((f) => f.endsWith('.json'))
+      .map((f) => JSON.parse(readFileSync(join(slow.storage, 'messages', f), 'utf8'))).filter((r) => r.published === false && r.mode === 'volumetric')
+    const std = recs.filter((r) => (r.quality ?? 'standard') === 'standard' && Date.parse(r.created_at) > Date.now() - 120000)
+    expect(std.at(-1)?.status).toBe('failed')
+    expect(std.at(-1)?.reason).toBe('черновик отменён')
+    } finally { await slow.stop() }
   }, 180000)
 })

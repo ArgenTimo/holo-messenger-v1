@@ -44,3 +44,4 @@
 .quality button small { color: var(--muted); font-size: 11px; }
 .knobs-title { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .knob-value { color: var(--text); font-variant-numeric: tabular-nums; }
+.studio-fit .wide { grid-column: 1 / -1; }

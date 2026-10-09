@@ -41,6 +41,9 @@ describe('черновики (превью объёма у отправител�
     const m = await getJson(`${s.base}/api/v1/bundles/${r.json.token}/manifest.json`)
     expect(m.json.effect.id).toBe('demon')
     expect(m.json.geometry.world_height_m).toBe(0.6)
+    // рельеф — в пропорции к фигуре: черновик считался на 0,42 м, отправлен на 0,6 м
+    const draft = JSON.parse(readFileSync(join(s.storage, 'bundles', p.json.id, 'manifest.json'), 'utf8'))
+    expect(m.json.geometry.depth_scale).toBeCloseTo(draft.geometry.depth_scale * 0.6 / draft.geometry.world_height_m, 6)
     expect(readdirSync(join(s.storage, 'uploads'))).toEqual([])
     // после отправки по id черновика бандл не отдаётся — только по токену
     expect((await get(`${s.base}/api/v1/previews/${p.json.id}/manifest.json`)).status).toBe(404)
@@ -75,6 +78,18 @@ describe('черновики (превью объёма у отправител�
     const plain = await postForm(`${s.base}/api/v1/messages`, fields, video())
     await waitStatus(s.base, plain.json.id, (j) => j.status === 'ready')
     expect((await getJson(`${s.base}/api/v1/bundles/${plain.json.token}/manifest.json`)).json.geometry.lift_m).toBe(0)
+  })
+
+  it('кадр (frame_zoom 0..1) доходит до обработки; вне диапазона — 422', async () => {
+    const s = await start()
+    const p = await postForm(`${s.base}/api/v1/previews`, { mode: 'flat', frame_zoom: '0.7' }, video())
+    expect(p.status).toBe(202)
+    expect(JSON.parse(readFileSync(join(s.storage, 'messages', `${p.json.id}.json`), 'utf8')).frame_zoom).toBe(0.7)
+    const m = await postForm(`${s.base}/api/v1/messages`, { mode: 'flat', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7', frame_zoom: '1' }, video())
+    expect(JSON.parse(readFileSync(join(s.storage, 'messages', `${m.json.id}.json`), 'utf8')).frame_zoom).toBe(1)
+    const bad = await postForm(`${s.base}/api/v1/previews`, { mode: 'flat', frame_zoom: '1.5' }, video())
+    expect(bad.status).toBe(422)
+    expect(bad.json.errors.join()).toMatch(/frame_zoom/)
   })
 
   it('неизвестный или чужой режим preview_id — 422', async () => {

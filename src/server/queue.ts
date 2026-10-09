@@ -1,11 +1,12 @@
 // Очередь в том же процессе, по одной задаче за раз (docs/02: «воркер может быть процессом рядом с API»).
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { processMessage } from '../worker/pipeline'
 import type { Store } from './store'
 
 export class Queue {
   private pending: string[] = []
   private busy = false
+  private running?: { id: string; abort: AbortController }
 
   constructor(private store: Store, private delayMs = 0) {}
 
@@ -26,6 +27,15 @@ export class Queue {
     this.kick()
   }
 
+  /** Черновик больше не нужен (выбрали другое качество, режим, кадр): из очереди — сразу, идущий — прервать. */
+  cancel(id: string): boolean {
+    const i = this.pending.indexOf(id)
+    if (i >= 0) { this.pending.splice(i, 1); return true }
+    if (this.running?.id !== id) return false
+    this.running.abort.abort()
+    return true
+  }
+
   private kick() {
     if (this.busy) return
     const id = this.pending.shift()
@@ -38,20 +48,31 @@ export class Queue {
     const rec = this.store.read(id)
     if (!rec) return
     this.store.update(id, { status: 'processing', progress: 0 })
+    const abort = new AbortController()
+    this.running = { id, abort }
     try {
-      if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs)) // искусственно медленный воркер (A2)
+      if (this.delayMs) await new Promise((r, j) => { // искусственно медленный воркер (A2)
+        const t = setTimeout(r, this.delayMs)
+        abort.signal.addEventListener('abort', () => { clearTimeout(t); j(new Error('отменено')) })
+      })
       let last = 0
       await processMessage(
-        { id, sourcePath: this.store.sourcePath(id), outDir: this.store.bundleDir(id), mode: rec.mode, effect: rec.effect, heightM: rec.height_m, quality: rec.quality },
+        { id, sourcePath: this.store.sourcePath(id), outDir: this.store.bundleDir(id), mode: rec.mode, effect: rec.effect, heightM: rec.height_m, quality: rec.quality, frameZoom: rec.frame_zoom, signal: abort.signal },
         (p) => { if (p - last >= 0.05 || p === 1) { last = p; this.store.update(id, { progress: Math.round(p * 100) / 100 }) } },
       )
       this.store.update(id, { status: 'ready', progress: 1 })
     } catch (e) {
+      if (abort.signal.aborted) return void this.store.update(id, { status: 'failed', reason: CANCELLED })
       console.error(`[worker] ${id}: ${(e as Error).message}`)
       this.store.update(id, { status: 'failed', reason: humanReason(e as Error) })
+    } finally {
+      this.running = undefined
+      rmSync(this.store.sourcePath(id), { force: true })
     }
   }
 }
+
+export const CANCELLED = 'черновик отменён'
 
 function humanReason(e: Error): string {
   const m = e.message

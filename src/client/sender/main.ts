@@ -19,6 +19,8 @@ const state = {
   knobs: { ...NEUTRAL_KNOBS } as StudioKnobs,
   shape: 'silhouette' as Shape,
   shapeView: { ...DEFAULT_SHAPE_VIEW } as ShapeView,
+  /** кадр: 0 — весь (по умолчанию), 1 — заполнение */
+  frameZoom: 0,
   /** Черновики на сервере для текущей записи — по режиму. Готовый черновик и уходит при отправке */
   /** ключ — режим, у объёмного ещё и качество: каждый пересчёт помнится */
   drafts: {} as Record<string, Draft>,
@@ -30,7 +32,7 @@ let studio: Studio | undefined
 // Настоящая сегментация на сервере → плоский результат — силуэт, а не круг. Превью тогда тоже с сервера.
 const health = fetch('/api/v1/health').then((r) => r.json()).catch(() => ({})) as Promise<{ segmentation?: string; gpu?: boolean | string; qualities?: Quality[] }>
 const serverSegments = health.then((h) => !!h.segmentation && h.segmentation !== 'box')
-const draftKey = (mode: Mode, quality: Quality = state.quality) => (mode === 'volumetric' ? `volumetric:${quality}` : 'flat')
+const draftKey = (mode: Mode, quality: Quality = state.quality, zoom = state.frameZoom) => `${mode === 'volumetric' ? `volumetric:${quality}` : 'flat'}:${zoom}`
 let volume: VolumePreview | undefined
 const currentEffect = () => ({ id: state.effectId, params: applyKnobs(state.effectId, state.knobs) })
 
@@ -137,6 +139,7 @@ $('btn-next').onclick = () => {
   studio.setHeight(Number($<HTMLInputElement>('height').value))
   studio.setShape(state.shape)
   studio.setShapeView(state.shapeView)
+  studio.setFrameZoom(state.frameZoom)
 }
 
 // ---------------- режим, эффект, отправка ----------------
@@ -287,10 +290,22 @@ function draftProgress(mode: Mode, p: number, text: string) {
   $('volume-text').textContent = text
 }
 
+function cancelDraft(id: string) {
+  void fetch(`/api/v1/previews/${id}`, { method: 'DELETE' }).catch(() => {})
+}
+
 async function buildDraft(rec: Recording, mode: Mode) {
   const quality = mode === 'volumetric' ? state.quality : 'standard'
-  const key = draftKey(mode, quality)
+  const zoom = state.frameZoom
+  const key = draftKey(mode, quality, zoom)
   const draft: Draft = { mode, quality, blob: rec.blob, status: 'uploading' }
+  // Очередь на сервере одна: недостроенные черновики, которые уже не смотрят, отменяем — выбранный не ждёт их.
+  // Готовые остаются: назад к ним — без пересчёта.
+  for (const [k, d] of Object.entries(state.drafts)) {
+    if (d.status !== 'uploading' && d.status !== 'processing') continue
+    delete state.drafts[k]
+    if (d.id) cancelDraft(d.id) // ещё грузится — отменит сам, когда получит id (stale)
+  }
   state.drafts[key] = draft
   // «устарел» — перезаписали, или человек уже смотрит другой режим/качество (прогресс этого не показываем)
   const stale = () => state.drafts[key] !== draft
@@ -302,13 +317,14 @@ async function buildDraft(rec: Recording, mode: Mode) {
     form.append('mode', mode)
     form.append('height_m', $<HTMLInputElement>('height').value)
     if (quality !== 'standard') form.append('quality', quality)
+    form.append('frame_zoom', String(zoom))
     const res = await fetch('/api/v1/previews', { method: 'POST', body: form })
     const body = await res.json().catch(() => ({}))
     if (res.status !== 202) throw new Error(body.errors?.join('; ') || body.error || `ошибка ${res.status}`)
     draft.id = body.id
     draft.status = 'processing'
     for (;;) {
-      if (stale()) return
+      if (stale()) return cancelDraft(draft.id!)
       const s = await (await fetch(`/api/v1/messages/${draft.id}/status`)).json()
       if (s.status === 'ready') break
       if (s.status === 'failed') throw new Error(s.reason || 'обработка не удалась')
@@ -338,6 +354,16 @@ height.oninput = () => {
   studio?.setHeight(Number(height.value))
   volume?.setHeight(Number(height.value))
 }
+// кадр: превью формы — сразу; черновики (объём, силуэт) — пересчёт, когда палец отпущен
+const frameZoomEl = $<HTMLInputElement>('frame-zoom')
+const frameLabel = (z: number) => (z <= 0.02 ? 'весь кадр' : z >= 0.98 ? 'ближе (обрезка краёв)' : `${Math.round(z * 100)}% к заполнению`)
+frameZoomEl.oninput = () => {
+  state.frameZoom = Number(frameZoomEl.value)
+  $('frame-label').textContent = frameLabel(state.frameZoom)
+  studio?.setFrameZoom(state.frameZoom)
+}
+frameZoomEl.onchange = () => { if (state.recording) void showMode() }
+
 const lift = $<HTMLInputElement>('lift')
 lift.oninput = () => {
   $('lift-label').textContent = `${Math.round(Number(lift.value) * 100)} см`
@@ -361,6 +387,7 @@ $('btn-send').onclick = async () => {
   if (draft?.id && draft.blob === rec.blob && draft.status !== 'failed') form.append('preview_id', draft.id)
   else {
     if (state.mode === 'volumetric' && state.quality !== 'standard') form.append('quality', state.quality)
+    form.append('frame_zoom', String(state.frameZoom))
     form.append('video', rec.blob, `circle.${rec.mime.includes('mp4') ? 'mp4' : 'webm'}`)
   }
   form.append('mode', state.mode)

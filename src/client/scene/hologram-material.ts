@@ -142,7 +142,9 @@ const fragment = /* glsl */ `
     if (uShape > 0) uv = (uv - 0.5) / uView.z + 0.5 - uView.xy; // форма на месте, видео под ней двигается
     uv = clamp(uv, 0.0, 1.0);
     if (uSource == 0) return texture2D(uAtlas, vec2(clamp(uv.x, 1.5 * uTexel.x, 1.0 - 1.5 * uTexel.x) / 3.0, uv.y)).rgb;
-    return texture2D(uAtlas, uv * uCrop.xy + uCrop.zw).rgb;
+    vec2 suv = uv * uCrop.xy + uCrop.zw;
+    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) return vec3(0.0); // поля «весь кадр», как у воркера
+    return texture2D(uAtlas, suv).rgb;
   }
 
   ${SHAPES_GLSL}
@@ -423,13 +425,16 @@ export function setEffect(material: THREE.ShaderMaterial, effect: Effect) {
   u.uStage.value = STAGE_INDEX[EFFECT_STAGE[effect.id]]
 }
 
-/** Сырой кружок: кадрируем «cover» в 512×910 так же, как воркер (scale increase + crop по центру). */
-export function setRawCrop(material: THREE.ShaderMaterial, videoW: number, videoH: number) {
-  const target = TILE_WIDTH / TILE_HEIGHT
-  const src = videoW / videoH
-  const sx = src > target ? target / src : 1
-  const sy = src > target ? 1 : src / target
-  ;(material.uniforms.uCrop.value as THREE.Vector4).set(sx, sy, (1 - sx) / 2, (1 - sy) / 2)
+/**
+ * Сырой кружок кадрируется так же, как воркер (pipeline.frameFilter): zoom 0 — весь кадр (вписать, поля),
+ * 1 — заполнение (обрезать края), между — по степени.
+ */
+export function setRawCrop(material: THREE.ShaderMaterial, videoW: number, videoH: number, zoom = 0) {
+  const contain = Math.min(TILE_WIDTH / videoW, TILE_HEIGHT / videoH)
+  const cover = Math.max(TILE_WIDTH / videoW, TILE_HEIGHT / videoH)
+  const s = contain * (cover / contain) ** Math.min(1, Math.max(0, zoom))
+  const sx = TILE_WIDTH / (videoW * s), sy = TILE_HEIGHT / (videoH * s) // доля видео на ширину/высоту тайла
+  ;(material.uniforms.uCrop.value as THREE.Vector4).set(sx, sy, 0.5 - sx / 2, 0.5 - sy / 2)
 }
 
 export function setShape(material: THREE.ShaderMaterial, shape: Shape | undefined) {

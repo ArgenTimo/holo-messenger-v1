@@ -21,6 +21,8 @@ export interface JobInput {
   heightM: number
   /** качество объёма; по умолчанию обычное */
   quality?: Quality
+  /** кадр: 0 — весь (ничего не обрезается, поля), 1 — заполнение (края срезаются). По умолчанию 0 */
+  frameZoom?: number
   signal?: AbortSignal
 }
 
@@ -61,6 +63,25 @@ function maskInput(m: MaskSource): string[] {
 }
 
 /**
+ * Кадрирование под тайл: от «весь кадр» (вписать, поля чёрные — у масок там пусто) до «заполнение»
+ * (как было: обрезать края). Между ними — плавно (по степени, чтобы середина ощущалась равномерно).
+ * Размеры источника — с учётом поворота (телефоны пишут «лёжа» с пометкой rotation, ffmpeg поворачивает сам).
+ */
+export function frameFilter(v: { width: number; height: number; rotation?: number }, zoom: number): string {
+  const turned = Math.abs(Math.round((v.rotation ?? 0) / 90)) % 2 === 1
+  const W = turned ? v.height : v.width
+  const H = turned ? v.width : v.height
+  const contain = Math.min(TILE_WIDTH / W, TILE_HEIGHT / H)
+  const cover = Math.max(TILE_WIDTH / W, TILE_HEIGHT / H)
+  const z = Math.min(1, Math.max(0, zoom))
+  const s = contain * (cover / contain) ** z
+  const even = (x: number) => Math.max(2, 2 * Math.round(x / 2))
+  const sw = even(W * s), sh = even(H * s)
+  const cw = Math.min(sw, TILE_WIDTH), ch = Math.min(sh, TILE_HEIGHT)
+  return `scale=${sw}:${sh},crop=${cw}:${ch},pad=${TILE_WIDTH}:${TILE_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black`
+}
+
+/**
  * Конвейер docs/05: нормализация → сегментация → глубина → (сглаживание) → атлас → манифест.
  * Успех: в outDir лежат atlas.mp4 и manifest.json, исходник удалён.
  * Ошибка: outDir не существует, исходник удалён, полуфабрикатов нет.
@@ -95,7 +116,7 @@ export async function processMessage(job: JobInput, reportProgress: ProgressFn =
     const normalized = join(work, 'normalized.mp4')
     // -t: заявленной в контейнере длительности не верим, режем декодирование жёстко
     await run('ffmpeg', [...untrustedDecodeInput(job.sourcePath, container, MAX_DURATION_S + 0.5), '-t', String(MAX_DURATION_S + 0.5), ...STRIP,
-      '-vf', `fps=${ATLAS_FPS},scale=${TILE_WIDTH}:${TILE_HEIGHT}:force_original_aspect_ratio=increase,crop=${TILE_WIDTH}:${TILE_HEIGHT},setsar=1`,
+      '-vf', `fps=${ATLAS_FPS},${frameFilter(src.video, job.frameZoom ?? 0)},setsar=1`,
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', ...ATLAS_AUDIO, normalized],
     { ...opts, onProgress: (t) => onProgress(0.1 * Math.min(1, t / srcDuration)) })
     const clip: ClipInfo = { path: normalized, width: TILE_WIDTH, height: TILE_HEIGHT, duration: (await probe(normalized)).duration, workDir: work }

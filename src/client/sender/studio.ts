@@ -12,6 +12,8 @@ export interface Studio {
   setHeight(m: number): void
   setShape(shape: Shape): void
   setShapeView(view: ShapeView): void
+  /** кадр: 0 — весь, 1 — заполнение (как у воркера) */
+  setFrameZoom(zoom: number): void
   pause(): void
 }
 
@@ -25,6 +27,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   let effectId: EffectId = DEFAULT_EFFECT
   const knobs: StudioKnobs = { ...NEUTRAL_KNOBS }
   let heightM = DEFAULT_HEIGHT_M
+  let frameZoom = 0
 
   const video = document.createElement('video')
   video.playsInline = true
@@ -168,7 +171,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
       if (video.src) URL.revokeObjectURL(video.src)
       video.src = URL.createObjectURL(blob)
       video.addEventListener('loadedmetadata', () => {
-        setRawCrop(material, video.videoWidth, video.videoHeight)
+        setRawCrop(material, video.videoWidth, video.videoHeight, frameZoom)
         hooks.studioReady = true
       }, { once: true })
       running = true
@@ -177,6 +180,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     setHeight(m) { heightM = m; rebuild() },
     setShape(shape) { setShape(material, shape) },
     setShapeView(view) { setShapeView(material, view) },
+    setFrameZoom(z) { frameZoom = z; if (video.videoWidth) setRawCrop(material, video.videoWidth, video.videoHeight, z) },
     pause() { running = false; video.pause() },
   }
 }

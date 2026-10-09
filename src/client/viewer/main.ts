@@ -18,7 +18,42 @@ const setState = (s: string) => { document.body.dataset.state = s }
 // Хуки для проверок: состояние сцены, плеер, камера (tests/e2e)
 // ?debug=1 — состояние AR на экране телефона (там нет консоли)
 const debugBox = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { id: 'debug' }) : null
-if (debugBox) document.getElementById('overlay')!.prepend(debugBox)
+if (debugBox) document.body.append(debugBox)
+const debugInfo: Record<string, unknown> = {}
+function showDebug(info: Record<string, unknown>) {
+  if (!debugBox) return
+  Object.assign(debugInfo, info)
+  debugBox.textContent = Object.entries(debugInfo).map(([k, v]) => `${k}: ${v}`).join('\n')
+}
+// Телефон сам присылает короткий снимок: ошибки, видео, шейдеры (iPhone у знакомых: видно «только это»)
+const reported = new Set<string>()
+function report(kind: string, info: Record<string, unknown>) {
+  const key = kind + JSON.stringify(info)
+  if (reported.has(key) || reported.size > 20) return
+  reported.add(key)
+  const body = JSON.stringify({ kind, token, info }).slice(0, 3800)
+  void fetch('/api/v1/client-log', { method: 'POST', body, keepalive: true }).catch(() => {})
+}
+addEventListener('error', (e) => report('error', { msg: String(e.message).slice(0, 300), at: `${e.filename?.split('/').pop()}:${e.lineno}` }))
+addEventListener('unhandledrejection', (e) => report('rejection', { msg: String((e.reason as Error)?.message ?? e.reason).slice(0, 300) }))
+function snapshot(): Record<string, unknown> {
+  const v = player?.video
+  const gl = renderer?.getContext()
+  const dbg = gl?.getExtension('WEBGL_debug_renderer_info')
+  return {
+    state: document.body.dataset.state, mode: hooks.mode ?? '—',
+    video: v ? `rs=${v.readyState} ${v.videoWidth}×${v.videoHeight} t=${v.currentTime.toFixed(2)} ${v.paused ? 'пауза' : 'идёт'}${v.error ? ` ошибка ${v.error.code}` : ''}` : '—',
+    audio: player?.audio ? player.audio.ctx.state : '—',
+    frames: hooks.frames ?? 0,
+    play: hooks.playError ?? 'ок',
+    shader: hooks.shaderError ?? 'ок',
+    gl: gl ? `${gl.getParameter(gl.VERSION)} | ${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?'}` : '—',
+    screen: `${innerWidth}×${innerHeight}@${devicePixelRatio}`,
+  }
+}
+
+// Без консоли на телефоне: раз в полсекунды — что с видео, звуком и сценой (?debug=1)
+if (debugBox) setInterval(() => showDebug(snapshot()), 500)
 const hooks: Record<string, unknown> = {}
 ;(window as any).__holo = hooks
 // Проверка захвата AR без настоящего WebXR (tests/e2e/ar-capture.e2e.ts)
@@ -87,7 +122,7 @@ function bindPanel() {
   const btnPlay = $<HTMLButtonElement>('btn-play')
   const seek = $<HTMLInputElement>('seek')
   let dragging = false
-  btnPlay.onclick = () => void player.toggle()
+  btnPlay.onclick = () => void Promise.resolve(player.toggle()).catch((e) => { hooks.playError = `${e?.name}: ${e?.message}`; report('play', { msg: hooks.playError }) })
   $('btn-back5').onclick = () => player.step(-1)
   $('btn-fwd5').onclick = () => player.step(1)
   seek.oninput = () => { dragging = true; player.seek(Number(seek.value) * player.duration) }
@@ -100,6 +135,7 @@ function bindPanel() {
     setState(player.playing ? 'playing' : v.ended ? 'ended' : 'paused')
   }
   for (const ev of ['play', 'pause', 'timeupdate', 'seeked', 'ended']) v.addEventListener(ev, sync)
+  v.addEventListener('error', () => { hooks.videoError = v.error?.code ?? -1; showDebug({ video: `ошибка ${v.error?.code}: ${v.error?.message ?? ''}` }); report('video', { code: v.error?.code, msg: v.error?.message }) })
   // «Записать ответ» появляется сама, без выхода из AR вручную (docs/06)
   v.addEventListener('ended', () => {
     // во время записи демо — по кругу и без карточки: ролик короче видео, которое снимают
@@ -324,10 +360,21 @@ function exitFallback() {
 
 async function view() {
   hooks.viewClickedAt = performance.now()
+  player.prime() // до первого await — пока касание ещё «живое» для iOS
   $('screen-splash').hidden = true
   $('overlay').hidden = false
   await player.initAudio()
-  renderer ??= new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('stage'), antialias: true, alpha: true })
+  if (!renderer) {
+    renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('stage'), antialias: true, alpha: true })
+    // шейдер не собрался (iPhone: другой компилятор) — голограммы нет, а остальная сцена есть; узнать об этом иначе нельзя
+    renderer.debug.onShaderError = (gl, program, vs, fs) => {
+      const log = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].filter(Boolean).join(' | ').slice(0, 1500)
+      hooks.shaderError = log || 'неизвестно'
+      console.error('[holo] шейдер:', log)
+      report('shader', { log })
+    }
+    setTimeout(() => report('snapshot', snapshot()), 6000)
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   hooks.renderer = renderer
   if (await arSupported()) {
@@ -336,7 +383,7 @@ async function view() {
       onSearching: () => { $('ar-hint').hidden = false; $('gestures').hidden = true; $<HTMLButtonElement>('btn-play').disabled = true; setState('ar-searching') },
       onPlaced: () => { player.holo.startIntro(performance.now() / 1000); $('ar-hint').hidden = true; $('gestures').hidden = false; $<HTMLButtonElement>('btn-play').disabled = false; setState('paused') },
       onFirstFrame: () => { hooks.firstFrameAt = performance.now() },
-      onDebug: debugBox ? (info) => { debugBox!.textContent = Object.entries(info).map(([k, v]) => `${k}: ${v}`).join('\n') } : undefined,
+      onDebug: debugBox ? showDebug : undefined,
     })
     if (ar) {
       hooks.mode = 'ar'

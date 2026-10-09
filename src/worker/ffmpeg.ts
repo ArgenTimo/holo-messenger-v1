@@ -40,7 +40,7 @@ export interface ProbeInfo {
   formatName: string
   duration: number
   tags: Record<string, string>
-  video?: { width: number; height: number; codec: string; profile?: string; pixFmt?: string; fps: number; duration?: number; tags: Record<string, string> }
+  video?: { width: number; height: number; rotation: number; codec: string; profile?: string; pixFmt?: string; fps: number; duration?: number; tags: Record<string, string> }
   audio?: { codec: string; channels: number; sampleRate: number; bitRate?: number; tags: Record<string, string> }
 }
 
@@ -56,7 +56,7 @@ export async function probeArgs(input: string[], opts: RunOptions = {}): Promise
     formatName: json.format?.format_name ?? '',
     duration: Number(json.format?.duration ?? 0),
     tags: json.format?.tags ?? {},
-    video: v && { width: v.width, height: v.height, codec: v.codec_name, profile: v.profile, pixFmt: v.pix_fmt, fps: rate(v.avg_frame_rate || v.r_frame_rate), duration: v.duration ? Number(v.duration) : undefined, tags: v.tags ?? {} },
+    video: v && { width: v.width, height: v.height, rotation: Number(v.side_data_list?.find((d: any) => d.rotation !== undefined)?.rotation ?? v.tags?.rotate ?? 0), codec: v.codec_name, profile: v.profile, pixFmt: v.pix_fmt, fps: rate(v.avg_frame_rate || v.r_frame_rate), duration: v.duration ? Number(v.duration) : undefined, tags: v.tags ?? {} },
     audio: a && { codec: a.codec_name, channels: a.channels, sampleRate: Number(a.sample_rate), bitRate: a.bit_rate ? Number(a.bit_rate) : undefined, tags: a.tags ?? {} },
   }
 }

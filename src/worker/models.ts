@@ -46,8 +46,9 @@ export const RVM_WEIGHTS = 'rvm_mobilenetv3_fp32.torchscript'
 export const SAPIENS_WEIGHTS = 'sapiens_0.3b_render_people_epoch_100_torchscript.pt2'
 export const hasWeights = (file: string, env: NodeJS.ProcessEnv = process.env) => existsSync(join(WEIGHTS_DIR(env), file))
 
-/** Рельеф (м сцены) по кадрированию: чем крупнее человек в кадре, тем больше рельеф в масштабе сообщения */
-export const DEPTH_SCALE: Record<Framing, number> = { head: 0.2, torso: 0.17, full: 0.12 }
+/** Рельеф (м сцены при высоте сообщения 0,42 м) по кадрированию. Было 0,2/0,17 — сбоку лицо выходило полкой,
+ *  торс заваливался назад; 0,08 подобрано по снимкам сбоку (журнал, часть 10). Сервер масштабирует с высотой. */
+export const DEPTH_SCALE: Record<Framing, number> = { head: 0.08, torso: 0.09, full: 0.11 }
 
 /** Модели отказались: CUDA недоступна. Воркер переходит на запасной путь (заглушки) */
 export class NoGpuError extends Error {

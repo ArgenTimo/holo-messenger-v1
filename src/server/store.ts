@@ -22,6 +22,8 @@ export interface MessageRecord {
   /** форма плоского сообщения */
   shape?: import('../shared/manifest').Shape
   shape_view?: import('../shared/manifest').ShapeView
+  /** кадр: 0 — весь, 1 — заполнение (обработка) */
+  frame_zoom?: number
   /** качество объёма */
   quality?: import('../shared/quality').Quality
   created_at: string

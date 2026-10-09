@@ -36,6 +36,6 @@ a.button.primary { background: var(--accent); color: var(--accent-ink); border-c
 /* Слой жестов — под всем остальным в оверлее. Абсолютно позиционированный слой рисуется поверх
    непозиционированной панели, даже если стоит в разметке раньше: после постановки в AR кнопки не нажимались */
 .gestures { position: absolute; inset: 0; z-index: 0; touch-action: none; background: transparent; }
-#overlay > :not(.gestures):not(#debug) { position: relative; z-index: 1; }
-#debug { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; margin: 0; padding: 8px 10px; z-index: 5;
+#overlay > :not(.gestures) { position: relative; z-index: 1; }
+#debug { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; margin: 0; padding: 8px 10px; z-index: 50;
   background: rgba(0,0,0,0.7); color: #9ff; font: 12px/1.35 ui-monospace, monospace; border-radius: 8px; white-space: pre-wrap; pointer-events: none; }
