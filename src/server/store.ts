@@ -13,6 +13,8 @@ export interface MessageRecord {
   status: Status
   progress: number
   reason?: string
+  /** код причины (reason.<код> в словарях интерфейса): текст — на языке человека */
+  reason_code?: string
   mode: Mode
   effect: Effect
   lifetime: Lifetime

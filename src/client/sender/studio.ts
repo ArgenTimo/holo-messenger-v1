@@ -1,10 +1,11 @@
 // Студия эффектов (docs/07): лента пресетов, три ползунка, превью вживую на записанном кружке тем же шейдером.
 import * as THREE from 'three'
-import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_KNOBS, EFFECT_LABELS, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
+import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_KNOBS, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { DEFAULT_HEIGHT_M } from '../../shared/manifest'
 import { createHologramMaterial, setEffect, setRawCrop, setShape, setShapeView } from '../scene/hologram-material'
 import type { Shape, ShapeView } from '../../shared/manifest'
 import { createVoiceFx, type VoiceFx } from '../audio/voice-fx'
+import { setText, num, onLang, t, type I18nKey } from '../i18n'
 import { frameCamera, messagePlane, renderStill, toBase64, videoAt } from '../scene/still'
 
 export interface Studio {
@@ -80,7 +81,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   for (const id of EFFECT_IDS) {
     const b = document.createElement('button')
     b.dataset.effect = id
-    b.textContent = EFFECT_LABELS[id]
+    setText(b, `effect.${id}` as I18nKey)
     b.setAttribute('role', 'radio')
     b.onclick = () => { if (effectId !== id) { effectId = id; knobs.fx = {}; renderFxKnobs() } apply() }
     effectsEl.append(b)
@@ -89,10 +90,12 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   const fxEl = document.createElement('div')
   fxEl.id = 'fx-knobs'
   knobsEl.append(fxEl)
-  const range = (id: string, text: string, min: number, max: number, value: number, onInput: (v: number) => void) => {
+  const range = (id: string, key: I18nKey, min: number, max: number, value: number, onInput: (v: number) => void) => {
     const label = document.createElement('label')
     label.className = 'field'
-    label.textContent = text
+    const text = document.createElement('span')
+    setText(text, key)
+    label.append(text)
     const input = document.createElement('input')
     input.type = 'range'
     input.id = id
@@ -104,10 +107,10 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   }
   const renderFxKnobs = () => {
     fxEl.replaceChildren(...EFFECT_KNOBS[effectId].map((k) =>
-      range(`knob-fx-${k.key}`, k.label, 0, 1, knobs.fx?.[k.key] ?? 0.5, (v) => { knobs.fx = { ...knobs.fx, [k.key]: v }; apply() })))
+      range(`knob-fx-${k.key}`, `knob.${effectId}.${k.key}` as I18nKey, 0, 1, knobs.fx?.[k.key] ?? 0.5, (v) => { knobs.fx = { ...knobs.fx, [k.key]: v }; apply() })))
   }
   renderFxKnobs()
-  knobsEl.append(range('knob-hue', 'Цвет', -0.5, 0.5, NEUTRAL_KNOBS.hue, (v) => { knobs.hue = v; apply() }))
+  knobsEl.append(range('knob-hue', 'knob.hue', -0.5, 0.5, NEUTRAL_KNOBS.hue, (v) => { knobs.hue = v; apply() }))
 
   // ---- голос: сила, высота, пространство — свой блок (три ползунка эффекта по docs/07 — отдельно) ----
   const voiceEl = document.createElement('div')
@@ -116,14 +119,14 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   knobsEl.after(voiceEl)
   const voiceTitle = document.createElement('p')
   voiceTitle.className = 'knobs-title'
-  voiceTitle.textContent = 'Голос'
+  setText(voiceTitle, 'voice.title')
   voiceEl.append(voiceTitle)
   const strengthOut = document.createElement('span')
-  const VOICE: { id: string; label: string; min: number; max: number; step: number; value: () => number; set: (v: number) => void; show: (v: number) => string; out?: HTMLSpanElement }[] = [
-    { id: 'voice-strength', label: 'Сила эффекта', min: 0, max: 1, step: 0.01, value: () => knobs.voiceStrength ?? applyKnobs(effectId, { ...knobs, voiceStrength: undefined }).audio_artifact,
-      set: (v) => { knobs.voiceStrength = v }, show: (v) => `${Math.round(v * 100)}%`, out: strengthOut },
-    { id: 'voice-pitch', label: 'Высота', min: -8, max: 8, step: 1, value: () => knobs.voicePitch ?? 0, set: (v) => { knobs.voicePitch = v }, show: (v) => (v > 0 ? `+${v}` : `${v}`) + ' пт' },
-    { id: 'voice-space', label: 'Пространство', min: 0, max: 1, step: 0.01, value: () => knobs.voiceSpace ?? 0, set: (v) => { knobs.voiceSpace = v }, show: (v) => `${Math.round(v * 100)}%` },
+  const VOICE: { id: string; label: I18nKey; min: number; max: number; step: number; value: () => number; set: (v: number) => void; show: (v: number) => string; out?: HTMLSpanElement }[] = [
+    { id: 'voice-strength', label: 'voice.strength', min: 0, max: 1, step: 0.01, value: () => knobs.voiceStrength ?? applyKnobs(effectId, { ...knobs, voiceStrength: undefined }).audio_artifact,
+      set: (v) => { knobs.voiceStrength = v }, show: (v) => `${num(Math.round(v * 100))}%`, out: strengthOut },
+    { id: 'voice-pitch', label: 'voice.pitch', min: -8, max: 8, step: 1, value: () => knobs.voicePitch ?? 0, set: (v) => { knobs.voicePitch = v }, show: (v) => t('voice.semitones', { v: (v > 0 ? '+' : '') + num(v) }) },
+    { id: 'voice-space', label: 'voice.space', min: 0, max: 1, step: 0.01, value: () => knobs.voiceSpace ?? 0, set: (v) => { knobs.voiceSpace = v }, show: (v) => `${num(Math.round(v * 100))}%` },
   ]
   const syncVoice: (() => void)[] = []
   for (const v of VOICE) {
@@ -131,7 +134,9 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     label.className = 'field'
     const out = v.out ?? document.createElement('span')
     out.className = 'knob-value'
-    label.append(`${v.label} `, out)
+    const text = document.createElement('span')
+    setText(text, v.label)
+    label.append(text, ' ', out)
     const input = document.createElement('input')
     input.type = 'range'
     input.id = `knob-${v.id}`
@@ -147,6 +152,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   const origApply = apply
   apply = () => { origApply(); for (const s of syncVoice) s() }
   apply()
+  onLang(() => { for (const s of syncVoice) s() }) // числа и «пт» — на новом языке
 
   const resize = () => {
     const r = preview.getBoundingClientRect()

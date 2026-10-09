@@ -16,9 +16,20 @@ import { sniffContainer, untrustedInput } from '../worker/sniff'
 import { probeArgs, measureDuration } from '../worker/ffmpeg'
 import { checkGpu, availableQualities } from '../worker/models'
 import { QUALITIES, isQuality, type Quality } from '../shared/quality'
+import { pickLang, parseAcceptLanguage, isRtl, type Lang } from '../shared/locales'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
 const CLIENT_DIR = resolve('dist/client')
+
+const LOCALE_DIR = resolve('src/client/i18n/locales')
+const locales = new Map<string, Record<string, string>>()
+/** Словарь интерфейса (те же файлы, что у страниц); нет файла — пусто, и возьмётся английский */
+function locale(lang: Lang): Record<string, string> {
+  if (!locales.has(lang)) {
+    try { locales.set(lang, JSON.parse(readFileSync(join(LOCALE_DIR, `${lang}.json`), 'utf8'))) } catch { locales.set(lang, {}) }
+  }
+  return locales.get(lang)!
+}
 
 export function createApp(cfg: Config) {
   const store = new Store(cfg.storage)
@@ -116,15 +127,15 @@ export function createApp(cfg: Config) {
   async function acceptVideo(tmp: string, fail: Fail): Promise<boolean> {
     // Тип — по содержимому (docs/09). Ни расширение, ни Content-Type не учитываются.
     const container = sniffContainer(tmp)
-    if (!container) { fail(415, { error: 'неподдерживаемый тип файла: нужен webm или mp4' }); return false }
+    if (!container) { fail(415, { error: 'неподдерживаемый тип файла: нужен webm или mp4', code: 'unsupported' }); return false }
     const probeOpts = { signal: AbortSignal.timeout(10_000) }
     const input = untrustedInput(tmp, container)
     const info = await probeArgs(input, probeOpts).catch(() => undefined)
-    if (!info?.video) { fail(415, { error: 'файл не читается как видео' }); return false }
-    if (!info.audio) { fail(422, { errors: ['video: в записи нет звука'] }); return false }
+    if (!info?.video) { fail(415, { error: 'файл не читается как видео', code: 'not_video' }); return false }
+    if (!info.audio) { fail(422, { errors: ['video: в записи нет звука'], code: 'no_audio' }); return false }
     const duration = await measureDuration(input, info, probeOpts).catch(() => 0)
     if (duration < MIN_DURATION_S - 0.25 || duration > MAX_DURATION_S + 0.5) {
-      fail(422, { errors: [`video: длительность ${duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`] })
+      fail(422, { errors: [`video: длительность ${duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`], code: 'duration' })
       return false
     }
     return true
@@ -208,7 +219,7 @@ export function createApp(cfg: Config) {
     if (!r || r.published !== false) return void res.status(404).json({ error: 'черновик не найден' })
     if (r.status === 'queued' || r.status === 'processing') {
       queue.cancel(id)
-      store.update(id, { status: 'failed', reason: CANCELLED })
+      store.update(id, { status: 'failed', reason: CANCELLED, reason_code: 'cancelled' })
       rmSync(store.sourcePath(id), { force: true })
     }
     rmSync(store.bundleDir(id), { recursive: true, force: true })
@@ -226,7 +237,7 @@ export function createApp(cfg: Config) {
   app.get('/api/v1/messages/:id/status', (req, res) => {
     const r = byId(req, res)
     if (!r) return
-    res.set('Cache-Control', 'no-store').json({ id: r.id, status: r.status, progress: r.progress, ...(r.status === 'failed' ? { reason: r.reason } : {}) })
+    res.set('Cache-Control', 'no-store').json({ id: r.id, status: r.status, progress: r.progress, ...(r.status === 'failed' ? { reason: r.reason, reason_code: r.reason_code } : {}) })
   })
 
   app.get('/api/v1/messages/:id/qr', async (req, res) => {
@@ -248,7 +259,7 @@ export function createApp(cfg: Config) {
   /** Манифест бандла. Эффект и высота — из записи: их выбирают и после обработки (эффект не запечён, решение 1). */
   function sendManifest(res: express.Response, r: MessageRecord, atlasUrl: string, cache: string) {
     res.set('Cache-Control', 'no-store')
-    if (r.status === 'failed') return void res.status(410).json({ status: 'failed', reason: r.reason })
+    if (r.status === 'failed') return void res.status(410).json({ status: 'failed', reason: r.reason, reason_code: r.reason_code })
     if (r.status !== 'ready' || !store.hasBundle(r.id)) return void res.status(409).json({ status: r.status, progress: r.progress })
     const manifest = JSON.parse(readFileSync(join(store.bundleDir(r.id), 'manifest.json'), 'utf8'))
     manifest.atlas.url = atlasUrl
@@ -304,7 +315,13 @@ export function createApp(cfg: Config) {
     const token = String(req.params.token)
     const r = TOKEN_RE.test(token) ? store.byTokenRead(token) : undefined
     res.set('X-Robots-Tag', 'noindex').set('Referrer-Policy', 'no-referrer').set('Cache-Control', 'no-store')
-    if (!r) return void res.status(404).type('html').send('<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Сообщение не найдено</title><p>Сообщение не найдено или уже удалено.')
+    if (!r) {
+      // единственная страница самого сервера — на языке браузера (словари интерфейса)
+      const lang = pickLang(parseAcceptLanguage(req.get('accept-language')))
+      const d = { ...locale('en'), ...locale(lang) }
+      const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+      return void res.status(404).type('html').send(`<!doctype html><html lang="${lang}" dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d['view.notFoundTitle'])}</title><p>${esc(d['view.notFound'])}</p><p><a href="/">${esc(d['view.recordOwn'])}</a></p></html>`)
+    }
     const page = join(CLIENT_DIR, 'm.html')
     const html = existsSync(page)
       ? readFileSync(page, 'utf8')

@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { EFFECT_IDS, PRESETS, EFFECT_STAGE, EFFECT_LABELS, validateEffectParams, effectParam, applyKnobs, NEUTRAL_KNOBS } from '../src/shared/effects'
+import ru from '../src/client/i18n/locales/ru.json'
+import { EFFECT_IDS, PRESETS, EFFECT_STAGE, validateEffectParams, effectParam, applyKnobs, NEUTRAL_KNOBS } from '../src/shared/effects'
 import { parseManifest } from '../src/shared/manifest'
 
 describe('эффекты: перенос из holo-effects', () => {
   it('14 эффектов: наши 6 и 8 из студии эффектов, у каждого подпись и сцена появления', () => {
     expect(EFFECT_IDS).toEqual(['hologram_classic', 'hologram_warm', 'demon', 'ghost', 'vhs', 'clean', 'smolder', 'burn', 'ash', 'ice', 'electric', 'gold', 'digital', 'holo_rain'])
-    for (const id of EFFECT_IDS) { expect(EFFECT_LABELS[id], id).toBeTruthy(); expect(EFFECT_STAGE[id], id).toBeTruthy() }
+    for (const id of EFFECT_IDS) { expect((ru as Record<string, string>)[`effect.${id}`], id).toBeTruthy(); expect(EFFECT_STAGE[id], id).toBeTruthy() }
     expect(EFFECT_STAGE.hologram_classic).toBe('coin')
     expect(EFFECT_STAGE.demon).toBe('pentagram')
     expect(EFFECT_STAGE.burn).toBe('pentagram')

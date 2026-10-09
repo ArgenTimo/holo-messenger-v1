@@ -6,7 +6,8 @@
   <meta name="robots" content="noindex">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%235ec8ff%22/%3E%3C/svg%3E">
-  <title>Вы получили голограмму</title>
+  <title data-i18n-title="meta.viewerTitle">Вы получили голограмму</title>
+  <meta name="theme-color" content="#07090d">
   <link rel="stylesheet" href="./ui/base.css">
   <link rel="stylesheet" href="./viewer/viewer.css">
 </head>
@@ -14,6 +15,12 @@
   <!-- «страница дошла»: обычный встроенный скрипт, раньше основного. Если в журнале есть boot, а снимка нет —
        основной скрипт на телефоне не запустился (iPhone у знакомых, 2026-10-09) -->
   <script>
+    // тема — до первой отрисовки, иначе светлая мигнёт тёмной (выбор — ui/prefs.ts)
+    try {
+      var th = localStorage.getItem('holo.theme')
+      if (th !== 'light' && th !== 'dark') th = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+      document.documentElement.dataset.theme = th
+    } catch (e) {}
     try {
       var t = (location.pathname.match(/^\/m\/([^/]+)/) || [])[1] || null
       var b = JSON.stringify({ kind: 'boot', token: t, page: location.pathname.indexOf('/m/') === 0 ? 'm' : 'index',
@@ -27,12 +34,13 @@
   </script>
   <!-- Заставка: бандл качается, пока человек её читает (docs/06) -->
   <section class="screen" id="screen-splash">
+    <div class="prefs" id="prefs"></div>
     <div class="splash-coin" aria-hidden="true"></div>
-    <h1 id="splash-title">Вы получили голограмму</h1>
-    <p class="hint" id="splash-status">Загружаем…</p>
+    <h1 id="splash-title" data-i18n="meta.viewerTitle">Вы получили голограмму</h1>
+    <p class="hint" id="splash-status" data-i18n="view.loading">Загружаем…</p>
     <div class="progress" aria-hidden="true"><div id="splash-progress"></div></div>
-    <button class="primary" id="btn-view" disabled>Посмотреть сообщение</button>
-    <a class="reply-link" id="splash-reply" href="/" hidden>Записать своё сообщение</a>
+    <button class="primary" id="btn-view" disabled data-i18n="view.view">Посмотреть сообщение</button>
+    <a class="reply-link" id="splash-reply" href="/" hidden data-i18n="view.recordOwn">Записать своё сообщение</a>
   </section>
 
   <canvas id="stage" hidden></canvas>
@@ -41,43 +49,43 @@
   <div id="overlay" hidden>
     <!-- жесты в AR после постановки: щипок — масштаб, протяжка вверх-вниз — подъём над проектором -->
     <div class="gestures" id="gestures" hidden></div>
-    <p class="ar-hint" id="ar-hint" hidden>Наведите на любую поверхность и коснитесь экрана — или просто коснитесь, и голограмма встанет перед вами</p>
+    <p class="ar-hint" id="ar-hint" data-i18n="view.arHint" hidden>Наведите на любую поверхность и коснитесь экрана — или просто коснитесь, и голограмма встанет перед вами</p>
     <div class="end-card" id="end-card" hidden>
-      <p>Ответьте голо-сообщением</p>
-      <a class="button primary" id="btn-reply-end" href="/">Записать ответ</a>
-      <button id="btn-replay">Посмотреть ещё раз</button>
+      <p data-i18n="view.endTitle">Ответьте голо-сообщением</p>
+      <a class="button primary" id="btn-reply-end" href="/" data-i18n="view.reply">Записать ответ</a>
+      <button id="btn-replay" data-i18n="view.replay">Посмотреть ещё раз</button>
     </div>
     <div class="end-card" id="rec-sheet" hidden>
-      <p id="rec-title">Видео готово</p>
+      <p id="rec-title" data-i18n="demo.ready">Видео готово</p>
       <p class="hint" id="rec-note"></p>
-      <button class="primary" id="rec-share" hidden>Поделиться</button>
-      <a class="button" id="rec-save" download hidden>Сохранить</a>
-      <button id="rec-close">Закрыть</button>
+      <button class="primary" id="rec-share" data-i18n="demo.share" hidden>Поделиться</button>
+      <a class="button" id="rec-save" download data-i18n="demo.save" hidden>Сохранить</a>
+      <button id="rec-close" data-i18n="demo.close">Закрыть</button>
     </div>
     <div class="panel" id="panel">
-      <div class="panel-row seek-row">
-        <input type="range" id="seek" min="0" max="1" step="0.001" value="0" aria-label="Перемотка">
+      <div class="panel-row seek-row" dir="ltr">
+        <input type="range" id="seek" min="0" max="1" step="0.001" value="0" aria-label="Перемотка" data-i18n-aria="panel.seek">
         <span class="time" id="time">0:00</span>
       </div>
-      <div class="panel-row transport">
-        <button id="btn-back5" aria-label="Назад на 5 секунд">◀◀ 5</button>
+      <div class="panel-row transport" dir="ltr">
+        <button id="btn-back5" aria-label="Назад на 5 секунд" data-i18n-aria="panel.back5">◀◀ 5</button>
         <button class="primary play" id="btn-play" aria-label="Старт">▶</button>
-        <button id="btn-fwd5" aria-label="Вперёд на 5 секунд">5 ▶▶</button>
+        <button id="btn-fwd5" aria-label="Вперёд на 5 секунд" data-i18n-aria="panel.fwd5">5 ▶▶</button>
       </div>
       <div class="panel-row tools">
-        <button class="rec" id="btn-rec" aria-pressed="false">● Запись</button>
-        <button id="btn-camera">Камера</button>
-        <button id="btn-fit" aria-expanded="false">Размер</button>
+        <button class="rec" id="btn-rec" aria-pressed="false" data-i18n="panel.rec">● Запись</button>
+        <button id="btn-camera" data-i18n="panel.camera">Камера</button>
+        <button id="btn-fit" aria-expanded="false" data-i18n="panel.size">Размер</button>
       </div>
       <div class="fit" id="fit-row" hidden>
-        <label>Масштаб <input type="range" id="fit-scale" min="0.4" max="2.5" step="0.05" value="1"></label>
-        <label>Высота <input type="range" id="fit-lift" min="0" max="0.5" step="0.01" value="0"></label>
-        <button id="fit-reset">Сброс</button>
+        <label><span data-i18n="panel.scale">Масштаб</span> <input type="range" id="fit-scale" min="0.4" max="2.5" step="0.05" value="1"></label>
+        <label><span data-i18n="panel.height">Высота</span> <input type="range" id="fit-lift" min="0" max="0.5" step="0.01" value="0"></label>
+        <button id="fit-reset" data-i18n="panel.reset">Сброс</button>
       </div>
       <div class="panel-row">
-        <button id="btn-replace" hidden>Переставить</button>
-        <a class="button primary reply" id="btn-reply" href="/">Записать ответ</a>
-        <button id="btn-exit">Выйти</button>
+        <button id="btn-replace" data-i18n="panel.replace" hidden>Переставить</button>
+        <a class="button primary reply" id="btn-reply" href="/" data-i18n="view.reply">Записать ответ</a>
+        <button id="btn-exit" data-i18n="panel.exit">Выйти</button>
       </div>
     </div>
   </div>

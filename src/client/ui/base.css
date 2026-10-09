@@ -8,13 +8,38 @@
   --accent-ink: #04121c;
   --danger: #ff6b6b;
   --radius: 16px;
+  --fill: rgba(255, 255, 255, 0.06);   /* кнопки, поля */
+  --track: rgba(255, 255, 255, 0.08);  /* дорожки прогресса */
+  --stage: #000;                       /* превью и сцена — всегда тёмные: голограмма светится на тёмном */
+  --stage-text: #eef3f8;
   color-scheme: dark;
 }
+/* Светлая тема (2026-10-09): по системной настройке или кнопке в углу. Меняются только переменные;
+   сцена с голограммой остаётся тёмной — на белом свечение и полосы развёртки теряются. */
+:root[data-theme="light"] {
+  --bg: #f3f5f8;
+  --panel: rgba(255, 255, 255, 0.9);
+  --line: rgba(14, 22, 33, 0.14);
+  --text: #0e1621;
+  --muted: #566272;
+  --accent: #0b84d0;
+  --accent-ink: #ffffff;
+  --danger: #d93b3b;
+  --fill: rgba(14, 22, 33, 0.05);
+  --track: rgba(14, 22, 33, 0.1);
+  color-scheme: light;
+}
+/* Язык и тема — в углу (ui/prefs.ts) */
+.prefs { position: fixed; top: calc(8px + env(safe-area-inset-top)); inset-inline-end: 8px; z-index: 30; display: flex; gap: 6px; }
+.prefs select { font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 10px; max-width: 46vw; }
+.prefs ~ .screen { padding-top: 56px; } /* переключатели не наезжают на заголовок */
+.prefs button { min-height: 34px; min-width: 34px; padding: 0; font-size: 16px; line-height: 1; background: var(--panel); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
 body { overscroll-behavior: none; }
-button { font: inherit; color: inherit; border: 1px solid var(--line); background: rgba(255,255,255,0.06);
+button { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--fill);
   border-radius: 999px; padding: 12px 20px; min-height: 48px; cursor: pointer; touch-action: manipulation; }
 button:disabled { opacity: 0.4; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }

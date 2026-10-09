@@ -1,7 +1,7 @@
 .splash-coin { width: 120px; height: 120px; border-radius: 50%; margin-top: 18vh;
   background: radial-gradient(circle at 50% 40%, #bfeeff 0 12%, #2a3038 14% 62%, #7fd8ff 64% 66%, #2a3038 68%);
   box-shadow: 0 0 60px rgba(94, 200, 255, 0.35); }
-.progress { width: min(320px, 100%); height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; }
+.progress { width: min(320px, 100%); height: 4px; background: var(--track); border-radius: 2px; overflow: hidden; }
 .progress div { height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
 #stage[hidden] { display: none; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }

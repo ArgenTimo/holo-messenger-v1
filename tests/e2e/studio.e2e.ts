@@ -3,6 +3,7 @@ import { execSync } from 'node:child_process'
 import type { Browser, Page } from 'playwright-core'
 import { startServer, getJson, waitStatus, type RunningServer } from '../helpers/server'
 import { applyKnobs, EFFECT_KNOBS } from '../../src/shared/effects'
+import ru from '../../src/client/i18n/locales/ru.json'
 import { launch, phoneContext, sleep } from './browser'
 
 const STILL_T = 2.0
@@ -63,7 +64,7 @@ describe('S4 студия эффектов', () => {
     const a = await still(page)
     await page.click('[data-effect="demon"]')
     const b = await still(page)
-    expect(await labels()).toEqual(EFFECT_KNOBS.demon.map((k) => k.label))
+    expect(await labels()).toEqual(EFFECT_KNOBS.demon.map((k) => (ru as Record<string, string>)[`knob.demon.${k.key}`]))
     expect(await labels()).not.toEqual(classic)
     expect(meanDiff(a, b)).toBeGreaterThan(10)
     expect(errors).toEqual([])

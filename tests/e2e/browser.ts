@@ -12,11 +12,14 @@ export async function launch(extraArgs: string[] = []): Promise<Browser> {
   })
 }
 
-export async function phoneContext(b: Browser): Promise<BrowserContext> {
+export async function phoneContext(b: Browser, extra: Parameters<Browser['newContext']>[0] = {}): Promise<BrowserContext> {
   return b.newContext({
     ignoreHTTPSErrors: true,
     viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    // проверки написаны по русскому интерфейсу и тёмной теме; языки и тема — отдельно (i18n.e2e.ts)
+    locale: 'ru-RU', colorScheme: 'dark',
     permissions: ['camera', 'microphone'],
+    ...extra,
   })
 }
 

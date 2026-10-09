@@ -10,6 +10,12 @@ import { DemoRecorder, type DemoResult } from './demo-recorder'
 import { startCameraMode, type CameraModeHandle } from './camera-mode'
 import { ArCapture } from './ar-capture'
 import { ContactProbe } from '../scene/contact'
+import { t as tr, setText, setAria, setRaw, applyDom, type I18nKey } from '../i18n'
+import { initTheme, mountPrefs } from '../ui/prefs'
+
+initTheme()
+applyDom()
+mountPrefs(document.getElementById('prefs')!)
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const token = document.querySelector<HTMLMetaElement>('meta[name="holo-token"]')?.content ?? location.pathname.split('/').pop() ?? ''
@@ -61,8 +67,8 @@ const hooks: Record<string, unknown> = {}
 // Проверка захвата AR без настоящего WebXR (tests/e2e/ar-capture.e2e.ts)
 hooks.ArCapture = ArCapture
 
-function splash(text: string, opts: { reply?: boolean; progress?: number } = {}) {
-  $('splash-status').textContent = text
+function splash(key: I18nKey, opts: { reply?: boolean; progress?: number; vars?: Record<string, string | number> } = {}) {
+  setText($('splash-status'), key, opts.vars)
   $('splash-reply').hidden = !opts.reply
   if (opts.progress !== undefined) $('splash-progress').style.width = `${Math.round(opts.progress * 100)}%`
 }
@@ -75,20 +81,20 @@ async function loadManifest(): Promise<Manifest | null> {
       try {
         return parseManifest(await res.json())
       } catch (e) {
-        if (e instanceof FutureVersionError) splash('Это сообщение из будущей версии. Обновите страницу чуть позже — мы уже обновляемся.', { reply: true })
-        else splash('Сообщение повреждено и не открывается.', { reply: true })
+        if (e instanceof FutureVersionError) splash('view.future', { reply: true })
+        else splash('view.broken', { reply: true })
         setState('error')
         return null
       }
     }
     const body = await res.json().catch(() => ({}))
     if (res.status === 409) {
-      splash(`Сообщение ещё готовится — ${Math.round((body.progress ?? 0) * 100)}%`, { progress: (body.progress ?? 0) * 0.5 })
+      splash('view.preparing', { progress: (body.progress ?? 0) * 0.5, vars: { p: Math.round((body.progress ?? 0) * 100) } })
       setState('waiting')
       await new Promise((r) => setTimeout(r, 2000))
       continue
     }
-    splash(res.status === 410 ? 'Это сообщение не удалось обработать.' : 'Сообщение не найдено или уже удалено.', { reply: true })
+    splash(res.status === 410 ? 'view.failed' : 'view.notFound', { reply: true })
     setState('error')
     return null
   }
@@ -131,7 +137,7 @@ function bindPanel() {
   seek.onchange = () => { dragging = false }
   const sync = () => {
     btnPlay.textContent = player.playing ? '⏸' : '▶'
-    btnPlay.setAttribute('aria-label', player.playing ? 'Пауза' : 'Старт')
+    setAria(btnPlay, player.playing ? 'panel.pause' : 'panel.play')
     $('time').textContent = fmt(v.currentTime)
     if (!dragging) seek.value = String(v.currentTime / player.duration)
     // ошибка (нет WebGL) — конечное состояние: запоздалое событие pause от остановки видео её не перекрывает
@@ -225,7 +231,7 @@ function runFallback() {
   })
   $('btn-replace').hidden = true
   $('btn-camera').hidden = false
-  $('btn-camera').textContent = 'Камера'
+  setText($('btn-camera'), 'panel.camera')
   if (!player.playing) setState('paused')
 }
 
@@ -284,10 +290,11 @@ async function toggleCamera() {
     try {
       cameraMode = await startCameraMode(renderer, player, hooks)
       player.holo.startIntro(performance.now() / 1000)
-      btn.textContent = '3D'
+      setRaw(btn, '3D')
     } catch (e) {
       startFallback()
-      showSheet('Камера не открылась', (e as Error).name === 'NotAllowedError' ? 'Разрешите доступ к камере в настройках браузера.' : (e as Error).message)
+      if ((e as Error).name === 'NotAllowedError') showSheet('demo.cameraFailed', 'demo.cameraAllow')
+      else showSheet('demo.cameraFailed', { raw: (e as Error).message })
     }
   } finally {
     btn.disabled = false
@@ -295,9 +302,9 @@ async function toggleCamera() {
 }
 
 // ---------- запись демо ----------
-function showSheet(title: string, note: string, result?: DemoResult) {
-  $('rec-title').textContent = title
-  $('rec-note').textContent = note
+function showSheet(title: I18nKey, note: I18nKey | { raw: string }, result?: DemoResult, vars?: Record<string, string | number>) {
+  setText($('rec-title'), title)
+  if (typeof note === 'string') setText($('rec-note'), note, vars); else setRaw($('rec-note'), note.raw)
   const share = $<HTMLButtonElement>('rec-share')
   const save = $<HTMLAnchorElement>('rec-save')
   share.hidden = save.hidden = !result
@@ -306,7 +313,7 @@ function showSheet(title: string, note: string, result?: DemoResult) {
     save.href = URL.createObjectURL(result.blob)
     save.download = result.file.name
     share.hidden = !(navigator.canShare?.({ files: [result.file] }))
-    share.onclick = () => void navigator.share({ files: [result.file], title: 'Голо-сообщение' }).catch(() => {})
+    share.onclick = () => void navigator.share({ files: [result.file], title: tr('sent.shareTitle') }).catch(() => {})
   }
   $('end-card').hidden = true
   $('rec-sheet').hidden = false
@@ -322,16 +329,16 @@ async function toggleRecording() {
     recorder = null
     btn.disabled = false
     btn.setAttribute('aria-pressed', 'false')
-    btn.textContent = '● Запись'
+    setText(btn, 'panel.rec')
     document.body.dataset.rec = 'off'
     hooks.lastRecording = result.blob
-    showSheet('Видео готово', `${Math.round(result.seconds)} с${result.withMic ? ', голограмма и микрофон' : ', только звук голограммы — микрофон недоступен'}`, result)
+    showSheet('demo.ready', result.withMic ? 'demo.withMic' : 'demo.noMic', result, { s: Math.round(result.seconds) })
     return
   }
   let canvas: HTMLCanvasElement
   if (ar) {
     if (!ar.capture) {
-      showSheet('В AR запись недоступна', 'Этот браузер не отдаёт изображение камеры в AR. Выйдите из AR и включите «Камера» — там запись работает.')
+      showSheet('demo.arUnavailable', 'demo.arUnavailableText')
       return
     }
     ar.capture.active = true
@@ -349,14 +356,14 @@ async function toggleRecording() {
     recorder = null
     if (ar?.capture) ar.capture.active = false
     btn.disabled = false
-    showSheet('Запись не началась', (e as Error).message)
+    showSheet('demo.notStarted', { raw: (e as Error).message })
     return
   }
   btn.disabled = false
   btn.setAttribute('aria-pressed', 'true')
   document.body.dataset.rec = 'on'
   const t0 = performance.now()
-  const tick = () => { btn.textContent = `■ ${fmt((performance.now() - t0) / 1000)}` }
+  const tick = () => { setRaw(btn, `■ ${fmt((performance.now() - t0) / 1000)}`) }
   tick()
   recTimer = window.setInterval(tick, 500)
 }
@@ -368,7 +375,7 @@ function showSplashAgain() {
   $('screen-splash').hidden = false
   // после выхода из AR — заметный путь к ответу (docs/06, петля возврата)
   $('splash-reply').hidden = false
-  $('splash-reply').textContent = 'Записать ответ'
+  setText($('splash-reply'), 'view.reply')
   setState('splash')
 }
 
@@ -397,7 +404,7 @@ async function view() {
       $('overlay').hidden = true
       $('screen-splash').hidden = false
       $('btn-view').hidden = true // повторное нажатие ничего не изменит
-      splash('3D-графика в этом браузере сейчас отключена — голограмму показать не получится. Перезапустите браузер или откройте ссылку на телефоне.', { reply: true })
+      splash('view.noWebgl', { reply: true })
       setState('error')
       return
     }
@@ -435,12 +442,12 @@ async function main() {
   const manifest = await loadManifest()
   if (!manifest) return
   hooks.manifest = manifest
-  splash('Загружаем сообщение…', { progress: 0.5 })
+  splash('view.loadingMsg', { progress: 0.5 })
   let src: string
   try {
     src = await prefetchAtlas(manifest.atlas.url, 5e6)
   } catch {
-    splash('Не удалось загрузить сообщение. Проверьте связь и обновите страницу.', { reply: true })
+    splash('view.loadFailed', { reply: true })
     setState('error')
     return
   }
@@ -452,7 +459,7 @@ async function main() {
     return toBase64(renderStill(renderer, player.holo.material, manifest.geometry.world_height_m, t))
   }
   bindPanel()
-  splash('Сообщение загружено', { progress: 1 })
+  splash('view.loaded', { progress: 1 })
   const btn = $<HTMLButtonElement>('btn-view')
   btn.disabled = false
   btn.onclick = () => void view()

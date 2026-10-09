@@ -114,22 +114,7 @@ export const EFFECT_STAGE: Record<EffectId, Stage> = {
   digital: 'grid', vhs: 'grid',
 }
 
-export const EFFECT_LABELS: Record<EffectId, string> = {
-  hologram_classic: 'Голограмма',
-  hologram_warm: 'Тёплая',
-  demon: 'Демон',
-  ghost: 'Призрак',
-  vhs: 'VHS',
-  clean: 'Чистый',
-  smolder: 'Тление',
-  burn: 'Горение',
-  ash: 'Пепел',
-  ice: 'Лёд',
-  electric: 'Электричество',
-  gold: 'Золото',
-  digital: 'Цифра',
-  holo_rain: 'Голо-дождь',
-}
+// Названия эффектов и ползунков — в словарях интерфейса (src/client/i18n/locales: effect.<id>, knob.<id>.<key>)
 
 export const PRESETS: Record<EffectId, EffectParams> = {
   hologram_classic: {
@@ -236,24 +221,24 @@ export function validateEffectParams(p: unknown): string[] {
 
 type ScalableKey = keyof typeof PARAM_RANGES | keyof typeof OPTIONAL_RANGES
 /** Ползунок эффекта: 0..1, середина — пресет; двигает свои параметры от 0 до двойного пресетного значения */
-export interface EffectKnob { key: string; label: string; params: ScalableKey[] }
+export interface EffectKnob { key: string; params: ScalableKey[] }
 
-const k = (key: string, label: string, ...params: ScalableKey[]): EffectKnob => ({ key, label, params })
+const k = (key: string, ...params: ScalableKey[]): EffectKnob => ({ key, params })
 export const EFFECT_KNOBS: Record<EffectId, EffectKnob[]> = {
-  hologram_classic: [k('lines', 'Полосы развёртки', 'scanline_strength'), k('flicker', 'Мерцание', 'flicker', 'glitch_rate', 'noise'), k('rim', 'Свечение контура', 'rim')],
-  hologram_warm: [k('lines', 'Полосы развёртки', 'scanline_strength'), k('flicker', 'Мерцание', 'flicker', 'glitch_rate', 'noise'), k('rim', 'Мягкое свечение', 'rim')],
-  demon: [k('heat', 'Жар', 'heat', 'heat_height'), k('embers', 'Угли и искры', 'p1_rate', 'sparks'), k('rage', 'Ярость', 'glitch_rate', 'flicker', 'chroma_shift', 'rim')],
-  ghost: [k('wobble', 'Колыхание', 'wobble'), k('presence', 'Плотность', 'opacity'), k('dust', 'Пыль', 'p1_rate')],
-  vhs: [k('noise', 'Шум плёнки', 'noise'), k('bleed', 'Расслоение цвета', 'chroma_shift'), k('tracking', 'Срывы', 'glitch_rate', 'flicker')],
-  clean: [k('rim', 'Контур', 'rim'), k('lines', 'Полосы', 'scanline_strength'), k('presence', 'Плотность', 'opacity')],
-  smolder: [k('crust', 'Корка', 'char'), k('glow', 'Тление трещин', 'char_glow'), k('smoke', 'Угли и дым', 'p1_rate', 'p2_rate', 'heat')],
-  burn: [k('char', 'Обугливание', 'char', 'char_glow'), k('dissolve', 'Сгорание', 'dissolve'), k('flame', 'Пламя', 'p1_rate', 'p2_rate', 'heat')],
-  ash: [k('dissolve', 'Рассыпание', 'dissolve'), k('flakes', 'Хлопья', 'p1_rate'), k('rim', 'Светлый край', 'rim')],
-  ice: [k('frost', 'Иней', 'frost'), k('snow', 'Снег', 'p1_rate'), k('rim', 'Холодный контур', 'rim')],
-  electric: [k('arcs', 'Молнии', 'arcs'), k('jitter', 'Дрожание', 'glitch_rate', 'flicker', 'chroma_shift'), k('sparks', 'Искры', 'p1_rate')],
-  gold: [k('metal', 'Металл', 'metal'), k('dust', 'Золотая пыль', 'p1_rate'), k('rim', 'Блеск контура', 'rim')],
-  digital: [k('pixel', 'Пикселизация', 'pixel'), k('block', 'Размер пикселя', 'pixel_px'), k('rain', 'Падающие пиксели', 'p1_rate', 'scanline_strength')],
-  holo_rain: [k('rain', 'Дождь', 'rain'), k('lines', 'Полосы развёртки', 'scanline_strength'), k('flicker', 'Мерцание', 'flicker', 'glitch_rate')],
+  hologram_classic: [k('lines', 'scanline_strength'), k('flicker', 'flicker', 'glitch_rate', 'noise'), k('rim', 'rim')],
+  hologram_warm: [k('lines', 'scanline_strength'), k('flicker', 'flicker', 'glitch_rate', 'noise'), k('rim', 'rim')],
+  demon: [k('heat', 'heat', 'heat_height'), k('embers', 'p1_rate', 'sparks'), k('rage', 'glitch_rate', 'flicker', 'chroma_shift', 'rim')],
+  ghost: [k('wobble', 'wobble'), k('presence', 'opacity'), k('dust', 'p1_rate')],
+  vhs: [k('noise', 'noise'), k('bleed', 'chroma_shift'), k('tracking', 'glitch_rate', 'flicker')],
+  clean: [k('rim', 'rim'), k('lines', 'scanline_strength'), k('presence', 'opacity')],
+  smolder: [k('crust', 'char'), k('glow', 'char_glow'), k('smoke', 'p1_rate', 'p2_rate', 'heat')],
+  burn: [k('char', 'char', 'char_glow'), k('dissolve', 'dissolve'), k('flame', 'p1_rate', 'p2_rate', 'heat')],
+  ash: [k('dissolve', 'dissolve'), k('flakes', 'p1_rate'), k('rim', 'rim')],
+  ice: [k('frost', 'frost'), k('snow', 'p1_rate'), k('rim', 'rim')],
+  electric: [k('arcs', 'arcs'), k('jitter', 'glitch_rate', 'flicker', 'chroma_shift'), k('sparks', 'p1_rate')],
+  gold: [k('metal', 'metal'), k('dust', 'p1_rate'), k('rim', 'rim')],
+  digital: [k('pixel', 'pixel'), k('block', 'pixel_px'), k('rain', 'p1_rate', 'scanline_strength')],
+  holo_rain: [k('rain', 'rain'), k('lines', 'scanline_strength'), k('flicker', 'flicker', 'glitch_rate')],
 }
 
 export interface StudioKnobs {

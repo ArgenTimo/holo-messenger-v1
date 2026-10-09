@@ -13,10 +13,10 @@ export class Queue {
   /** После рестарта: всё, что было в processing, обработку уже потеряло — failed, а не вечный processing (A3). */
   recover() {
     for (const r of this.store.all()) {
-      if (r.status === 'processing') this.store.update(r.id, { status: 'failed', reason: 'обработка прервалась, запишите сообщение ещё раз' })
+      if (r.status === 'processing') this.store.update(r.id, { status: 'failed', reason: 'обработка прервалась, запишите сообщение ещё раз', reason_code: 'interrupted' })
       else if (r.status === 'queued') {
         if (existsSync(this.store.sourcePath(r.id))) this.pending.push(r.id)
-        else this.store.update(r.id, { status: 'failed', reason: 'исходное видео потеряно, запишите сообщение ещё раз' })
+        else this.store.update(r.id, { status: 'failed', reason: 'исходное видео потеряно, запишите сообщение ещё раз', reason_code: 'source_lost' })
       }
     }
     this.kick()
@@ -62,9 +62,9 @@ export class Queue {
       )
       this.store.update(id, { status: 'ready', progress: 1 })
     } catch (e) {
-      if (abort.signal.aborted) return void this.store.update(id, { status: 'failed', reason: CANCELLED })
+      if (abort.signal.aborted) return void this.store.update(id, { status: 'failed', reason: CANCELLED, reason_code: 'cancelled' })
       console.error(`[worker] ${id}: ${(e as Error).message}`)
-      this.store.update(id, { status: 'failed', reason: humanReason(e as Error) })
+      this.store.update(id, { status: 'failed', ...humanReason(e as Error) })
     } finally {
       this.running = undefined
       rmSync(this.store.sourcePath(id), { force: true })
@@ -74,8 +74,10 @@ export class Queue {
 
 export const CANCELLED = 'черновик отменён'
 
-function humanReason(e: Error): string {
+/** Причина для человека: код (текст выбирает страница на его языке) и русский текст — для журнала и старых клиентов */
+function humanReason(e: Error): { reason: string; reason_code: string } {
   const m = e.message
-  if (/^(в записи нет звука|в файле нет видео|файл не похож на видео|длительность|слишком большое)/.test(m)) return m
-  return 'не удалось обработать видео, попробуйте записать ещё раз'
+  const code = /^в записи нет звука/.test(m) ? 'no_audio' : /^(в файле нет видео|файл не похож на видео)/.test(m) ? 'not_video'
+    : /^длительность/.test(m) ? 'duration' : /^слишком большое/.test(m) ? 'too_large' : null
+  return code ? { reason: m, reason_code: code } : { reason: 'не удалось обработать видео, попробуйте записать ещё раз', reason_code: 'failed' }
 }

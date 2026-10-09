@@ -92,6 +92,8 @@ describe('форма плоского сообщения', () => {
     expect(await page.isVisible('#shape-fit')).toBe(true)
     const before = await still(page)
     await page.evaluate(() => { const el = document.getElementById('shape-zoom') as HTMLInputElement; el.value = '2'; el.dispatchEvent(new Event('input')) })
+    // нажатие на форму прокручивает страницу вниз — превью надо вернуть на экран, как сделал бы человек
+    await page.evaluate(() => document.getElementById('preview')!.scrollIntoView({ block: 'center' }))
     const box = (await page.locator('#preview').boundingBox())!
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2
     await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 40, cy + 30, { steps: 5 }); await page.mouse.up()

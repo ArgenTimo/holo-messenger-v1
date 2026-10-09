@@ -28,8 +28,8 @@ export interface JobInput {
 
 export type ProgressFn = (fraction: number) => void
 
-export const MIN_DURATION_S = 5
-export const MAX_DURATION_S = 30
+export { MIN_DURATION_S, MAX_DURATION_S } from '../shared/limits'
+import { MIN_DURATION_S, MAX_DURATION_S } from '../shared/limits'
 export const MAX_SOURCE_SIDE = 4096
 /** Меньше этой доли кадра под силуэтом — считаем, что человека нет */
 export const MIN_PERSON_COVERAGE = 0.01
