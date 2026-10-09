@@ -20,7 +20,7 @@ mountPrefs(document.getElementById('prefs')!)
 function reasonText(body: { reason_code?: string; reason?: string; code?: string; errors?: string[]; error?: string }, status?: number): string {
   const code = body.reason_code ?? body.code
   if (code === 'duration') return t('reason.duration', { min: MIN_DURATION_S, max: MAX_DURATION_S })
-  if (code && `reason.${code}` in REASONS) return t(`reason.${code}` as I18nKey)
+  if (code && Object.hasOwn(REASONS, `reason.${code}`)) return t(`reason.${code}` as I18nKey)
   return body.reason ?? body.errors?.join('; ') ?? body.error ?? t('reason.http', { status: status ?? '?' })
 }
 const REASONS: Record<string, true> = Object.fromEntries(['no_audio', 'not_video', 'unsupported', 'too_large', 'duration', 'failed', 'interrupted', 'source_lost', 'cancelled'].map((c) => [`reason.${c}`, true]))

@@ -2,7 +2,7 @@
 // Все словари внутри страницы: она одним файлом (vite.config.ts) и не должна ничего догружать через ngrok.
 // Разметка: data-i18n="ключ" — текст; data-i18n-aria / data-i18n-alt / data-i18n-title — атрибуты.
 // Текст, который код ставит сам, — через t(); при смене языка код обновляет его в onLang().
-import { LOCALES, DEFAULT_LANG, isRtl, pickLang, type Lang } from '../../shared/locales'
+import { LOCALES, LANGS, DEFAULT_LANG, isRtl, pickLang, type Lang } from '../../shared/locales'
 import ru from './locales/ru.json'
 import en from './locales/en.json'
 import zh from './locales/zh.json'
@@ -35,10 +35,13 @@ const STORE = 'holo.lang'
 const read = () => { try { return localStorage.getItem(STORE) } catch { return null } }
 const write = (v: string) => { try { localStorage.setItem(STORE, v) } catch { /* приватный режим — просто не запомним */ } }
 
+/** Строго по списку: `in` пропустил бы унаследованное (?lang=toString, __proto__) */
+const isLang = (v: unknown): v is Lang => typeof v === 'string' && (LANGS as string[]).includes(v)
+
 function detect(): Lang {
   const fromUrl = new URLSearchParams(location.search).get('lang')
   const chosen = fromUrl ?? read()
-  if (chosen && chosen in DICTS) return chosen as Lang
+  if (isLang(chosen)) return chosen
   return pickLang(navigator.languages?.length ? navigator.languages : [navigator.language ?? DEFAULT_LANG])
 }
 
@@ -93,7 +96,7 @@ export function setRaw(el: HTMLElement, text: string) {
 }
 
 export function setLang(next: Lang) {
-  if (!(next in DICTS)) return
+  if (!isLang(next)) return
   current = next
   write(next)
   applyDom()

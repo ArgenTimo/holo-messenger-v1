@@ -39,6 +39,17 @@ describe('языки и тема', () => {
     expect(options.sort()).toEqual(LOCALES.map((l) => l.code).sort())
   })
 
+  it('мусор в ?lang= (в том числе свойства объекта) — язык браузера, ничего не запоминается', async () => {
+    for (const bad of ['toString', '__proto__', 'constructor', 'xx']) {
+      const page = await (await phoneContext(browser, { locale: 'de-DE' })).newPage()
+      await page.goto(`${s.base}/?lang=${bad}`)
+      await page.waitForSelector('#lang-select')
+      expect(await page.getAttribute('html', 'lang'), bad).toBe('de')
+      expect(await page.evaluate(() => localStorage.getItem('holo.lang')), bad).toBeNull()
+      await page.context().close()
+    }
+  })
+
   it('незнакомый язык браузера — английский', async () => {
     const page = await (await phoneContext(browser, { locale: 'sv-SE' })).newPage()
     await page.goto(s.base + '/')
