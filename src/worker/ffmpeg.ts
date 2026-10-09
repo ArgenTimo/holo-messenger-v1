@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process'
 export interface RunOptions {
   onProgress?: (seconds: number) => void
   signal?: AbortSignal
+  /** Предел накопленного stdout; при превышении процесс убивается. По умолчанию 4 МБ. */
+  maxOutputBytes?: number
 }
 
 /** Запуск ffmpeg/ffprobe. Ошибка — с хвостом stderr, без стектрейса наружу. */
@@ -12,18 +14,23 @@ export function run(cmd: 'ffmpeg' | 'ffprobe', args: string[], opts: RunOptions 
     const p = spawn(cmd, full, { stdio: ['ignore', 'pipe', 'pipe'], signal: opts.signal })
     let out = ''
     let err = ''
+    const limit = opts.maxOutputBytes ?? 4 * 1024 * 1024
+    let overflow = false
     p.stdout.on('data', (d: Buffer) => {
       const s = d.toString()
+      if (out.length + s.length > limit) { overflow = true; p.kill('SIGKILL'); return }
+      if (opts.onProgress) out = out.slice(-4096) // для прогресса нужен только хвост
       out += s
       if (opts.onProgress) {
         const m = [...s.matchAll(/out_time_us=(\d+)/g)].pop()
         if (m) opts.onProgress(Number(m[1]) / 1e6)
       }
     })
-    p.stderr.on('data', (d: Buffer) => (err += d.toString()))
+    p.stderr.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-8192) })
     p.on('error', reject)
     p.on('close', (code, sig) => {
-      if (code === 0) resolve(out)
+      if (overflow) reject(new Error(`${cmd}: вывод больше ${limit} байт, процесс остановлен`))
+      else if (code === 0) resolve(out)
       else reject(new Error(`${cmd} завершился ${sig ? `сигналом ${sig}` : `с кодом ${code}`}: ${err.trim().split('\n').slice(-3).join(' | ')}`))
     })
   })
@@ -60,7 +67,8 @@ export async function probeArgs(input: string[], opts: RunOptions = {}): Promise
  */
 export async function measureDuration(input: string[], info: ProbeInfo, opts: RunOptions = {}): Promise<number> {
   if (Number.isFinite(info.duration) && info.duration > 0) return info.duration
-  const out = await run('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', ...input], opts)
+  // только первая звуковая дорожка: ~50 пакетов в секунду, 30 с — пара тысяч строк. Больше — значит файл не тот.
+  const out = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', ...input], { maxOutputBytes: 256 * 1024, ...opts })
   let end = 0
   for (const line of out.split('\n')) {
     const [pts, dur] = line.split(',').map(Number)
