@@ -1,0 +1,76 @@
+// Хранилище: одна запись JSON на сообщение + каталог бандла. Файлы на диске в HOLO_STORAGE (docs/10).
+import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Mode, Lifetime } from '../shared/manifest'
+import type { Effect } from '../shared/effects'
+
+export type Status = 'queued' | 'processing' | 'ready' | 'failed'
+
+export interface MessageRecord {
+  id: string
+  token: string
+  delete_key: string
+  status: Status
+  progress: number
+  reason?: string
+  mode: Mode
+  effect: Effect
+  lifetime: Lifetime
+  height_m: number
+  created_at: string
+  views: number
+}
+
+export class Store {
+  readonly messagesDir: string
+  readonly bundlesDir: string
+  readonly uploadsDir: string
+  private byToken = new Map<string, string>()
+
+  constructor(readonly root: string) {
+    this.messagesDir = join(root, 'messages')
+    this.bundlesDir = join(root, 'bundles')
+    this.uploadsDir = join(root, 'uploads')
+    for (const d of [this.messagesDir, this.bundlesDir, this.uploadsDir]) mkdirSync(d, { recursive: true })
+    for (const f of readdirSync(this.messagesDir)) {
+      if (!f.endsWith('.json')) continue
+      const r = this.read(f.slice(0, -5))
+      if (r) this.byToken.set(r.token, r.id)
+    }
+  }
+
+  private path(id: string) { return join(this.messagesDir, `${id}.json`) }
+
+  read(id: string): MessageRecord | undefined {
+    try { return JSON.parse(readFileSync(this.path(id), 'utf8')) } catch { return undefined }
+  }
+
+  byTokenRead(token: string): MessageRecord | undefined {
+    const id = this.byToken.get(token)
+    return id ? this.read(id) : undefined
+  }
+
+  write(r: MessageRecord) {
+    const tmp = this.path(r.id) + '.tmp'
+    writeFileSync(tmp, JSON.stringify(r, null, 2))
+    renameSync(tmp, this.path(r.id)) // атомарно: запись либо старая, либо новая
+    this.byToken.set(r.token, r.id)
+  }
+
+  update(id: string, patch: Partial<MessageRecord>): MessageRecord | undefined {
+    const r = this.read(id)
+    if (!r) return undefined
+    const next = { ...r, ...patch }
+    this.write(next)
+    return next
+  }
+
+  bundleDir(id: string) { return join(this.bundlesDir, id) }
+  sourcePath(id: string) { return join(this.uploadsDir, `${id}.src`) }
+
+  all(): MessageRecord[] {
+    return readdirSync(this.messagesDir).filter((f) => f.endsWith('.json')).map((f) => this.read(f.slice(0, -5))!).filter(Boolean)
+  }
+
+  hasBundle(id: string) { return existsSync(join(this.bundleDir(id), 'manifest.json')) }
+}

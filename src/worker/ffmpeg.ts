@@ -37,8 +37,11 @@ export interface ProbeInfo {
   audio?: { codec: string; channels: number; sampleRate: number; bitRate?: number; tags: Record<string, string> }
 }
 
-export async function probe(path: string): Promise<ProbeInfo> {
-  const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path]))
+export const probe = (path: string) => probeArgs([path])
+
+/** ffprobe с произвольными аргументами входа (например, явный демуксер для недоверенного файла). */
+export async function probeArgs(input: string[]): Promise<ProbeInfo> {
+  const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...input]))
   const v = json.streams?.find((s: any) => s.codec_type === 'video')
   const a = json.streams?.find((s: any) => s.codec_type === 'audio')
   const rate = (r?: string) => { const [n, d] = (r ?? '0/1').split('/').map(Number); return d ? n / d : 0 }

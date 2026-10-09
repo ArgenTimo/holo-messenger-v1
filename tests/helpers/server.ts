@@ -58,3 +58,47 @@ export function get(url: string, headers: Record<string, string> = {}): Promise<
     }).on('error', reject)
   })
 }
+
+/** multipart/form-data POST без сторонних библиотек. */
+export function postForm(url: string, fields: Record<string, string>, file?: { name: string; filename: string; type: string; data: Buffer }): Promise<{ status: number; ms: number; json: any; headers: Record<string, any> }> {
+  const boundary = '----holo' + Math.random().toString(16).slice(2)
+  const parts: Buffer[] = []
+  for (const [k, v] of Object.entries(fields)) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`))
+  }
+  if (file) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.filename}"\r\nContent-Type: ${file.type}\r\n\r\n`))
+    parts.push(file.data, Buffer.from('\r\n'))
+  }
+  parts.push(Buffer.from(`--${boundary}--\r\n`))
+  const body = Buffer.concat(parts)
+  const t0 = Date.now()
+  return new Promise((resolve, reject) => {
+    const req = https.request(url, { method: 'POST', ca: ca(), headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': body.length } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c) => chunks.push(c))
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString()
+        let json: any
+        try { json = JSON.parse(text) } catch { json = { raw: text } }
+        resolve({ status: res.statusCode!, ms: Date.now() - t0, json, headers: res.headers })
+      })
+    })
+    req.on('error', (e: any) => (e.code === 'EPIPE' || e.code === 'ECONNRESET') ? resolve({ status: -1, ms: Date.now() - t0, json: { error: e.code }, headers: {} }) : reject(e))
+    req.end(body)
+  })
+}
+
+export const getJson = async (url: string) => { const r = await get(url); return { ...r, json: JSON.parse(r.body.toString() || 'null') } }
+
+export async function waitStatus(base: string, id: string, until: (s: any) => boolean, timeoutMs = 60000) {
+  const seen: string[] = []
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const { json } = await getJson(`${base}/api/v1/messages/${id}/status`)
+    if (seen[seen.length - 1] !== json.status) seen.push(json.status)
+    if (until(json)) return { last: json, seen }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error(`статус не дождался, видели: ${seen.join(' → ')}`)
+}

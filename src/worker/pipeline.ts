@@ -1,6 +1,7 @@
-import { mkdirSync, rmSync, renameSync, writeFileSync, existsSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { run, probe } from './ffmpeg'
+import { mkdirSync, rmSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { run, probe, probeArgs } from './ffmpeg'
+import { sniffContainer, untrustedInput } from './sniff'
 import { BoxSegmentation, FlatDepth } from './stubs'
 import type { DepthProvider, MaskSource, SegmentationProvider, ClipInfo } from './providers'
 import {
@@ -23,6 +24,9 @@ export type ProgressFn = (fraction: number) => void
 
 export const MIN_DURATION_S = 5
 export const MAX_DURATION_S = 30
+export const MAX_SOURCE_SIDE = 4096
+// Жёсткий таймаут на весь конвейер, после которого процессы убиваются (docs/09)
+export const PIPELINE_TIMEOUT_MS = Number(process.env.HOLO_PIPELINE_TIMEOUT_MS || 180_000)
 
 export interface Providers { segmentation: SegmentationProvider; depth: DepthProvider }
 export const stubProviders = (): Providers => ({ segmentation: new BoxSegmentation(), depth: new FlatDepth() })
@@ -49,19 +53,25 @@ function maskInput(m: MaskSource): string[] {
  */
 export async function processMessage(job: JobInput, onProgress: ProgressFn = () => {}, providers: Providers = stubProviders()): Promise<Manifest> {
   const work = `${job.outDir}.work`
-  const opts = { signal: job.signal }
+  const timeout = AbortSignal.timeout(PIPELINE_TIMEOUT_MS)
+  const opts = { signal: job.signal ? AbortSignal.any([job.signal, timeout]) : timeout }
   rmSync(work, { recursive: true, force: true })
   mkdirSync(work, { recursive: true })
   try {
     // 1. Разбор и нормализация. Тип — по содержимому: ffprobe обязан узнать контейнер.
-    const src = await probe(job.sourcePath).catch(() => { throw new Error('файл не похож на видео') })
+    const container = sniffContainer(job.sourcePath)
+    if (!container) throw new Error('файл не похож на видео')
+    const input = untrustedInput(job.sourcePath, container)
+    const src = await probeArgs(input).catch(() => { throw new Error('файл не похож на видео') })
     if (!src.video) throw new Error('в файле нет видео')
+    if (src.video.width > MAX_SOURCE_SIDE || src.video.height > MAX_SOURCE_SIDE) throw new Error('слишком большое разрешение')
     if (!src.audio) throw new Error('в записи нет звука')
     if (src.duration < MIN_DURATION_S - 0.25 || src.duration > MAX_DURATION_S + 0.5) {
       throw new Error(`длительность ${src.duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`)
     }
     const normalized = join(work, 'normalized.mp4')
-    await run('ffmpeg', ['-i', job.sourcePath, ...STRIP,
+    // -t: заявленной в контейнере длительности не верим, режем декодирование жёстко
+    await run('ffmpeg', [...input, '-t', String(MAX_DURATION_S + 0.5), ...STRIP,
       '-vf', `fps=${ATLAS_FPS},scale=${TILE_WIDTH}:${TILE_HEIGHT}:force_original_aspect_ratio=increase,crop=${TILE_WIDTH}:${TILE_HEIGHT},setsar=1`,
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', ...ATLAS_AUDIO, normalized],
     { ...opts, onProgress: (t) => onProgress(0.4 * Math.min(1, t / src.duration)) })
@@ -107,6 +117,5 @@ export async function processMessage(job: JobInput, onProgress: ProgressFn = () 
   } finally {
     rmSync(work, { recursive: true, force: true })
     rmSync(job.sourcePath, { force: true })
-    if (existsSync(dirname(job.sourcePath)) && dirname(job.sourcePath).endsWith('.upload')) rmSync(dirname(job.sourcePath), { recursive: true, force: true })
   }
 }
