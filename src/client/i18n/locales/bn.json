@@ -4,7 +4,6 @@
   "prefs.language": "ভাষা",
   "prefs.toLight": "লাইট থিম",
   "prefs.toDark": "ডার্ক থিম",
-
   "rec.title": "হোলো মেসেজ",
   "rec.record": "রেকর্ড করুন",
   "rec.stop": "থামান",
@@ -18,7 +17,6 @@
   "rec.noAccess": "ক্যামেরা ও মাইক্রোফোনের অনুমতি দরকার — ব্রাউজারের সেটিংসে অনুমতি দিন।",
   "rec.cameraFailed": "ক্যামেরা খোলেনি: {msg}",
   "rec.noMic": "মাইক্রোফোন ছাড়া রেকর্ড করা যাবে না: আওয়াজ ছাড়া মেসেজ মানে শুধু একটা GIF। মাইক্রোফোনের অনুমতি দিন।",
-
   "studio.pause": "পজ",
   "studio.resume": "আবার চালান",
   "studio.size": "সাইজ",
@@ -43,7 +41,6 @@
   "studio.lifetime": "লিংকের মেয়াদ",
   "studio.back": "ফিরে যান",
   "studio.send": "পাঠান",
-
   "quality.standard": "সাধারণ",
   "quality.high": "হাই",
   "quality.max": "সর্বোচ্চ",
@@ -51,7 +48,6 @@
   "quality.noGpu": "সার্ভারের গ্রাফিক্স কার্ড এখন পাওয়া যাচ্ছে না — শুধু সাধারণ কোয়ালিটি ব্যবহার করা যাবে",
   "quality.hintStandard": "কোয়ালিটি বেশি হলে রিলিফ আরও সূক্ষ্ম আর মেশ আরও ঘন হয়, তবে সময় বেশি লাগে",
   "quality.hintOther": "সার্ভারের গ্রাফিক্স কার্ডে আবার তৈরি হবে: {time}",
-
   "shape.silhouette": "সিলুয়েট",
   "shape.circle": "বৃত্ত",
   "shape.square": "বর্গ",
@@ -59,7 +55,6 @@
   "shape.star": "তারা",
   "shape.hexagon": "ষড়ভুজ",
   "shape.diamond": "ডায়মন্ড",
-
   "effect.hologram_classic": "হলোগ্রাম",
   "effect.hologram_warm": "উষ্ণ",
   "effect.demon": "দানব",
@@ -74,7 +69,6 @@
   "effect.gold": "সোনা",
   "effect.digital": "ডিজিটাল",
   "effect.holo_rain": "হোলো বৃষ্টি",
-
   "knob.hue": "রং",
   "knob.hologram_classic.lines": "স্ক্যান লাইন",
   "knob.hologram_classic.flicker": "ঝিকিমিকি",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "বৃষ্টি",
   "knob.holo_rain.lines": "স্ক্যান লাইন",
   "knob.holo_rain.flicker": "ঝিকিমিকি",
-
   "voice.title": "কণ্ঠ",
   "voice.strength": "ইফেক্টের মাত্রা",
   "voice.pitch": "পিচ",
   "voice.space": "প্রতিধ্বনি",
   "voice.semitones": "{v} সেমিটোন",
-
   "lifetime.days_7": "7 দিন",
   "lifetime.days_30": "30 দিন",
   "lifetime.once": "একবার দেখা",
-
   "draft.flat.title": "অবয়ব কেটে আলাদা করা হচ্ছে",
   "draft.flat.failed": "অবয়ব কেটে আলাদা করা যায়নি",
   "draft.volumetric.title": "3D তৈরি হচ্ছে",
@@ -138,7 +129,6 @@
   "draft.queued": "সারিতে আছে…",
   "draft.progress": "প্রসেসিং {p}%",
   "draft.fetching": "ফলাফল লোড হচ্ছে…",
-
   "sent.sending": "পাঠানো হচ্ছে…",
   "sent.upload": "আপলোড হচ্ছে",
   "sent.queued": "সারিতে আছে",
@@ -154,7 +144,6 @@
   "sent.share": "শেয়ার করুন",
   "sent.new": "আরেকটি রেকর্ড করুন",
   "sent.shareTitle": "হোলো মেসেজ",
-
   "reason.no_audio": "রেকর্ডিংয়ে কোনো শব্দ নেই",
   "reason.not_video": "ফাইলটি ভিডিও বলে মনে হচ্ছে না",
   "reason.unsupported": "এই ফাইলের ধরন সমর্থিত নয়: webm বা mp4 দরকার",
@@ -164,8 +153,9 @@
   "reason.interrupted": "প্রসেসিং মাঝপথে থেমে গেছে, মেসেজটি আবার রেকর্ড করুন",
   "reason.source_lost": "মূল ভিডিও হারিয়ে গেছে, মেসেজটি আবার রেকর্ড করুন",
   "reason.cancelled": "ড্রাফট বাতিল হয়েছে",
+  "reason.rate_limited": "আপনার ঠিকানা থেকে অনেক বেশি বার্তা — {min} মিনিট পরে আবার চেষ্টা করুন",
+  "reason.busy": "আপনার বার্তাগুলো এখনও প্রসেস হচ্ছে — সেগুলো শেষ হওয়া পর্যন্ত অপেক্ষা করে আবার চেষ্টা করুন",
   "reason.http": "ত্রুটি {status}",
-
   "view.loading": "লোড হচ্ছে…",
   "view.loadingMsg": "মেসেজ লোড হচ্ছে…",
   "view.loaded": "মেসেজ লোড হয়েছে",
@@ -183,7 +173,6 @@
   "view.arHint": "যেকোনো তলের দিকে ক্যামেরা ধরে স্ক্রিনে ট্যাপ করুন — বা শুধু ট্যাপ করুন, হলোগ্রাম আপনার সামনে চলে আসবে",
   "view.endTitle": "হোলো মেসেজে উত্তর দিন",
   "view.replay": "আবার দেখুন",
-
   "panel.seek": "সামনে-পিছনে",
   "panel.back5": "5 সেকেন্ড পিছনে",
   "panel.fwd5": "5 সেকেন্ড সামনে",
@@ -197,7 +186,6 @@
   "panel.reset": "রিসেট",
   "panel.replace": "সরান",
   "panel.exit": "বেরিয়ে যান",
-
   "demo.ready": "ভিডিও তৈরি",
   "demo.withMic": "{s} সে., হলোগ্রাম ও মাইক্রোফোন",
   "demo.noMic": "{s} সে., শুধু হলোগ্রামের শব্দ — মাইক্রোফোন পাওয়া যাচ্ছে না",

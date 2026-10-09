@@ -4,7 +4,6 @@
   "prefs.language": "Langue",
   "prefs.toLight": "Thème clair",
   "prefs.toDark": "Thème sombre",
-
   "rec.title": "Message holographique",
   "rec.record": "Enregistrer",
   "rec.stop": "Arrêter",
@@ -18,7 +17,6 @@
   "rec.noAccess": "L'accès à la caméra et au micro est nécessaire — autorisez-le dans les réglages du navigateur.",
   "rec.cameraFailed": "La caméra ne s'est pas ouverte : {msg}",
   "rec.noMic": "Impossible d'enregistrer sans micro : un message sans voix, ce n'est qu'un GIF. Autorisez l'accès au micro.",
-
   "studio.pause": "Pause",
   "studio.resume": "Reprendre",
   "studio.size": "Taille",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Durée de validité du lien",
   "studio.back": "Retour",
   "studio.send": "Envoyer",
-
   "quality.standard": "Standard",
   "quality.high": "Haute",
   "quality.max": "Maximale",
@@ -51,7 +48,6 @@
   "quality.noGpu": "La carte graphique du serveur est indisponible pour le moment — seule la qualité standard est possible",
   "quality.hintStandard": "Une qualité plus élevée donne un relief plus fin et un maillage plus dense, mais prend plus de temps",
   "quality.hintOther": "Recalcul sur la carte graphique du serveur : {time}",
-
   "shape.silhouette": "Silhouette",
   "shape.circle": "Cercle",
   "shape.square": "Carré",
@@ -59,7 +55,6 @@
   "shape.star": "Étoile",
   "shape.hexagon": "Hexagone",
   "shape.diamond": "Losange",
-
   "effect.hologram_classic": "Hologramme",
   "effect.hologram_warm": "Chaud",
   "effect.demon": "Démon",
@@ -74,7 +69,6 @@
   "effect.gold": "Or",
   "effect.digital": "Numérique",
   "effect.holo_rain": "Pluie holographique",
-
   "knob.hue": "Couleur",
   "knob.hologram_classic.lines": "Lignes de balayage",
   "knob.hologram_classic.flicker": "Scintillement",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Pluie",
   "knob.holo_rain.lines": "Lignes de balayage",
   "knob.holo_rain.flicker": "Scintillement",
-
   "voice.title": "Voix",
   "voice.strength": "Intensité de l'effet",
   "voice.pitch": "Hauteur",
   "voice.space": "Espace",
   "voice.semitones": "{v} dt",
-
   "lifetime.days_7": "7 jours",
   "lifetime.days_30": "30 jours",
   "lifetime.once": "Une seule lecture",
-
   "draft.flat.title": "Découpe de la silhouette",
   "draft.flat.failed": "Impossible de découper la silhouette",
   "draft.volumetric.title": "Création de la 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "En file d'attente…",
   "draft.progress": "Traitement {p} %",
   "draft.fetching": "Chargement du résultat…",
-
   "sent.sending": "Envoi…",
   "sent.upload": "Téléversement",
   "sent.queued": "En file d'attente",
@@ -154,7 +144,6 @@
   "sent.share": "Partager",
   "sent.new": "En enregistrer un autre",
   "sent.shareTitle": "Message holographique",
-
   "reason.no_audio": "L'enregistrement n'a pas de son",
   "reason.not_video": "Le fichier ne semble pas être une vidéo",
   "reason.unsupported": "Type de fichier non pris en charge : webm ou mp4 requis",
@@ -164,8 +153,9 @@
   "reason.interrupted": "Le traitement a été interrompu, veuillez enregistrer à nouveau le message",
   "reason.source_lost": "La vidéo d'origine a été perdue, veuillez enregistrer à nouveau le message",
   "reason.cancelled": "Brouillon annulé",
+  "reason.rate_limited": "Trop de messages depuis votre adresse — réessayez dans {min} min",
+  "reason.busy": "Vos messages sont encore en cours de traitement — attendez qu'ils soient prêts et réessayez",
   "reason.http": "Erreur {status}",
-
   "view.loading": "Chargement…",
   "view.loadingMsg": "Chargement du message…",
   "view.loaded": "Message chargé",
@@ -183,7 +173,6 @@
   "view.arHint": "Visez une surface et touchez l'écran — ou touchez simplement, et l'hologramme apparaîtra devant vous",
   "view.endTitle": "Répondez par un message holographique",
   "view.replay": "Revoir",
-
   "panel.seek": "Position de lecture",
   "panel.back5": "Reculer de 5 secondes",
   "panel.fwd5": "Avancer de 5 secondes",
@@ -197,7 +186,6 @@
   "panel.reset": "Réinitialiser",
   "panel.replace": "Déplacer",
   "panel.exit": "Quitter",
-
   "demo.ready": "Vidéo prête",
   "demo.withMic": "{s} s, hologramme et micro",
   "demo.noMic": "{s} s, son de l'hologramme uniquement — le micro est indisponible",

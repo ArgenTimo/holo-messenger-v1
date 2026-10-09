@@ -197,7 +197,7 @@ describe('S2 просмотрщик без AR', () => {
   it('ссылка открыта до готовности — экран ожидания, потом сообщение', async () => {
     const r = await postForm(`${s.base}/api/v1/messages`, form(), video('short.webm'))
     const { page } = await open(`/m/${r.json.token}`)
-    await page.waitForFunction(() => document.body.dataset.state === 'waiting', null, { timeout: 5000 })
+    await page.waitForFunction(() => document.body.dataset.state === 'waiting', null, { timeout: 15000 }) // страница с 23 словарями тяжелее; под нагрузкой 5 с не хватало
     expect(await page.textContent('#splash-status')).toMatch(/готовится/)
     await page.waitForFunction(() => document.body.dataset.state === 'splash', null, { timeout: 60000 })
   })

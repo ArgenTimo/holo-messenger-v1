@@ -4,7 +4,6 @@
   "prefs.language": "Language",
   "prefs.toLight": "Light theme",
   "prefs.toDark": "Dark theme",
-
   "rec.title": "Holo message",
   "rec.record": "Record",
   "rec.stop": "Stop",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Camera and microphone access is needed — allow it in your browser settings.",
   "rec.cameraFailed": "The camera didn't open: {msg}",
   "rec.noMic": "Can't record without a microphone: a message without a voice is just a GIF. Allow microphone access.",
-
   "studio.pause": "Pause",
   "studio.resume": "Resume",
   "studio.size": "Size",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Link lifetime",
   "studio.back": "Back",
   "studio.send": "Send",
-
   "quality.standard": "Standard",
   "quality.high": "High",
   "quality.max": "Maximum",
@@ -51,7 +48,6 @@
   "quality.noGpu": "The server's graphics card is unavailable right now — only standard quality can be used",
   "quality.hintStandard": "Higher quality means finer relief and a denser mesh, but takes longer",
   "quality.hintOther": "Rebuilt on the server's graphics card: {time}",
-
   "shape.silhouette": "Silhouette",
   "shape.circle": "Circle",
   "shape.square": "Square",
@@ -59,7 +55,6 @@
   "shape.star": "Star",
   "shape.hexagon": "Hexagon",
   "shape.diamond": "Diamond",
-
   "effect.hologram_classic": "Hologram",
   "effect.hologram_warm": "Warm",
   "effect.demon": "Demon",
@@ -74,7 +69,6 @@
   "effect.gold": "Gold",
   "effect.digital": "Digital",
   "effect.holo_rain": "Holo rain",
-
   "knob.hue": "Color",
   "knob.hologram_classic.lines": "Scanlines",
   "knob.hologram_classic.flicker": "Flicker",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Rain",
   "knob.holo_rain.lines": "Scanlines",
   "knob.holo_rain.flicker": "Flicker",
-
   "voice.title": "Voice",
   "voice.strength": "Effect strength",
   "voice.pitch": "Pitch",
   "voice.space": "Space",
   "voice.semitones": "{v} st",
-
   "lifetime.days_7": "7 days",
   "lifetime.days_30": "30 days",
   "lifetime.once": "One view",
-
   "draft.flat.title": "Cutting out the figure",
   "draft.flat.failed": "Couldn't cut out the figure",
   "draft.volumetric.title": "Building the 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "In queue…",
   "draft.progress": "Processing {p}%",
   "draft.fetching": "Loading the result…",
-
   "sent.sending": "Sending…",
   "sent.upload": "Uploading",
   "sent.queued": "In queue",
@@ -154,7 +144,6 @@
   "sent.share": "Share",
   "sent.new": "Record another",
   "sent.shareTitle": "Holo message",
-
   "reason.no_audio": "The recording has no sound",
   "reason.not_video": "The file doesn't look like a video",
   "reason.unsupported": "Unsupported file type: webm or mp4 is needed",
@@ -164,8 +153,9 @@
   "reason.interrupted": "Processing was interrupted, please record the message again",
   "reason.source_lost": "The original video was lost, please record the message again",
   "reason.cancelled": "Draft cancelled",
+  "reason.rate_limited": "Too many messages from your address — try again in {min} min",
+  "reason.busy": "Your messages are still being processed — wait for them and try again",
   "reason.http": "Error {status}",
-
   "view.loading": "Loading…",
   "view.loadingMsg": "Loading the message…",
   "view.loaded": "Message loaded",
@@ -183,7 +173,6 @@
   "view.arHint": "Point at any surface and tap the screen — or just tap, and the hologram will appear in front of you",
   "view.endTitle": "Reply with a holo message",
   "view.replay": "Watch again",
-
   "panel.seek": "Seek",
   "panel.back5": "Back 5 seconds",
   "panel.fwd5": "Forward 5 seconds",
@@ -197,7 +186,6 @@
   "panel.reset": "Reset",
   "panel.replace": "Move",
   "panel.exit": "Exit",
-
   "demo.ready": "Video ready",
   "demo.withMic": "{s} s, hologram and microphone",
   "demo.noMic": "{s} s, hologram sound only — the microphone is unavailable",

@@ -4,7 +4,6 @@
   "prefs.language": "Bahasa",
   "prefs.toLight": "Tema terang",
   "prefs.toDark": "Tema gelap",
-
   "rec.title": "Pesan holo",
   "rec.record": "Rekam",
   "rec.stop": "Berhenti",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Perlu akses kamera dan mikrofon — izinkan di pengaturan browser.",
   "rec.cameraFailed": "Kamera tidak bisa dibuka: {msg}",
   "rec.noMic": "Tidak bisa merekam tanpa mikrofon: pesan tanpa suara hanyalah GIF. Izinkan akses mikrofon.",
-
   "studio.pause": "Jeda",
   "studio.resume": "Lanjutkan",
   "studio.size": "Ukuran",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Masa aktif tautan",
   "studio.back": "Kembali",
   "studio.send": "Kirim",
-
   "quality.standard": "Standar",
   "quality.high": "Tinggi",
   "quality.max": "Maksimum",
@@ -51,7 +48,6 @@
   "quality.noGpu": "Kartu grafis server sedang tidak tersedia — hanya kualitas standar yang bisa digunakan",
   "quality.hintStandard": "Kualitas lebih tinggi berarti relief lebih halus dan mesh lebih rapat, tetapi butuh waktu lebih lama",
   "quality.hintOther": "Dibuat ulang di kartu grafis server: {time}",
-
   "shape.silhouette": "Siluet",
   "shape.circle": "Lingkaran",
   "shape.square": "Persegi",
@@ -59,7 +55,6 @@
   "shape.star": "Bintang",
   "shape.hexagon": "Segi enam",
   "shape.diamond": "Belah ketupat",
-
   "effect.hologram_classic": "Hologram",
   "effect.hologram_warm": "Hangat",
   "effect.demon": "Iblis",
@@ -74,7 +69,6 @@
   "effect.gold": "Emas",
   "effect.digital": "Digital",
   "effect.holo_rain": "Hujan holo",
-
   "knob.hue": "Warna",
   "knob.hologram_classic.lines": "Garis pindai",
   "knob.hologram_classic.flicker": "Kedip",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Hujan",
   "knob.holo_rain.lines": "Garis pindai",
   "knob.holo_rain.flicker": "Kedip",
-
   "voice.title": "Suara",
   "voice.strength": "Kekuatan efek",
   "voice.pitch": "Nada",
   "voice.space": "Ruang",
   "voice.semitones": "{v} semiton",
-
   "lifetime.days_7": "7 hari",
   "lifetime.days_30": "30 hari",
   "lifetime.once": "Sekali lihat",
-
   "draft.flat.title": "Memotong sosok",
   "draft.flat.failed": "Gagal memotong sosok",
   "draft.volumetric.title": "Membuat 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "Dalam antrean…",
   "draft.progress": "Memproses {p}%",
   "draft.fetching": "Memuat hasil…",
-
   "sent.sending": "Mengirim…",
   "sent.upload": "Mengunggah",
   "sent.queued": "Dalam antrean",
@@ -154,7 +144,6 @@
   "sent.share": "Bagikan",
   "sent.new": "Rekam lagi",
   "sent.shareTitle": "Pesan holo",
-
   "reason.no_audio": "Rekaman tidak memiliki suara",
   "reason.not_video": "File ini sepertinya bukan video",
   "reason.unsupported": "Jenis file tidak didukung: perlu webm atau mp4",
@@ -164,8 +153,9 @@
   "reason.interrupted": "Pemrosesan terhenti, silakan rekam ulang pesannya",
   "reason.source_lost": "Video asli hilang, silakan rekam ulang pesannya",
   "reason.cancelled": "Draf dibatalkan",
+  "reason.rate_limited": "Terlalu banyak pesan dari alamat Anda — coba lagi dalam {min} menit",
+  "reason.busy": "Pesan Anda masih diproses — tunggu hingga selesai lalu coba lagi",
   "reason.http": "Kesalahan {status}",
-
   "view.loading": "Memuat…",
   "view.loadingMsg": "Memuat pesan…",
   "view.loaded": "Pesan dimuat",
@@ -183,7 +173,6 @@
   "view.arHint": "Arahkan ke permukaan mana saja lalu ketuk layar — atau cukup ketuk, dan hologram akan muncul di depanmu",
   "view.endTitle": "Balas dengan pesan holo",
   "view.replay": "Tonton lagi",
-
   "panel.seek": "Geser waktu",
   "panel.back5": "Mundur 5 detik",
   "panel.fwd5": "Maju 5 detik",
@@ -197,7 +186,6 @@
   "panel.reset": "Atur ulang",
   "panel.replace": "Pindahkan",
   "panel.exit": "Keluar",
-
   "demo.ready": "Video siap",
   "demo.withMic": "{s} dtk, hologram dan mikrofon",
   "demo.noMic": "{s} dtk, hanya suara hologram — mikrofon tidak tersedia",

@@ -4,7 +4,6 @@
   "prefs.language": "Ngôn ngữ",
   "prefs.toLight": "Giao diện sáng",
   "prefs.toDark": "Giao diện tối",
-
   "rec.title": "Tin nhắn holo",
   "rec.record": "Quay",
   "rec.stop": "Dừng",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Cần quyền truy cập camera và micrô — hãy cho phép trong cài đặt trình duyệt.",
   "rec.cameraFailed": "Không mở được camera: {msg}",
   "rec.noMic": "Không thể quay khi không có micrô: tin nhắn không có giọng nói chỉ là một ảnh GIF. Hãy cho phép truy cập micrô.",
-
   "studio.pause": "Tạm dừng",
   "studio.resume": "Tiếp tục",
   "studio.size": "Kích thước",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Thời hạn liên kết",
   "studio.back": "Quay lại",
   "studio.send": "Gửi",
-
   "quality.standard": "Tiêu chuẩn",
   "quality.high": "Cao",
   "quality.max": "Tối đa",
@@ -51,7 +48,6 @@
   "quality.noGpu": "Card đồ họa của máy chủ hiện không khả dụng — chỉ dùng được chất lượng tiêu chuẩn",
   "quality.hintStandard": "Chất lượng cao hơn cho độ nổi chi tiết hơn và lưới dày hơn, nhưng mất nhiều thời gian hơn",
   "quality.hintOther": "Dựng lại trên card đồ họa của máy chủ: {time}",
-
   "shape.silhouette": "Bóng người",
   "shape.circle": "Tròn",
   "shape.square": "Vuông",
@@ -59,7 +55,6 @@
   "shape.star": "Ngôi sao",
   "shape.hexagon": "Lục giác",
   "shape.diamond": "Hình thoi",
-
   "effect.hologram_classic": "Hologram",
   "effect.hologram_warm": "Ấm áp",
   "effect.demon": "Ác quỷ",
@@ -74,7 +69,6 @@
   "effect.gold": "Vàng ròng",
   "effect.digital": "Kỹ thuật số",
   "effect.holo_rain": "Mưa holo",
-
   "knob.hue": "Màu",
   "knob.hologram_classic.lines": "Vạch quét",
   "knob.hologram_classic.flicker": "Nhấp nháy",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Mưa",
   "knob.holo_rain.lines": "Vạch quét",
   "knob.holo_rain.flicker": "Nhấp nháy",
-
   "voice.title": "Giọng nói",
   "voice.strength": "Cường độ hiệu ứng",
   "voice.pitch": "Cao độ",
   "voice.space": "Không gian",
   "voice.semitones": "{v} nửa cung",
-
   "lifetime.days_7": "7 ngày",
   "lifetime.days_30": "30 ngày",
   "lifetime.once": "Xem một lần",
-
   "draft.flat.title": "Đang tách người khỏi nền",
   "draft.flat.failed": "Không tách được người khỏi nền",
   "draft.volumetric.title": "Đang dựng 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "Đang chờ…",
   "draft.progress": "Đang xử lý {p}%",
   "draft.fetching": "Đang tải kết quả…",
-
   "sent.sending": "Đang gửi…",
   "sent.upload": "Đang tải lên",
   "sent.queued": "Đang chờ",
@@ -154,7 +144,6 @@
   "sent.share": "Chia sẻ",
   "sent.new": "Quay tin khác",
   "sent.shareTitle": "Tin nhắn holo",
-
   "reason.no_audio": "Bản quay không có âm thanh",
   "reason.not_video": "Tệp này có vẻ không phải video",
   "reason.unsupported": "Loại tệp không được hỗ trợ: cần webm hoặc mp4",
@@ -164,8 +153,9 @@
   "reason.interrupted": "Quá trình xử lý bị gián đoạn, vui lòng quay lại tin nhắn",
   "reason.source_lost": "Video gốc đã bị mất, vui lòng quay lại tin nhắn",
   "reason.cancelled": "Đã hủy bản nháp",
+  "reason.rate_limited": "Quá nhiều tin nhắn từ địa chỉ của bạn — hãy thử lại sau {min} phút",
+  "reason.busy": "Tin nhắn của bạn vẫn đang được xử lý — hãy chờ xong rồi thử lại",
   "reason.http": "Lỗi {status}",
-
   "view.loading": "Đang tải…",
   "view.loadingMsg": "Đang tải tin nhắn…",
   "view.loaded": "Đã tải tin nhắn",
@@ -183,7 +173,6 @@
   "view.arHint": "Hướng vào một bề mặt bất kỳ và chạm vào màn hình — hoặc chỉ cần chạm, hologram sẽ xuất hiện trước mặt bạn",
   "view.endTitle": "Trả lời bằng tin nhắn holo",
   "view.replay": "Xem lại",
-
   "panel.seek": "Tua",
   "panel.back5": "Lùi 5 giây",
   "panel.fwd5": "Tới 5 giây",
@@ -197,7 +186,6 @@
   "panel.reset": "Đặt lại",
   "panel.replace": "Di chuyển",
   "panel.exit": "Thoát",
-
   "demo.ready": "Video đã sẵn sàng",
   "demo.withMic": "{s} giây, hologram và micrô",
   "demo.noMic": "{s} giây, chỉ có âm thanh hologram — micrô không khả dụng",

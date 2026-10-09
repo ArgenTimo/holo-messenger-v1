@@ -4,7 +4,6 @@
   "prefs.language": "اللغة",
   "prefs.toLight": "المظهر الفاتح",
   "prefs.toDark": "المظهر الداكن",
-
   "rec.title": "رسالة هولو",
   "rec.record": "تسجيل",
   "rec.stop": "إيقاف",
@@ -18,7 +17,6 @@
   "rec.noAccess": "يلزم الوصول إلى الكاميرا والميكروفون — اسمح بذلك من إعدادات المتصفح.",
   "rec.cameraFailed": "تعذّر فتح الكاميرا: {msg}",
   "rec.noMic": "لا يمكن التسجيل بدون ميكروفون: فالرسالة بلا صوت مجرد صورة GIF. اسمح بالوصول إلى الميكروفون.",
-
   "studio.pause": "إيقاف مؤقت",
   "studio.resume": "متابعة",
   "studio.size": "الحجم",
@@ -43,7 +41,6 @@
   "studio.lifetime": "مدة صلاحية الرابط",
   "studio.back": "رجوع",
   "studio.send": "إرسال",
-
   "quality.standard": "عادية",
   "quality.high": "عالية",
   "quality.max": "قصوى",
@@ -51,7 +48,6 @@
   "quality.noGpu": "بطاقة الرسومات في الخادم غير متاحة حاليًا — الجودة العادية فقط متاحة",
   "quality.hintStandard": "الجودة الأعلى تعني تضاريس أدق وشبكة أكثف، لكنها تستغرق وقتًا أطول",
   "quality.hintOther": "إعادة البناء على بطاقة رسومات الخادم: {time}",
-
   "shape.silhouette": "صورة ظلية",
   "shape.circle": "دائرة",
   "shape.square": "مربع",
@@ -59,7 +55,6 @@
   "shape.star": "نجمة",
   "shape.hexagon": "سداسي",
   "shape.diamond": "معيّن",
-
   "effect.hologram_classic": "هولوغرام",
   "effect.hologram_warm": "دافئ",
   "effect.demon": "شيطان",
@@ -74,7 +69,6 @@
   "effect.gold": "ذهب",
   "effect.digital": "رقمي",
   "effect.holo_rain": "مطر هولو",
-
   "knob.hue": "اللون",
   "knob.hologram_classic.lines": "خطوط المسح",
   "knob.hologram_classic.flicker": "الوميض",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "المطر",
   "knob.holo_rain.lines": "خطوط المسح",
   "knob.holo_rain.flicker": "الوميض",
-
   "voice.title": "الصوت",
   "voice.strength": "قوة التأثير",
   "voice.pitch": "طبقة الصوت",
   "voice.space": "الصدى المكاني",
   "voice.semitones": "{v} نصف نغمة",
-
   "lifetime.days_7": "7 أيام",
   "lifetime.days_30": "30 يومًا",
   "lifetime.once": "مشاهدة واحدة",
-
   "draft.flat.title": "جارٍ قص الشخص",
   "draft.flat.failed": "تعذّر قص الشخص",
   "draft.volumetric.title": "جارٍ بناء الـ3D",
@@ -138,7 +129,6 @@
   "draft.queued": "في قائمة الانتظار…",
   "draft.progress": "المعالجة {p}%",
   "draft.fetching": "جارٍ تحميل النتيجة…",
-
   "sent.sending": "جارٍ الإرسال…",
   "sent.upload": "جارٍ الرفع",
   "sent.queued": "في قائمة الانتظار",
@@ -154,7 +144,6 @@
   "sent.share": "مشاركة",
   "sent.new": "تسجيل رسالة أخرى",
   "sent.shareTitle": "رسالة هولو",
-
   "reason.no_audio": "التسجيل بلا صوت",
   "reason.not_video": "لا يبدو أن الملف فيديو",
   "reason.unsupported": "نوع ملف غير مدعوم: يلزم webm أو mp4",
@@ -164,8 +153,9 @@
   "reason.interrupted": "توقفت المعالجة، سجّل الرسالة مرة أخرى",
   "reason.source_lost": "فُقد الفيديو الأصلي، سجّل الرسالة مرة أخرى",
   "reason.cancelled": "تم إلغاء المسودة",
+  "reason.rate_limited": "رسائل كثيرة جدًا من عنوانك — حاول مرة أخرى بعد {min} د",
+  "reason.busy": "رسائلك لا تزال قيد المعالجة — انتظر حتى تكتمل ثم حاول مرة أخرى",
   "reason.http": "خطأ {status}",
-
   "view.loading": "جارٍ التحميل…",
   "view.loadingMsg": "جارٍ تحميل الرسالة…",
   "view.loaded": "تم تحميل الرسالة",
@@ -183,7 +173,6 @@
   "view.arHint": "وجّه الكاميرا نحو أي سطح والمس الشاشة — أو المسها فقط وسيظهر الهولوغرام أمامك",
   "view.endTitle": "ردّ برسالة هولو",
   "view.replay": "المشاهدة مجددًا",
-
   "panel.seek": "التنقل",
   "panel.back5": "رجوع 5 ثوانٍ",
   "panel.fwd5": "تقديم 5 ثوانٍ",
@@ -197,7 +186,6 @@
   "panel.reset": "إعادة ضبط",
   "panel.replace": "نقل",
   "panel.exit": "خروج",
-
   "demo.ready": "الفيديو جاهز",
   "demo.withMic": "{s} ث، الهولوغرام والميكروفون",
   "demo.noMic": "{s} ث، صوت الهولوغرام فقط — الميكروفون غير متاح",

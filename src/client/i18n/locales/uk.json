@@ -4,7 +4,6 @@
   "prefs.language": "Мова",
   "prefs.toLight": "Світла тема",
   "prefs.toDark": "Темна тема",
-
   "rec.title": "Голо-повідомлення",
   "rec.record": "Записати",
   "rec.stop": "Стоп",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Потрібен доступ до камери й мікрофона — дозвольте його в налаштуваннях браузера.",
   "rec.cameraFailed": "Камера не відкрилася: {msg}",
   "rec.noMic": "Без мікрофона записати не вийде: повідомлення без голосу — це просто гіфка. Дозвольте доступ до мікрофона.",
-
   "studio.pause": "Пауза",
   "studio.resume": "Продовжити",
   "studio.size": "Розмір",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Термін дії посилання",
   "studio.back": "Назад",
   "studio.send": "Надіслати",
-
   "quality.standard": "Звичайна",
   "quality.high": "Висока",
   "quality.max": "Максимальна",
@@ -51,7 +48,6 @@
   "quality.noGpu": "Відеокарта сервера зараз недоступна — можна вибрати лише звичайну якість",
   "quality.hintStandard": "Вища якість — точніший рельєф і щільніша сітка, але довше обчислення",
   "quality.hintOther": "Обчислення на відеокарті сервера: {time}",
-
   "shape.silhouette": "Силует",
   "shape.circle": "Коло",
   "shape.square": "Квадрат",
@@ -59,7 +55,6 @@
   "shape.star": "Зірка",
   "shape.hexagon": "Шестикутник",
   "shape.diamond": "Ромб",
-
   "effect.hologram_classic": "Голограма",
   "effect.hologram_warm": "Тепла",
   "effect.demon": "Демон",
@@ -74,7 +69,6 @@
   "effect.gold": "Золото",
   "effect.digital": "Цифра",
   "effect.holo_rain": "Голо-дощ",
-
   "knob.hue": "Колір",
   "knob.hologram_classic.lines": "Лінії розгортки",
   "knob.hologram_classic.flicker": "Мерехтіння",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Дощ",
   "knob.holo_rain.lines": "Лінії розгортки",
   "knob.holo_rain.flicker": "Мерехтіння",
-
   "voice.title": "Голос",
   "voice.strength": "Сила ефекту",
   "voice.pitch": "Висота",
   "voice.space": "Простір",
   "voice.semitones": "{v} пт",
-
   "lifetime.days_7": "7 днів",
   "lifetime.days_30": "30 днів",
   "lifetime.once": "Один перегляд",
-
   "draft.flat.title": "Вирізаємо фігуру",
   "draft.flat.failed": "Не вдалося вирізати фігуру",
   "draft.volumetric.title": "Будуємо 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "У черзі…",
   "draft.progress": "Обробка {p}%",
   "draft.fetching": "Завантажуємо результат…",
-
   "sent.sending": "Надсилаємо…",
   "sent.upload": "Завантаження",
   "sent.queued": "У черзі",
@@ -154,7 +144,6 @@
   "sent.share": "Поділитися",
   "sent.new": "Записати ще",
   "sent.shareTitle": "Голо-повідомлення",
-
   "reason.no_audio": "У записі немає звуку",
   "reason.not_video": "Файл не схожий на відео",
   "reason.unsupported": "Непідтримуваний тип файлу: потрібен webm або mp4",
@@ -164,8 +153,9 @@
   "reason.interrupted": "Обробку перервано, запишіть повідомлення ще раз",
   "reason.source_lost": "Вихідне відео втрачено, запишіть повідомлення ще раз",
   "reason.cancelled": "Чернетку скасовано",
+  "reason.rate_limited": "Забагато повідомлень з вашої адреси — спробуйте через {min} хв",
+  "reason.busy": "Ваші повідомлення ще обробляються — дочекайтеся їх і спробуйте знову",
   "reason.http": "Помилка {status}",
-
   "view.loading": "Завантаження…",
   "view.loadingMsg": "Завантажуємо повідомлення…",
   "view.loaded": "Повідомлення завантажено",
@@ -183,7 +173,6 @@
   "view.arHint": "Наведіть на будь-яку поверхню й торкніться екрана — або просто торкніться, і голограма з’явиться перед вами",
   "view.endTitle": "Дайте відповідь голо-повідомленням",
   "view.replay": "Переглянути ще раз",
-
   "panel.seek": "Перемотування",
   "panel.back5": "Назад на 5 секунд",
   "panel.fwd5": "Уперед на 5 секунд",
@@ -197,7 +186,6 @@
   "panel.reset": "Скинути",
   "panel.replace": "Перемістити",
   "panel.exit": "Вийти",
-
   "demo.ready": "Відео готове",
   "demo.withMic": "{s} с, голограма й мікрофон",
   "demo.noMic": "{s} с, лише звук голограми — мікрофон недоступний",

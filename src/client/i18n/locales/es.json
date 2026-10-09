@@ -4,7 +4,6 @@
   "prefs.language": "Idioma",
   "prefs.toLight": "Tema claro",
   "prefs.toDark": "Tema oscuro",
-
   "rec.title": "Mensaje holográfico",
   "rec.record": "Grabar",
   "rec.stop": "Detener",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Se necesita acceso a la cámara y al micrófono — permítelo en los ajustes del navegador.",
   "rec.cameraFailed": "La cámara no se abrió: {msg}",
   "rec.noMic": "No se puede grabar sin micrófono: un mensaje sin voz es solo un GIF. Permite el acceso al micrófono.",
-
   "studio.pause": "Pausa",
   "studio.resume": "Reanudar",
   "studio.size": "Tamaño",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Duración del enlace",
   "studio.back": "Atrás",
   "studio.send": "Enviar",
-
   "quality.standard": "Estándar",
   "quality.high": "Alta",
   "quality.max": "Máxima",
@@ -51,7 +48,6 @@
   "quality.noGpu": "La tarjeta gráfica del servidor no está disponible ahora — solo se puede usar la calidad estándar",
   "quality.hintStandard": "Más calidad significa un relieve más fino y una malla más densa, pero tarda más",
   "quality.hintOther": "Se recalcula en la tarjeta gráfica del servidor: {time}",
-
   "shape.silhouette": "Silueta",
   "shape.circle": "Círculo",
   "shape.square": "Cuadrado",
@@ -59,7 +55,6 @@
   "shape.star": "Estrella",
   "shape.hexagon": "Hexágono",
   "shape.diamond": "Rombo",
-
   "effect.hologram_classic": "Holograma",
   "effect.hologram_warm": "Cálido",
   "effect.demon": "Demonio",
@@ -74,7 +69,6 @@
   "effect.gold": "Oro",
   "effect.digital": "Digital",
   "effect.holo_rain": "Lluvia holográfica",
-
   "knob.hue": "Color",
   "knob.hologram_classic.lines": "Líneas de barrido",
   "knob.hologram_classic.flicker": "Parpadeo",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Lluvia",
   "knob.holo_rain.lines": "Líneas de barrido",
   "knob.holo_rain.flicker": "Parpadeo",
-
   "voice.title": "Voz",
   "voice.strength": "Intensidad del efecto",
   "voice.pitch": "Tono",
   "voice.space": "Espacio",
   "voice.semitones": "{v} st",
-
   "lifetime.days_7": "7 días",
   "lifetime.days_30": "30 días",
   "lifetime.once": "Una visualización",
-
   "draft.flat.title": "Recortando la figura",
   "draft.flat.failed": "No se pudo recortar la figura",
   "draft.volumetric.title": "Creando el 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "En cola…",
   "draft.progress": "Procesando {p}%",
   "draft.fetching": "Cargando el resultado…",
-
   "sent.sending": "Enviando…",
   "sent.upload": "Subiendo",
   "sent.queued": "En cola",
@@ -154,7 +144,6 @@
   "sent.share": "Compartir",
   "sent.new": "Grabar otro",
   "sent.shareTitle": "Mensaje holográfico",
-
   "reason.no_audio": "La grabación no tiene sonido",
   "reason.not_video": "El archivo no parece un video",
   "reason.unsupported": "Tipo de archivo no compatible: se necesita webm o mp4",
@@ -164,8 +153,9 @@
   "reason.interrupted": "El procesamiento se interrumpió, graba el mensaje de nuevo",
   "reason.source_lost": "Se perdió el video original, graba el mensaje de nuevo",
   "reason.cancelled": "Borrador cancelado",
+  "reason.rate_limited": "Demasiados mensajes desde tu dirección — inténtalo de nuevo en {min} min",
+  "reason.busy": "Tus mensajes aún se están procesando — espera a que terminen e inténtalo de nuevo",
   "reason.http": "Error {status}",
-
   "view.loading": "Cargando…",
   "view.loadingMsg": "Cargando el mensaje…",
   "view.loaded": "Mensaje cargado",
@@ -183,7 +173,6 @@
   "view.arHint": "Apunta a cualquier superficie y toca la pantalla — o simplemente toca, y el holograma aparecerá delante de ti",
   "view.endTitle": "Responde con un mensaje holográfico",
   "view.replay": "Ver de nuevo",
-
   "panel.seek": "Avanzar o retroceder",
   "panel.back5": "Retroceder 5 segundos",
   "panel.fwd5": "Avanzar 5 segundos",
@@ -197,7 +186,6 @@
   "panel.reset": "Restablecer",
   "panel.replace": "Mover",
   "panel.exit": "Salir",
-
   "demo.ready": "Video listo",
   "demo.withMic": "{s} s, holograma y micrófono",
   "demo.noMic": "{s} s, solo el sonido del holograma — el micrófono no está disponible",

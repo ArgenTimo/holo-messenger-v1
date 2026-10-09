@@ -1,5 +1,5 @@
 // Хранилище: одна запись JSON на сообщение + каталог бандла. Файлы на диске в HOLO_STORAGE (docs/10).
-import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Mode, Lifetime } from '../shared/manifest'
 import type { Effect } from '../shared/effects'
@@ -32,6 +32,14 @@ export interface MessageRecord {
   views: number
   /** false — черновик отправителя: обрабатывается, но по ссылке не открывается. Нет поля — опубликовано. */
   published?: boolean
+  /** когда отправлен (черновик публикуют позже, чем создали): от него считается срок days_7/days_30 */
+  published_at?: string
+  /** первый просмотр (выдача манифеста): once живёт час после него */
+  first_viewed_at?: string
+  /** бандл удалён по сроку; запись хранится ещё 90 дней для разбора жалоб (docs/09) */
+  deleted_at?: string
+  /** сколько раз обработку перезапускали после сбоя сервера */
+  recovered?: number
 }
 
 export class Store {
@@ -62,7 +70,7 @@ export class Store {
   byTokenRead(token: string): MessageRecord | undefined {
     const id = this.byToken.get(token)
     const r = id ? this.read(id) : undefined
-    return r && r.published !== false ? r : undefined
+    return r && r.published !== false && !r.deleted_at ? r : undefined
   }
 
   tokenTaken(token: string) { return this.byToken.has(token) }
@@ -90,4 +98,17 @@ export class Store {
   }
 
   hasBundle(id: string) { return existsSync(join(this.bundleDir(id), 'manifest.json')) }
+
+  /** Файлы сообщения — бандл, рабочий каталог, исходник; физически (docs/09: «не отметка в базе») */
+  purgeFiles(id: string) {
+    for (const p of [this.bundleDir(id), `${this.bundleDir(id)}.work`, this.sourcePath(id)]) rmSync(p, { recursive: true, force: true })
+  }
+
+  /** Запись целиком (и её файлы) */
+  remove(id: string) {
+    const r = this.read(id)
+    this.purgeFiles(id)
+    rmSync(this.path(id), { force: true })
+    if (r) this.byToken.delete(r.token)
+  }
 }

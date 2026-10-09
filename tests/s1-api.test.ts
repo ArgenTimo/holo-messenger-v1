@@ -69,15 +69,22 @@ describe('S1 API', () => {
     expect(last.reason).not.toMatch(/at .*\.ts:\d+/) // строка для человека, не стектрейс
   }, 60000)
 
-  it('A3: сервер умер посреди обработки — после рестарта failed', async () => {
+  // docs/11 A3: «статус обязан стать failed, а не зависнуть в processing». С 2026-10-09 (машина падала несколько раз
+  // за день) отправленное сообщение после сбоя доделывается — один раз; повторный сбой на нём — failed.
+  // Не зависает ни в одном случае. Расхождение с буквой A3 — в журнале, требует подтверждения.
+  it('A3: сервер умер посреди обработки — после рестарта не висит: доделывается; умер снова — failed', async () => {
     const s = await start({ HOLO_WORKER_DELAY_MS: '5000' })
     const r = await postForm(`${s.base}/api/v1/messages`, fields(), video())
     await waitStatus(s.base, r.json.id, (j) => j.status === 'processing')
     await s.stop()
-    const s2 = await start({ HOLO_STORAGE: s.storage })
-    const { json } = await getJson(`${s2.base}/api/v1/messages/${r.json.id}/status`)
+    const s2 = await start({ HOLO_STORAGE: s.storage, HOLO_WORKER_DELAY_MS: '5000' })
+    await waitStatus(s2.base, r.json.id, (j) => j.status === 'processing', 20000) // снова в работе, не «processing» навечно
+    await s2.stop() // и снова сбой посреди обработки
+    const s3 = await start({ HOLO_STORAGE: s.storage })
+    const { json } = await getJson(`${s3.base}/api/v1/messages/${r.json.id}/status`)
     expect(json.status).toBe('failed')
-  }, 60000)
+    expect(json.reason_code).toBe('interrupted')
+  }, 90000)
 
   it('пока не готово, манифест не отдаётся: 409 со статусом', async () => {
     const s = await start({ HOLO_WORKER_DELAY_MS: '4000' })

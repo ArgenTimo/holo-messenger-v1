@@ -4,7 +4,6 @@
   "prefs.language": "言語",
   "prefs.toLight": "ライトテーマ",
   "prefs.toDark": "ダークテーマ",
-
   "rec.title": "ホロメッセージ",
   "rec.record": "録画",
   "rec.stop": "停止",
@@ -18,7 +17,6 @@
   "rec.noAccess": "カメラとマイクへのアクセスが必要です。ブラウザの設定で許可してください。",
   "rec.cameraFailed": "カメラを起動できませんでした：{msg}",
   "rec.noMic": "マイクなしでは録画できません。声のないメッセージはただのGIFです。マイクへのアクセスを許可してください。",
-
   "studio.pause": "一時停止",
   "studio.resume": "再開",
   "studio.size": "サイズ",
@@ -43,7 +41,6 @@
   "studio.lifetime": "リンクの有効期間",
   "studio.back": "戻る",
   "studio.send": "送信",
-
   "quality.standard": "標準",
   "quality.high": "高",
   "quality.max": "最高",
@@ -51,7 +48,6 @@
   "quality.noGpu": "現在サーバーのグラフィックカードが使用できないため、標準品質のみ利用できます",
   "quality.hintStandard": "品質を上げると凹凸が細かくメッシュも密になりますが、時間がかかります",
   "quality.hintOther": "サーバーのグラフィックカードで再生成：{time}",
-
   "shape.silhouette": "シルエット",
   "shape.circle": "円",
   "shape.square": "四角",
@@ -59,7 +55,6 @@
   "shape.star": "星",
   "shape.hexagon": "六角形",
   "shape.diamond": "ひし形",
-
   "effect.hologram_classic": "ホログラム",
   "effect.hologram_warm": "ウォーム",
   "effect.demon": "デーモン",
@@ -74,7 +69,6 @@
   "effect.gold": "ゴールド",
   "effect.digital": "デジタル",
   "effect.holo_rain": "ホロレイン",
-
   "knob.hue": "色",
   "knob.hologram_classic.lines": "走査線",
   "knob.hologram_classic.flicker": "ちらつき",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "雨",
   "knob.holo_rain.lines": "走査線",
   "knob.holo_rain.flicker": "ちらつき",
-
   "voice.title": "声",
   "voice.strength": "エフェクトの強さ",
   "voice.pitch": "ピッチ",
   "voice.space": "空間",
   "voice.semitones": "{v} 半音",
-
   "lifetime.days_7": "7日間",
   "lifetime.days_30": "30日間",
   "lifetime.once": "1回のみ視聴",
-
   "draft.flat.title": "人物を切り抜き中",
   "draft.flat.failed": "人物を切り抜けませんでした",
   "draft.volumetric.title": "3Dを生成中",
@@ -138,7 +129,6 @@
   "draft.queued": "順番待ち…",
   "draft.progress": "処理中 {p}%",
   "draft.fetching": "結果を読み込み中…",
-
   "sent.sending": "送信中…",
   "sent.upload": "アップロード中",
   "sent.queued": "順番待ち",
@@ -154,7 +144,6 @@
   "sent.share": "共有",
   "sent.new": "もう一度録画",
   "sent.shareTitle": "ホロメッセージ",
-
   "reason.no_audio": "録画に音声がありません",
   "reason.not_video": "このファイルは動画ではないようです",
   "reason.unsupported": "対応していないファイル形式です。webm または mp4 が必要です",
@@ -164,8 +153,9 @@
   "reason.interrupted": "処理が中断されました。メッセージをもう一度録画してください",
   "reason.source_lost": "元の動画が失われました。メッセージをもう一度録画してください",
   "reason.cancelled": "下書きを取り消しました",
+  "reason.rate_limited": "このアドレスからのメッセージが多すぎます — {min} 分後にもう一度お試しください",
+  "reason.busy": "メッセージはまだ処理中です — 完了するまでお待ちいただき、もう一度お試しください",
   "reason.http": "エラー {status}",
-
   "view.loading": "読み込み中…",
   "view.loadingMsg": "メッセージを読み込み中…",
   "view.loaded": "メッセージを読み込みました",
@@ -183,7 +173,6 @@
   "view.arHint": "平らな面に向けて画面をタップするか、そのままタップすると目の前にホログラムが現れます",
   "view.endTitle": "ホロメッセージで返信",
   "view.replay": "もう一度見る",
-
   "panel.seek": "シーク",
   "panel.back5": "5秒戻る",
   "panel.fwd5": "5秒進む",
@@ -197,7 +186,6 @@
   "panel.reset": "リセット",
   "panel.replace": "移動",
   "panel.exit": "終了",
-
   "demo.ready": "動画の準備ができました",
   "demo.withMic": "{s}秒、ホログラムとマイク",
   "demo.noMic": "{s}秒、ホログラムの音声のみ（マイクは使用できません）",

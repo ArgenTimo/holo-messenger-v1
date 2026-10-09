@@ -4,7 +4,6 @@
   "prefs.language": "భాష",
   "prefs.toLight": "లైట్ థీమ్",
   "prefs.toDark": "డార్క్ థీమ్",
-
   "rec.title": "హోలో మెసేజ్",
   "rec.record": "రికార్డ్ చేయండి",
   "rec.stop": "ఆపండి",
@@ -18,7 +17,6 @@
   "rec.noAccess": "కెమెరా, మైక్రోఫోన్ యాక్సెస్ కావాలి — బ్రౌజర్ సెట్టింగ్స్‌లో అనుమతించండి.",
   "rec.cameraFailed": "కెమెరా తెరుచుకోలేదు: {msg}",
   "rec.noMic": "మైక్రోఫోన్ లేకుండా రికార్డ్ చేయలేం: గొంతు లేని మెసేజ్ అంటే కేవలం ఒక GIF. మైక్రోఫోన్ యాక్సెస్ అనుమతించండి.",
-
   "studio.pause": "పాజ్",
   "studio.resume": "కొనసాగించండి",
   "studio.size": "సైజ్",
@@ -43,7 +41,6 @@
   "studio.lifetime": "లింక్ గడువు",
   "studio.back": "వెనుకకు",
   "studio.send": "పంపండి",
-
   "quality.standard": "సాధారణ",
   "quality.high": "హై",
   "quality.max": "గరిష్ఠం",
@@ -51,7 +48,6 @@
   "quality.noGpu": "సర్వర్ గ్రాఫిక్స్ కార్డ్ ప్రస్తుతం అందుబాటులో లేదు — సాధారణ క్వాలిటీ మాత్రమే వాడగలరు",
   "quality.hintStandard": "క్వాలిటీ ఎక్కువైతే ఉబ్బెత్తు మరింత సూక్ష్మంగా, మెష్ దట్టంగా ఉంటుంది, కానీ సమయం ఎక్కువ పడుతుంది",
   "quality.hintOther": "సర్వర్ గ్రాఫిక్స్ కార్డ్‌పై మళ్లీ తయారవుతుంది: {time}",
-
   "shape.silhouette": "సిల్హౌట్",
   "shape.circle": "వృత్తం",
   "shape.square": "చతురస్రం",
@@ -59,7 +55,6 @@
   "shape.star": "నక్షత్రం",
   "shape.hexagon": "షడ్భుజి",
   "shape.diamond": "డైమండ్",
-
   "effect.hologram_classic": "హోలోగ్రామ్",
   "effect.hologram_warm": "వెచ్చని",
   "effect.demon": "రాక్షసుడు",
@@ -74,7 +69,6 @@
   "effect.gold": "బంగారం",
   "effect.digital": "డిజిటల్",
   "effect.holo_rain": "హోలో వర్షం",
-
   "knob.hue": "రంగు",
   "knob.hologram_classic.lines": "స్కాన్ లైన్లు",
   "knob.hologram_classic.flicker": "మినుకుమినుకు",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "వర్షం",
   "knob.holo_rain.lines": "స్కాన్ లైన్లు",
   "knob.holo_rain.flicker": "మినుకుమినుకు",
-
   "voice.title": "గొంతు",
   "voice.strength": "ఎఫెక్ట్ తీవ్రత",
   "voice.pitch": "పిచ్",
   "voice.space": "ప్రతిధ్వని",
   "voice.semitones": "{v} సెమిటోన్",
-
   "lifetime.days_7": "7 రోజులు",
   "lifetime.days_30": "30 రోజులు",
   "lifetime.once": "ఒక్కసారి చూడటం",
-
   "draft.flat.title": "ఆకృతిని కత్తిరిస్తున్నాం",
   "draft.flat.failed": "ఆకృతిని కత్తిరించలేకపోయాం",
   "draft.volumetric.title": "3D తయారు చేస్తున్నాం",
@@ -138,7 +129,6 @@
   "draft.queued": "క్యూలో ఉంది…",
   "draft.progress": "ప్రాసెసింగ్ {p}%",
   "draft.fetching": "ఫలితం లోడ్ అవుతోంది…",
-
   "sent.sending": "పంపుతున్నాం…",
   "sent.upload": "అప్‌లోడ్ అవుతోంది",
   "sent.queued": "క్యూలో ఉంది",
@@ -154,7 +144,6 @@
   "sent.share": "షేర్ చేయండి",
   "sent.new": "ఇంకొకటి రికార్డ్ చేయండి",
   "sent.shareTitle": "హోలో మెసేజ్",
-
   "reason.no_audio": "రికార్డింగ్‌లో సౌండ్ లేదు",
   "reason.not_video": "ఈ ఫైల్ వీడియోలా లేదు",
   "reason.unsupported": "ఈ ఫైల్ రకానికి సపోర్ట్ లేదు: webm లేదా mp4 కావాలి",
@@ -164,8 +153,9 @@
   "reason.interrupted": "ప్రాసెసింగ్ మధ్యలో ఆగిపోయింది, దయచేసి మెసేజ్‌ను మళ్లీ రికార్డ్ చేయండి",
   "reason.source_lost": "అసలు వీడియో పోయింది, దయచేసి మెసేజ్‌ను మళ్లీ రికార్డ్ చేయండి",
   "reason.cancelled": "డ్రాఫ్ట్ రద్దయింది",
+  "reason.rate_limited": "మీ చిరునామా నుండి చాలా ఎక్కువ సందేశాలు — {min} నిమిషాల తర్వాత మళ్లీ ప్రయత్నించండి",
+  "reason.busy": "మీ సందేశాలు ఇంకా ప్రాసెస్ అవుతున్నాయి — అవి పూర్తయ్యే వరకు ఆగి మళ్లీ ప్రయత్నించండి",
   "reason.http": "ఎర్రర్ {status}",
-
   "view.loading": "లోడ్ అవుతోంది…",
   "view.loadingMsg": "మెసేజ్ లోడ్ అవుతోంది…",
   "view.loaded": "మెసేజ్ లోడ్ అయింది",
@@ -183,7 +173,6 @@
   "view.arHint": "ఏదైనా ఉపరితలం వైపు కెమెరా పెట్టి స్క్రీన్‌పై ట్యాప్ చేయండి — లేదా కేవలం ట్యాప్ చేయండి, హోలోగ్రామ్ మీ ముందు కనిపిస్తుంది",
   "view.endTitle": "హోలో మెసేజ్‌తో జవాబు ఇవ్వండి",
   "view.replay": "మళ్లీ చూడండి",
-
   "panel.seek": "ముందుకు-వెనక్కు",
   "panel.back5": "5 సెకన్లు వెనక్కు",
   "panel.fwd5": "5 సెకన్లు ముందుకు",
@@ -197,7 +186,6 @@
   "panel.reset": "రీసెట్",
   "panel.replace": "స్థానం మార్చండి",
   "panel.exit": "నిష్క్రమించండి",
-
   "demo.ready": "వీడియో సిద్ధంగా ఉంది",
   "demo.withMic": "{s} సె., హోలోగ్రామ్, మైక్రోఫోన్",
   "demo.noMic": "{s} సె., హోలోగ్రామ్ సౌండ్ మాత్రమే — మైక్రోఫోన్ అందుబాటులో లేదు",

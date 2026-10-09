@@ -4,7 +4,6 @@
   "prefs.language": "Dil",
   "prefs.toLight": "Açık tema",
   "prefs.toDark": "Koyu tema",
-
   "rec.title": "Holo mesaj",
   "rec.record": "Kayda başla",
   "rec.stop": "Durdur",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Kamera ve mikrofon erişimi gerekiyor — tarayıcı ayarlarından izin verin.",
   "rec.cameraFailed": "Kamera açılmadı: {msg}",
   "rec.noMic": "Mikrofon olmadan kayıt yapılamaz: sessiz bir mesaj sadece bir GIF olur. Mikrofon erişimine izin verin.",
-
   "studio.pause": "Duraklat",
   "studio.resume": "Devam et",
   "studio.size": "Boyut",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Bağlantı süresi",
   "studio.back": "Geri",
   "studio.send": "Gönder",
-
   "quality.standard": "Standart",
   "quality.high": "Yüksek",
   "quality.max": "Maksimum",
@@ -51,7 +48,6 @@
   "quality.noGpu": "Sunucunun ekran kartı şu anda kullanılamıyor — yalnızca standart kalite seçilebilir",
   "quality.hintStandard": "Daha yüksek kalite daha ince kabartma ve daha yoğun ağ demektir, ancak daha uzun sürer",
   "quality.hintOther": "Sunucunun ekran kartında yeniden oluşturma: {time}",
-
   "shape.silhouette": "Siluet",
   "shape.circle": "Daire",
   "shape.square": "Kare",
@@ -59,7 +55,6 @@
   "shape.star": "Yıldız",
   "shape.hexagon": "Altıgen",
   "shape.diamond": "Eşkenar dörtgen",
-
   "effect.hologram_classic": "Hologram",
   "effect.hologram_warm": "Sıcak",
   "effect.demon": "İblis",
@@ -74,7 +69,6 @@
   "effect.gold": "Altın",
   "effect.digital": "Dijital",
   "effect.holo_rain": "Holo yağmur",
-
   "knob.hue": "Renk",
   "knob.hologram_classic.lines": "Tarama çizgileri",
   "knob.hologram_classic.flicker": "Titreme",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Yağmur",
   "knob.holo_rain.lines": "Tarama çizgileri",
   "knob.holo_rain.flicker": "Titreme",
-
   "voice.title": "Ses",
   "voice.strength": "Efekt gücü",
   "voice.pitch": "Perde",
   "voice.space": "Uzam",
   "voice.semitones": "{v} yarım ton",
-
   "lifetime.days_7": "7 gün",
   "lifetime.days_30": "30 gün",
   "lifetime.once": "Tek görüntüleme",
-
   "draft.flat.title": "Figür kesiliyor",
   "draft.flat.failed": "Figür kesilemedi",
   "draft.volumetric.title": "3D oluşturuluyor",
@@ -138,7 +129,6 @@
   "draft.queued": "Sırada…",
   "draft.progress": "İşleniyor %{p}",
   "draft.fetching": "Sonuç yükleniyor…",
-
   "sent.sending": "Gönderiliyor…",
   "sent.upload": "Yükleniyor",
   "sent.queued": "Sırada",
@@ -154,7 +144,6 @@
   "sent.share": "Paylaş",
   "sent.new": "Yenisini kaydet",
   "sent.shareTitle": "Holo mesaj",
-
   "reason.no_audio": "Kayıtta ses yok",
   "reason.not_video": "Dosya bir videoya benzemiyor",
   "reason.unsupported": "Desteklenmeyen dosya türü: webm veya mp4 gerekli",
@@ -164,8 +153,9 @@
   "reason.interrupted": "İşlem yarıda kesildi, lütfen mesajı yeniden kaydedin",
   "reason.source_lost": "Orijinal video kayboldu, lütfen mesajı yeniden kaydedin",
   "reason.cancelled": "Taslak iptal edildi",
+  "reason.rate_limited": "Adresinizden çok fazla mesaj geldi — {min} dk sonra tekrar deneyin",
+  "reason.busy": "Mesajlarınız hâlâ işleniyor — bitmelerini bekleyip tekrar deneyin",
   "reason.http": "Hata {status}",
-
   "view.loading": "Yükleniyor…",
   "view.loadingMsg": "Mesaj yükleniyor…",
   "view.loaded": "Mesaj yüklendi",
@@ -183,7 +173,6 @@
   "view.arHint": "Herhangi bir yüzeye doğrultun ve ekrana dokunun — ya da sadece dokunun, hologram önünüzde belirecek",
   "view.endTitle": "Bir holo mesajla yanıt verin",
   "view.replay": "Tekrar izle",
-
   "panel.seek": "Sarma",
   "panel.back5": "5 saniye geri",
   "panel.fwd5": "5 saniye ileri",
@@ -197,7 +186,6 @@
   "panel.reset": "Sıfırla",
   "panel.replace": "Taşı",
   "panel.exit": "Çık",
-
   "demo.ready": "Video hazır",
   "demo.withMic": "{s} sn, hologram ve mikrofon",
   "demo.noMic": "{s} sn, yalnızca hologram sesi — mikrofon kullanılamıyor",

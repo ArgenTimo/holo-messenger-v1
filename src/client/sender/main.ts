@@ -17,13 +17,14 @@ applyDom()
 mountPrefs(document.getElementById('prefs')!)
 
 /** Причина отказа сервера — на языке человека: по коду, иначе как прислал сервер */
-function reasonText(body: { reason_code?: string; reason?: string; code?: string; errors?: string[]; error?: string }, status?: number): string {
+function reasonText(body: { reason_code?: string; reason?: string; code?: string; errors?: string[]; error?: string; retry_after_s?: number }, status?: number): string {
   const code = body.reason_code ?? body.code
+  if (code === 'rate_limited') return t('reason.rate_limited', { min: Math.max(1, Math.ceil((body.retry_after_s ?? 60) / 60)) })
   if (code === 'duration') return t('reason.duration', { min: MIN_DURATION_S, max: MAX_DURATION_S })
   if (code && Object.hasOwn(REASONS, `reason.${code}`)) return t(`reason.${code}` as I18nKey)
   return body.reason ?? body.errors?.join('; ') ?? body.error ?? t('reason.http', { status: status ?? '?' })
 }
-const REASONS: Record<string, true> = Object.fromEntries(['no_audio', 'not_video', 'unsupported', 'too_large', 'duration', 'failed', 'interrupted', 'source_lost', 'cancelled'].map((c) => [`reason.${c}`, true]))
+const REASONS: Record<string, true> = Object.fromEntries(['no_audio', 'not_video', 'unsupported', 'too_large', 'duration', 'failed', 'interrupted', 'source_lost', 'cancelled', 'rate_limited', 'busy'].map((c) => [`reason.${c}`, true]))
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 

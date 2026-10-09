@@ -4,7 +4,6 @@
   "prefs.language": "भाषा",
   "prefs.toLight": "लाइट थीम",
   "prefs.toDark": "डार्क थीम",
-
   "rec.title": "होलो मेसेज",
   "rec.record": "रेकॉर्ड करा",
   "rec.stop": "थांबवा",
@@ -18,7 +17,6 @@
   "rec.noAccess": "कॅमेरा आणि मायक्रोफोनची परवानगी हवी — ब्राउझर सेटिंग्जमध्ये ती द्या.",
   "rec.cameraFailed": "कॅमेरा उघडला नाही: {msg}",
   "rec.noMic": "मायक्रोफोनशिवाय रेकॉर्ड करता येत नाही: आवाजाशिवाय मेसेज म्हणजे फक्त GIF. मायक्रोफोनची परवानगी द्या.",
-
   "studio.pause": "थांबवा",
   "studio.resume": "पुढे सुरू करा",
   "studio.size": "आकारमान",
@@ -43,7 +41,6 @@
   "studio.lifetime": "लिंकची मुदत",
   "studio.back": "मागे",
   "studio.send": "पाठवा",
-
   "quality.standard": "साधारण",
   "quality.high": "हाय",
   "quality.max": "मॅक्सिमम",
@@ -51,7 +48,6 @@
   "quality.noGpu": "सर्व्हरचे ग्राफिक्स कार्ड सध्या उपलब्ध नाही — फक्त साधारण क्वालिटी वापरता येईल",
   "quality.hintStandard": "जास्त क्वालिटीमुळे उठाव अधिक बारीक आणि मेश दाट होते, पण वेळ जास्त लागतो",
   "quality.hintOther": "सर्व्हरच्या ग्राफिक्स कार्डवर पुन्हा तयार होईल: {time}",
-
   "shape.silhouette": "सिल्हूट",
   "shape.circle": "वर्तुळ",
   "shape.square": "चौरस",
@@ -59,7 +55,6 @@
   "shape.star": "तारा",
   "shape.hexagon": "षटकोन",
   "shape.diamond": "डायमंड",
-
   "effect.hologram_classic": "होलोग्राम",
   "effect.hologram_warm": "उबदार",
   "effect.demon": "राक्षस",
@@ -74,7 +69,6 @@
   "effect.gold": "सोने",
   "effect.digital": "डिजिटल",
   "effect.holo_rain": "होलो पाऊस",
-
   "knob.hue": "रंग",
   "knob.hologram_classic.lines": "स्कॅन रेषा",
   "knob.hologram_classic.flicker": "लुकलुक",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "पाऊस",
   "knob.holo_rain.lines": "स्कॅन रेषा",
   "knob.holo_rain.flicker": "लुकलुक",
-
   "voice.title": "आवाज",
   "voice.strength": "इफेक्टची तीव्रता",
   "voice.pitch": "पिच",
   "voice.space": "घुमारा",
   "voice.semitones": "{v} सेमीटोन",
-
   "lifetime.days_7": "7 दिवस",
   "lifetime.days_30": "30 दिवस",
   "lifetime.once": "एकदाच पाहणे",
-
   "draft.flat.title": "आकृती कापत आहोत",
   "draft.flat.failed": "आकृती कापता आली नाही",
   "draft.volumetric.title": "3D तयार करत आहोत",
@@ -138,7 +129,6 @@
   "draft.queued": "रांगेत…",
   "draft.progress": "प्रोसेसिंग {p}%",
   "draft.fetching": "निकाल लोड होत आहे…",
-
   "sent.sending": "पाठवत आहोत…",
   "sent.upload": "अपलोड होत आहे",
   "sent.queued": "रांगेत",
@@ -154,7 +144,6 @@
   "sent.share": "शेअर करा",
   "sent.new": "आणखी एक रेकॉर्ड करा",
   "sent.shareTitle": "होलो मेसेज",
-
   "reason.no_audio": "रेकॉर्डिंगमध्ये आवाज नाही",
   "reason.not_video": "ही फाइल व्हिडिओसारखी वाटत नाही",
   "reason.unsupported": "हा फाइल प्रकार सपोर्ट होत नाही: webm किंवा mp4 हवी",
@@ -164,8 +153,9 @@
   "reason.interrupted": "प्रोसेसिंग मध्येच थांबले, कृपया मेसेज पुन्हा रेकॉर्ड करा",
   "reason.source_lost": "मूळ व्हिडिओ हरवला, कृपया मेसेज पुन्हा रेकॉर्ड करा",
   "reason.cancelled": "ड्राफ्ट रद्द केला",
+  "reason.rate_limited": "तुमच्या पत्त्यावरून खूप जास्त संदेश — {min} मिनिटांनी पुन्हा प्रयत्न करा",
+  "reason.busy": "तुमचे संदेश अजून प्रोसेस होत आहेत — ते पूर्ण होईपर्यंत थांबा आणि पुन्हा प्रयत्न करा",
   "reason.http": "त्रुटी {status}",
-
   "view.loading": "लोड होत आहे…",
   "view.loadingMsg": "मेसेज लोड होत आहे…",
   "view.loaded": "मेसेज लोड झाला",
@@ -183,7 +173,6 @@
   "view.arHint": "कोणत्याही पृष्ठभागाकडे कॅमेरा धरा आणि स्क्रीनवर टॅप करा — किंवा फक्त टॅप करा, होलोग्राम तुमच्यासमोर येईल",
   "view.endTitle": "होलो मेसेजने उत्तर द्या",
   "view.replay": "पुन्हा पाहा",
-
   "panel.seek": "पुढे-मागे करा",
   "panel.back5": "5 सेकंद मागे",
   "panel.fwd5": "5 सेकंद पुढे",
@@ -197,7 +186,6 @@
   "panel.reset": "रीसेट",
   "panel.replace": "जागा बदला",
   "panel.exit": "बाहेर पडा",
-
   "demo.ready": "व्हिडिओ तयार आहे",
   "demo.withMic": "{s} से., होलोग्राम आणि मायक्रोफोन",
   "demo.noMic": "{s} से., फक्त होलोग्रामचा आवाज — मायक्रोफोन उपलब्ध नाही",

@@ -13,7 +13,20 @@ export class Queue {
   /** После рестарта: всё, что было в processing, обработку уже потеряло — failed, а не вечный processing (A3). */
   recover() {
     for (const r of this.store.all()) {
-      if (r.status === 'processing') this.store.update(r.id, { status: 'failed', reason: 'обработка прервалась, запишите сообщение ещё раз', reason_code: 'interrupted' })
+      if (r.status === 'processing') {
+        // Сбой сервера посреди обработки. Отправленное сообщение доделываем (исходник ещё на диске) —
+        // один раз: если обработка сама роняет машину, круга перезапусков не будет. Черновик студии — нет: человек ушёл.
+        const retry = r.published !== false && (r.recovered ?? 0) < 1 && existsSync(this.store.sourcePath(r.id))
+        if (retry) {
+          rmSync(`${this.store.bundleDir(r.id)}.work`, { recursive: true, force: true })
+          this.store.update(r.id, { status: 'queued', progress: 0, recovered: (r.recovered ?? 0) + 1 })
+          this.pending.push(r.id)
+          console.warn(`[worker] ${r.id}: обработка прервалась сбоем — заново`)
+        } else {
+          this.store.update(r.id, { status: 'failed', reason: 'обработка прервалась, запишите сообщение ещё раз', reason_code: 'interrupted' })
+          this.store.purgeFiles(r.id)
+        }
+      }
       else if (r.status === 'queued') {
         if (existsSync(this.store.sourcePath(r.id))) this.pending.push(r.id)
         else this.store.update(r.id, { status: 'failed', reason: 'исходное видео потеряно, запишите сообщение ещё раз', reason_code: 'source_lost' })
@@ -26,6 +39,9 @@ export class Queue {
     this.pending.push(id)
     this.kick()
   }
+
+  /** Идёт или ждёт в очереди — уборка такое не трогает */
+  isBusy(id: string) { return this.running?.id === id || this.pending.includes(id) }
 
   /** Черновик больше не нужен (выбрали другое качество, режим, кадр): из очереди — сразу, идущий — прервать. */
   cancel(id: string): boolean {

@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path'
 import type { Config } from './config'
 import { Store, type MessageRecord } from './store'
 import { Queue, CANCELLED } from './queue'
+import { sweep, isExpired, expire } from './lifecycle'
+import { RateLimiter, clientAddress, isPrivateAddress } from './limits'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
 import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
 import { DEFAULT_EFFECT, PRESETS, isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
@@ -35,6 +37,22 @@ export function createApp(cfg: Config) {
   const store = new Store(cfg.storage)
   const queue = new Queue(store, cfg.workerDelayMs)
   queue.recover()
+  // Жизнь данных (docs/09): уборка при старте и раз в 10 минут; идущую обработку не трогаем
+  const tidy = () => {
+    try {
+      const r = sweep(store, Date.now(), (id) => queue.isBusy(id))
+      if (r.expired + r.drafts + r.records) console.log(`[life] истекло ${r.expired}, черновиков ${r.drafts}, записей ${r.records}`)
+    } catch (e) { console.error(`[life] уборка: ${(e as Error).message}`) }
+  }
+  tidy()
+  setInterval(tidy, 10 * 60_000).unref()
+
+  /** Опубликованное по токену, если не истекло; истёкшее удаляется прямо здесь, не дожидаясь уборки */
+  const live = (token: string) => {
+    const r = TOKEN_RE.test(token) ? store.byTokenRead(token) : undefined
+    if (r && isExpired(r)) { expire(store, r); return undefined }
+    return r
+  }
   const files: FileUrlStrategy = new ProxyUrlStrategy()
 
   const app = express()
@@ -71,11 +89,35 @@ export function createApp(cfg: Config) {
     })
   }
 
-  type Fail = (status: number, body: object) => void
-  const failer = (req: express.Request, res: express.Response): Fail => (status, body) => {
-    if (req.file?.path) rmSync(req.file.path, { force: true })
-    res.status(status).json(body)
+  // ---------- лимиты по адресу (docs/09) ----------
+  const L = cfg.limits
+  const messageLimit = new RateLimiter({ hour: L.hour, day: L.day })
+  const draftLimit = new RateLimiter({ hour: L.draftsHour, day: L.draftsDay })
+  const jobOwner = new Map<string, string>() // id обработки → адрес, только в памяти
+  /** Можно ли этому адресу ещё одно сообщение/черновик. Нельзя — 429 уже отправлен, вернёт null. */
+  function gate(req: express.Request, fail: Fail, kind: 'message' | 'draft', makesJob: boolean): string | null {
+    const addr = clientAddress(req.socket.remoteAddress, req.get('x-forwarded-for'))
+    if (!L.lan && isPrivateAddress(addr)) return addr
+    if (makesJob) {
+      let active = 0
+      for (const [id, a] of jobOwner) if (a === addr) { if (queue.isBusy(id)) active++; else jobOwner.delete(id) }
+      if (active >= L.active) { fail(429, { error: 'уже обрабатываются ваши сообщения — дождитесь их', code: 'busy' }); return null }
+    }
+    const r = (kind === 'message' ? messageLimit : draftLimit).take(addr)
+    if (!r.ok) {
+      ;(fail as FailWithHeaders)(429, { error: `слишком много с вашего адреса — попробуйте через ${Math.ceil(r.retryAfterS / 60)} мин`, code: 'rate_limited', retry_after_s: r.retryAfterS }, { 'Retry-After': String(r.retryAfterS) })
+      return null
+    }
+    return addr
   }
+
+  type Fail = (status: number, body: object) => void
+  type FailWithHeaders = (status: number, body: object, headers?: Record<string, string>) => void
+  const failer = (req: express.Request, res: express.Response): Fail => ((status: number, body: object, headers?: Record<string, string>) => {
+    if (req.file?.path) rmSync(req.file.path, { force: true })
+    if (headers) res.set(headers)
+    res.status(status).json(body)
+  }) as FailWithHeaders
 
   const parseHeight = (b: Record<string, string>, errors: string[]) => {
     const height = b.height_m === undefined || b.height_m === '' ? DEFAULT_HEIGHT_M : Number(b.height_m)
@@ -155,6 +197,8 @@ export function createApp(cfg: Config) {
     const tmp = req.file?.path
     const fail = failer(req, res)
     const b = req.body ?? {}
+    const addr = gate(req, fail, 'message', !b.preview_id)
+    if (addr === null) return
     const errors: string[] = []
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
     if (!isEffectId(b.effect_id)) errors.push('effect_id: неизвестный эффект')
@@ -178,7 +222,7 @@ export function createApp(cfg: Config) {
       if (errors.length) return fail(422, { errors })
       if (draft!.published !== false) return fail(409, { error: 'этот черновик уже отправлен' })
       if (draft!.status === 'failed') return fail(422, { errors: [`preview_id: ${draft!.reason ?? 'обработка не удалась'}`] })
-      const rec = store.update(draft!.id, { published: true, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view })!
+      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view })!
       return void sent(res, rec)
     }
 
@@ -189,6 +233,7 @@ export function createApp(cfg: Config) {
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
+    jobOwner.set(rec.id, addr)
     sent(res, rec)
   }))
 
@@ -197,6 +242,8 @@ export function createApp(cfg: Config) {
     const tmp = req.file?.path
     const fail = failer(req, res)
     const b = req.body ?? {}
+    const addr = gate(req, fail, 'draft', true)
+    if (addr === null) return
     const errors: string[] = []
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
     const height = parseHeight(b, errors)
@@ -209,6 +256,7 @@ export function createApp(cfg: Config) {
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
+    jobOwner.set(rec.id, addr)
     res.status(202).json({ id: rec.id, status: rec.status })
   }))
 
@@ -250,8 +298,7 @@ export function createApp(cfg: Config) {
 
   // ---------- бандл по токену ----------
   const byToken = (req: express.Request, res: express.Response) => {
-    const token = String(req.params.token)
-    const r = TOKEN_RE.test(token) ? store.byTokenRead(token) : undefined
+    const r = live(String(req.params.token))
     if (!r) res.status(404).json({ error: 'сообщение не найдено' })
     return r
   }
@@ -285,10 +332,12 @@ export function createApp(cfg: Config) {
 
   const publicCache = (r: MessageRecord) => (r.lifetime === 'once' ? 'no-store' : 'max-age=3600')
 
-  // Одноразовость (сжигание на выдаче манифеста) — этап S6. Здесь только заголовки по docs/08.
+  // Просмотр засчитывается на выдаче манифеста, не страницы: предпросмотр мессенджера открывает страницу сам (docs/09)
   app.get('/api/v1/bundles/:token/manifest.json', (req, res) => {
     const r = byToken(req, res)
-    if (r) sendManifest(res, r, files.urlFor(r.token, 'atlas.mp4'), publicCache(r))
+    if (!r) return
+    sendManifest(res, r, files.urlFor(r.token, 'atlas.mp4'), publicCache(r))
+    if (res.statusCode === 200) store.update(r.id, { views: (r.views ?? 0) + 1, ...(r.first_viewed_at ? {} : { first_viewed_at: new Date().toISOString() }) })
   })
 
   app.get('/api/v1/bundles/:token/atlas.mp4', (req, res) => {
@@ -313,7 +362,7 @@ export function createApp(cfg: Config) {
   // ---------- страница получателя ----------
   app.get('/m/:token', (req, res) => {
     const token = String(req.params.token)
-    const r = TOKEN_RE.test(token) ? store.byTokenRead(token) : undefined
+    const r = live(token)
     res.set('X-Robots-Tag', 'noindex').set('Referrer-Policy', 'no-referrer').set('Cache-Control', 'no-store')
     if (!r) {
       // единственная страница самого сервера — на языке браузера (словари интерфейса)

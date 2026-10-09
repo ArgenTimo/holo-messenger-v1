@@ -4,7 +4,6 @@
   "prefs.language": "زبان",
   "prefs.toLight": "لائٹ تھیم",
   "prefs.toDark": "ڈارک تھیم",
-
   "rec.title": "ہولو میسج",
   "rec.record": "ریکارڈ کریں",
   "rec.stop": "روکیں",
@@ -18,7 +17,6 @@
   "rec.noAccess": "کیمرے اور مائیکروفون کی اجازت درکار ہے — براؤزر کی سیٹنگز میں اجازت دیں۔",
   "rec.cameraFailed": "کیمرا نہیں کھلا: {msg}",
   "rec.noMic": "مائیکروفون کے بغیر ریکارڈنگ نہیں ہو سکتی: آواز کے بغیر میسج بس ایک GIF ہے۔ مائیکروفون کی اجازت دیں۔",
-
   "studio.pause": "روکیں",
   "studio.resume": "جاری رکھیں",
   "studio.size": "سائز",
@@ -43,7 +41,6 @@
   "studio.lifetime": "لنک کی مدت",
   "studio.back": "واپس",
   "studio.send": "بھیجیں",
-
   "quality.standard": "عام",
   "quality.high": "ہائی",
   "quality.max": "زیادہ سے زیادہ",
@@ -51,7 +48,6 @@
   "quality.noGpu": "سرور کا گرافکس کارڈ ابھی دستیاب نہیں — صرف عام کوالٹی استعمال ہو سکتی ہے",
   "quality.hintStandard": "زیادہ کوالٹی سے ابھار زیادہ باریک اور میش زیادہ گھنا ہوتا ہے، لیکن وقت زیادہ لگتا ہے",
   "quality.hintOther": "سرور کے گرافکس کارڈ پر دوبارہ بنے گا: {time}",
-
   "shape.silhouette": "سلویٹ",
   "shape.circle": "دائرہ",
   "shape.square": "مربع",
@@ -59,7 +55,6 @@
   "shape.star": "ستارہ",
   "shape.hexagon": "مسدس",
   "shape.diamond": "ڈائمنڈ",
-
   "effect.hologram_classic": "ہولوگرام",
   "effect.hologram_warm": "گرم",
   "effect.demon": "شیطان",
@@ -74,7 +69,6 @@
   "effect.gold": "سونا",
   "effect.digital": "ڈیجیٹل",
   "effect.holo_rain": "ہولو بارش",
-
   "knob.hue": "رنگ",
   "knob.hologram_classic.lines": "اسکین لائنز",
   "knob.hologram_classic.flicker": "جھلملاہٹ",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "بارش",
   "knob.holo_rain.lines": "اسکین لائنز",
   "knob.holo_rain.flicker": "جھلملاہٹ",
-
   "voice.title": "آواز",
   "voice.strength": "ایفیکٹ کی شدت",
   "voice.pitch": "پچ",
   "voice.space": "گونج",
   "voice.semitones": "{v} سیمی ٹون",
-
   "lifetime.days_7": "7 دن",
   "lifetime.days_30": "30 دن",
   "lifetime.once": "ایک بار دیکھنا",
-
   "draft.flat.title": "شبیہ کاٹی جا رہی ہے",
   "draft.flat.failed": "شبیہ نہیں کاٹی جا سکی",
   "draft.volumetric.title": "3D بن رہا ہے",
@@ -138,7 +129,6 @@
   "draft.queued": "قطار میں…",
   "draft.progress": "پروسیسنگ {p}%",
   "draft.fetching": "نتیجہ لوڈ ہو رہا ہے…",
-
   "sent.sending": "بھیجا جا رہا ہے…",
   "sent.upload": "اپ لوڈ ہو رہا ہے",
   "sent.queued": "قطار میں",
@@ -154,7 +144,6 @@
   "sent.share": "شیئر کریں",
   "sent.new": "ایک اور ریکارڈ کریں",
   "sent.shareTitle": "ہولو میسج",
-
   "reason.no_audio": "ریکارڈنگ میں آواز نہیں ہے",
   "reason.not_video": "یہ فائل ویڈیو نہیں لگتی",
   "reason.unsupported": "یہ فائل ٹائپ سپورٹ نہیں ہے: webm یا mp4 درکار ہے",
@@ -164,8 +153,9 @@
   "reason.interrupted": "پروسیسنگ بیچ میں رک گئی، براہ کرم میسج دوبارہ ریکارڈ کریں",
   "reason.source_lost": "اصل ویڈیو ضائع ہو گئی، براہ کرم میسج دوبارہ ریکارڈ کریں",
   "reason.cancelled": "ڈرافٹ منسوخ ہو گیا",
+  "reason.rate_limited": "آپ کے پتے سے بہت زیادہ پیغامات — {min} منٹ بعد دوبارہ کوشش کریں",
+  "reason.busy": "آپ کے پیغامات ابھی پروسیس ہو رہے ہیں — ان کے مکمل ہونے کا انتظار کریں اور دوبارہ کوشش کریں",
   "reason.http": "خرابی {status}",
-
   "view.loading": "لوڈ ہو رہا ہے…",
   "view.loadingMsg": "میسج لوڈ ہو رہا ہے…",
   "view.loaded": "میسج لوڈ ہو گیا",
@@ -183,7 +173,6 @@
   "view.arHint": "کسی بھی سطح کی طرف کیمرا کریں اور اسکرین پر ٹیپ کریں — یا بس ٹیپ کریں، ہولوگرام آپ کے سامنے آ جائے گا",
   "view.endTitle": "ہولو میسج سے جواب دیں",
   "view.replay": "دوبارہ دیکھیں",
-
   "panel.seek": "آگے پیچھے کریں",
   "panel.back5": "5 سیکنڈ پیچھے",
   "panel.fwd5": "5 سیکنڈ آگے",
@@ -197,7 +186,6 @@
   "panel.reset": "ری سیٹ",
   "panel.replace": "جگہ بدلیں",
   "panel.exit": "باہر نکلیں",
-
   "demo.ready": "ویڈیو تیار ہے",
   "demo.withMic": "{s} سیکنڈ، ہولوگرام اور مائیکروفون",
   "demo.noMic": "{s} سیکنڈ، صرف ہولوگرام کی آواز — مائیکروفون دستیاب نہیں",

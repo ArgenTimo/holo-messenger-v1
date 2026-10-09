@@ -4,7 +4,6 @@
   "prefs.language": "언어",
   "prefs.toLight": "라이트 테마",
   "prefs.toDark": "다크 테마",
-
   "rec.title": "홀로 메시지",
   "rec.record": "녹화",
   "rec.stop": "정지",
@@ -18,7 +17,6 @@
   "rec.noAccess": "카메라와 마이크 접근 권한이 필요합니다. 브라우저 설정에서 허용하세요.",
   "rec.cameraFailed": "카메라를 열지 못했습니다: {msg}",
   "rec.noMic": "마이크 없이는 녹화할 수 없습니다. 목소리 없는 메시지는 그냥 GIF일 뿐이에요. 마이크 접근을 허용하세요.",
-
   "studio.pause": "일시정지",
   "studio.resume": "계속",
   "studio.size": "크기",
@@ -43,7 +41,6 @@
   "studio.lifetime": "링크 유효 기간",
   "studio.back": "뒤로",
   "studio.send": "보내기",
-
   "quality.standard": "표준",
   "quality.high": "높음",
   "quality.max": "최고",
@@ -51,7 +48,6 @@
   "quality.noGpu": "지금은 서버 그래픽 카드를 사용할 수 없어 표준 품질만 가능합니다",
   "quality.hintStandard": "품질이 높을수록 입체감이 섬세하고 메시가 촘촘해지지만 시간이 더 걸립니다",
   "quality.hintOther": "서버 그래픽 카드에서 다시 생성: {time}",
-
   "shape.silhouette": "실루엣",
   "shape.circle": "원",
   "shape.square": "사각형",
@@ -59,7 +55,6 @@
   "shape.star": "별",
   "shape.hexagon": "육각형",
   "shape.diamond": "다이아몬드",
-
   "effect.hologram_classic": "홀로그램",
   "effect.hologram_warm": "웜",
   "effect.demon": "악마",
@@ -74,7 +69,6 @@
   "effect.gold": "골드",
   "effect.digital": "디지털",
   "effect.holo_rain": "홀로 레인",
-
   "knob.hue": "색상",
   "knob.hologram_classic.lines": "주사선",
   "knob.hologram_classic.flicker": "깜박임",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "비",
   "knob.holo_rain.lines": "주사선",
   "knob.holo_rain.flicker": "깜박임",
-
   "voice.title": "목소리",
   "voice.strength": "효과 강도",
   "voice.pitch": "음높이",
   "voice.space": "공간감",
   "voice.semitones": "{v} 반음",
-
   "lifetime.days_7": "7일",
   "lifetime.days_30": "30일",
   "lifetime.once": "1회 보기",
-
   "draft.flat.title": "인물 잘라내는 중",
   "draft.flat.failed": "인물을 잘라내지 못했습니다",
   "draft.volumetric.title": "3D 만드는 중",
@@ -138,7 +129,6 @@
   "draft.queued": "대기 중…",
   "draft.progress": "처리 중 {p}%",
   "draft.fetching": "결과 불러오는 중…",
-
   "sent.sending": "보내는 중…",
   "sent.upload": "업로드 중",
   "sent.queued": "대기 중",
@@ -154,7 +144,6 @@
   "sent.share": "공유",
   "sent.new": "하나 더 녹화",
   "sent.shareTitle": "홀로 메시지",
-
   "reason.no_audio": "녹화 영상에 소리가 없습니다",
   "reason.not_video": "동영상 파일이 아닌 것 같습니다",
   "reason.unsupported": "지원하지 않는 파일 형식입니다. webm 또는 mp4가 필요합니다",
@@ -164,8 +153,9 @@
   "reason.interrupted": "처리가 중단되었습니다. 메시지를 다시 녹화해 주세요",
   "reason.source_lost": "원본 동영상이 유실되었습니다. 메시지를 다시 녹화해 주세요",
   "reason.cancelled": "초안이 취소되었습니다",
+  "reason.rate_limited": "이 주소에서 메시지가 너무 많습니다 — {min}분 후에 다시 시도하세요",
+  "reason.busy": "메시지가 아직 처리 중입니다 — 완료될 때까지 기다린 후 다시 시도하세요",
   "reason.http": "오류 {status}",
-
   "view.loading": "불러오는 중…",
   "view.loadingMsg": "메시지 불러오는 중…",
   "view.loaded": "메시지를 불러왔습니다",
@@ -183,7 +173,6 @@
   "view.arHint": "아무 표면에나 비추고 화면을 탭하세요. 그냥 탭해도 눈앞에 홀로그램이 나타납니다",
   "view.endTitle": "홀로 메시지로 답장하기",
   "view.replay": "다시 보기",
-
   "panel.seek": "탐색",
   "panel.back5": "5초 뒤로",
   "panel.fwd5": "5초 앞으로",
@@ -197,7 +186,6 @@
   "panel.reset": "초기화",
   "panel.replace": "옮기기",
   "panel.exit": "나가기",
-
   "demo.ready": "영상 준비 완료",
   "demo.withMic": "{s}초, 홀로그램과 마이크",
   "demo.noMic": "{s}초, 홀로그램 소리만 — 마이크를 사용할 수 없습니다",

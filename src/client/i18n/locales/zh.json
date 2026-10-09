@@ -4,7 +4,6 @@
   "prefs.language": "语言",
   "prefs.toLight": "浅色主题",
   "prefs.toDark": "深色主题",
-
   "rec.title": "全息消息",
   "rec.record": "录制",
   "rec.stop": "停止",
@@ -18,7 +17,6 @@
   "rec.noAccess": "需要摄像头和麦克风权限，请在浏览器设置中允许。",
   "rec.cameraFailed": "无法打开摄像头：{msg}",
   "rec.noMic": "没有麦克风无法录制：没有声音的消息只是一张 GIF。请允许使用麦克风。",
-
   "studio.pause": "暂停",
   "studio.resume": "继续",
   "studio.size": "大小",
@@ -43,7 +41,6 @@
   "studio.lifetime": "链接有效期",
   "studio.back": "返回",
   "studio.send": "发送",
-
   "quality.standard": "标准",
   "quality.high": "高",
   "quality.max": "最高",
@@ -51,7 +48,6 @@
   "quality.noGpu": "服务器显卡暂不可用，目前只能使用标准质量",
   "quality.hintStandard": "质量越高，浮雕越精细、网格越密，但耗时更长",
   "quality.hintOther": "在服务器显卡上重新生成：{time}",
-
   "shape.silhouette": "人像轮廓",
   "shape.circle": "圆形",
   "shape.square": "方形",
@@ -59,7 +55,6 @@
   "shape.star": "星形",
   "shape.hexagon": "六边形",
   "shape.diamond": "菱形",
-
   "effect.hologram_classic": "全息",
   "effect.hologram_warm": "暖光",
   "effect.demon": "恶魔",
@@ -74,7 +69,6 @@
   "effect.gold": "黄金",
   "effect.digital": "数码",
   "effect.holo_rain": "全息雨",
-
   "knob.hue": "颜色",
   "knob.hologram_classic.lines": "扫描线",
   "knob.hologram_classic.flicker": "闪烁",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "雨",
   "knob.holo_rain.lines": "扫描线",
   "knob.holo_rain.flicker": "闪烁",
-
   "voice.title": "声音",
   "voice.strength": "效果强度",
   "voice.pitch": "音调",
   "voice.space": "空间感",
   "voice.semitones": "{v} 半音",
-
   "lifetime.days_7": "7 天",
   "lifetime.days_30": "30 天",
   "lifetime.once": "仅限一次查看",
-
   "draft.flat.title": "正在抠出人像",
   "draft.flat.failed": "无法抠出人像",
   "draft.volumetric.title": "正在生成 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "排队中…",
   "draft.progress": "处理中 {p}%",
   "draft.fetching": "正在加载结果…",
-
   "sent.sending": "发送中…",
   "sent.upload": "上传中",
   "sent.queued": "排队中",
@@ -154,7 +144,6 @@
   "sent.share": "分享",
   "sent.new": "再录一条",
   "sent.shareTitle": "全息消息",
-
   "reason.no_audio": "录像没有声音",
   "reason.not_video": "该文件似乎不是视频",
   "reason.unsupported": "不支持的文件类型：需要 webm 或 mp4",
@@ -164,8 +153,9 @@
   "reason.interrupted": "处理已中断，请重新录制消息",
   "reason.source_lost": "原始视频已丢失，请重新录制消息",
   "reason.cancelled": "草稿已取消",
+  "reason.rate_limited": "来自您地址的消息过多 — 请在 {min} 分钟后重试",
+  "reason.busy": "您的消息仍在处理中 — 请等待完成后再试",
   "reason.http": "错误 {status}",
-
   "view.loading": "加载中…",
   "view.loadingMsg": "正在加载消息…",
   "view.loaded": "消息已加载",
@@ -183,7 +173,6 @@
   "view.arHint": "对准任意平面并点按屏幕，或直接点按，全息影像就会出现在你面前",
   "view.endTitle": "用全息消息回复",
   "view.replay": "再看一遍",
-
   "panel.seek": "进度",
   "panel.back5": "后退 5 秒",
   "panel.fwd5": "前进 5 秒",
@@ -197,7 +186,6 @@
   "panel.reset": "重置",
   "panel.replace": "移动",
   "panel.exit": "退出",
-
   "demo.ready": "视频已就绪",
   "demo.withMic": "{s} 秒，全息影像和麦克风",
   "demo.noMic": "{s} 秒，仅全息影像声音——麦克风不可用",

@@ -4,7 +4,6 @@
   "prefs.language": "Sprache",
   "prefs.toLight": "Helles Design",
   "prefs.toDark": "Dunkles Design",
-
   "rec.title": "Holo-Nachricht",
   "rec.record": "Aufnehmen",
   "rec.stop": "Stopp",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Zugriff auf Kamera und Mikrofon wird benötigt — erlaube ihn in den Browsereinstellungen.",
   "rec.cameraFailed": "Die Kamera ließ sich nicht öffnen: {msg}",
   "rec.noMic": "Ohne Mikrofon geht's nicht: Eine Nachricht ohne Stimme ist nur ein GIF. Erlaube den Mikrofonzugriff.",
-
   "studio.pause": "Pause",
   "studio.resume": "Fortsetzen",
   "studio.size": "Größe",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Gültigkeit des Links",
   "studio.back": "Zurück",
   "studio.send": "Senden",
-
   "quality.standard": "Standard",
   "quality.high": "Hoch",
   "quality.max": "Maximal",
@@ -51,7 +48,6 @@
   "quality.noGpu": "Die Grafikkarte des Servers ist gerade nicht verfügbar — nur Standardqualität ist möglich",
   "quality.hintStandard": "Höhere Qualität bedeutet feineres Relief und dichteres Netz, dauert aber länger",
   "quality.hintOther": "Neuberechnung auf der Grafikkarte des Servers: {time}",
-
   "shape.silhouette": "Silhouette",
   "shape.circle": "Kreis",
   "shape.square": "Quadrat",
@@ -59,7 +55,6 @@
   "shape.star": "Stern",
   "shape.hexagon": "Sechseck",
   "shape.diamond": "Raute",
-
   "effect.hologram_classic": "Hologramm",
   "effect.hologram_warm": "Warm",
   "effect.demon": "Dämon",
@@ -74,7 +69,6 @@
   "effect.gold": "Gold",
   "effect.digital": "Digital",
   "effect.holo_rain": "Holo-Regen",
-
   "knob.hue": "Farbe",
   "knob.hologram_classic.lines": "Rasterzeilen",
   "knob.hologram_classic.flicker": "Flimmern",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Regen",
   "knob.holo_rain.lines": "Rasterzeilen",
   "knob.holo_rain.flicker": "Flimmern",
-
   "voice.title": "Stimme",
   "voice.strength": "Effektstärke",
   "voice.pitch": "Tonhöhe",
   "voice.space": "Raum",
   "voice.semitones": "{v} HT",
-
   "lifetime.days_7": "7 Tage",
   "lifetime.days_30": "30 Tage",
   "lifetime.once": "Einmal ansehen",
-
   "draft.flat.title": "Figur wird freigestellt",
   "draft.flat.failed": "Figur konnte nicht freigestellt werden",
   "draft.volumetric.title": "3D wird erstellt",
@@ -138,7 +129,6 @@
   "draft.queued": "In der Warteschlange…",
   "draft.progress": "Verarbeitung {p} %",
   "draft.fetching": "Ergebnis wird geladen…",
-
   "sent.sending": "Wird gesendet…",
   "sent.upload": "Hochladen",
   "sent.queued": "In der Warteschlange",
@@ -154,7 +144,6 @@
   "sent.share": "Teilen",
   "sent.new": "Noch eine aufnehmen",
   "sent.shareTitle": "Holo-Nachricht",
-
   "reason.no_audio": "Die Aufnahme hat keinen Ton",
   "reason.not_video": "Die Datei scheint kein Video zu sein",
   "reason.unsupported": "Nicht unterstützter Dateityp: webm oder mp4 erforderlich",
@@ -164,8 +153,9 @@
   "reason.interrupted": "Die Verarbeitung wurde unterbrochen, nimm die Nachricht bitte neu auf",
   "reason.source_lost": "Das Originalvideo ist verloren gegangen, nimm die Nachricht bitte neu auf",
   "reason.cancelled": "Entwurf abgebrochen",
+  "reason.rate_limited": "Zu viele Nachrichten von deiner Adresse — versuch es in {min} Min. erneut",
+  "reason.busy": "Deine Nachrichten werden noch verarbeitet — warte, bis sie fertig sind, und versuch es erneut",
   "reason.http": "Fehler {status}",
-
   "view.loading": "Wird geladen…",
   "view.loadingMsg": "Nachricht wird geladen…",
   "view.loaded": "Nachricht geladen",
@@ -183,7 +173,6 @@
   "view.arHint": "Richte die Kamera auf eine beliebige Fläche und tippe auf den Bildschirm — oder tippe einfach, und das Hologramm erscheint vor dir",
   "view.endTitle": "Antworte mit einer Holo-Nachricht",
   "view.replay": "Nochmal ansehen",
-
   "panel.seek": "Spulen",
   "panel.back5": "5 Sekunden zurück",
   "panel.fwd5": "5 Sekunden vor",
@@ -197,7 +186,6 @@
   "panel.reset": "Zurücksetzen",
   "panel.replace": "Versetzen",
   "panel.exit": "Beenden",
-
   "demo.ready": "Video fertig",
   "demo.withMic": "{s} s, Hologramm und Mikrofon",
   "demo.noMic": "{s} s, nur Hologramm-Ton — Mikrofon nicht verfügbar",

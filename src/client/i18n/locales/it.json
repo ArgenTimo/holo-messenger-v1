@@ -4,7 +4,6 @@
   "prefs.language": "Lingua",
   "prefs.toLight": "Tema chiaro",
   "prefs.toDark": "Tema scuro",
-
   "rec.title": "Messaggio olografico",
   "rec.record": "Registra",
   "rec.stop": "Stop",
@@ -18,7 +17,6 @@
   "rec.noAccess": "Serve l'accesso a fotocamera e microfono — consentilo nelle impostazioni del browser.",
   "rec.cameraFailed": "La fotocamera non si è aperta: {msg}",
   "rec.noMic": "Senza microfono non si può registrare: un messaggio senza voce è solo una GIF. Consenti l'accesso al microfono.",
-
   "studio.pause": "Pausa",
   "studio.resume": "Riprendi",
   "studio.size": "Dimensione",
@@ -43,7 +41,6 @@
   "studio.lifetime": "Durata del link",
   "studio.back": "Indietro",
   "studio.send": "Invia",
-
   "quality.standard": "Standard",
   "quality.high": "Alta",
   "quality.max": "Massima",
@@ -51,7 +48,6 @@
   "quality.noGpu": "La scheda grafica del server ora non è disponibile — si può usare solo la qualità standard",
   "quality.hintStandard": "Più qualità significa rilievo più fine e mesh più densa, ma richiede più tempo",
   "quality.hintOther": "Ricalcolo sulla scheda grafica del server: {time}",
-
   "shape.silhouette": "Silhouette",
   "shape.circle": "Cerchio",
   "shape.square": "Quadrato",
@@ -59,7 +55,6 @@
   "shape.star": "Stella",
   "shape.hexagon": "Esagono",
   "shape.diamond": "Rombo",
-
   "effect.hologram_classic": "Ologramma",
   "effect.hologram_warm": "Caldo",
   "effect.demon": "Demone",
@@ -74,7 +69,6 @@
   "effect.gold": "Oro",
   "effect.digital": "Digitale",
   "effect.holo_rain": "Pioggia olografica",
-
   "knob.hue": "Colore",
   "knob.hologram_classic.lines": "Linee di scansione",
   "knob.hologram_classic.flicker": "Sfarfallio",
@@ -118,17 +112,14 @@
   "knob.holo_rain.rain": "Pioggia",
   "knob.holo_rain.lines": "Linee di scansione",
   "knob.holo_rain.flicker": "Sfarfallio",
-
   "voice.title": "Voce",
   "voice.strength": "Intensità dell'effetto",
   "voice.pitch": "Tonalità",
   "voice.space": "Spazio",
   "voice.semitones": "{v} st",
-
   "lifetime.days_7": "7 giorni",
   "lifetime.days_30": "30 giorni",
   "lifetime.once": "Una visualizzazione",
-
   "draft.flat.title": "Ritaglio della figura",
   "draft.flat.failed": "Impossibile ritagliare la figura",
   "draft.volumetric.title": "Creazione del 3D",
@@ -138,7 +129,6 @@
   "draft.queued": "In coda…",
   "draft.progress": "Elaborazione {p}%",
   "draft.fetching": "Caricamento del risultato…",
-
   "sent.sending": "Invio…",
   "sent.upload": "Caricamento",
   "sent.queued": "In coda",
@@ -154,7 +144,6 @@
   "sent.share": "Condividi",
   "sent.new": "Registrane un altro",
   "sent.shareTitle": "Messaggio olografico",
-
   "reason.no_audio": "La registrazione non ha audio",
   "reason.not_video": "Il file non sembra un video",
   "reason.unsupported": "Tipo di file non supportato: serve webm o mp4",
@@ -164,8 +153,9 @@
   "reason.interrupted": "L'elaborazione si è interrotta, registra di nuovo il messaggio",
   "reason.source_lost": "Il video originale è andato perso, registra di nuovo il messaggio",
   "reason.cancelled": "Bozza annullata",
+  "reason.rate_limited": "Troppi messaggi dal tuo indirizzo — riprova tra {min} min",
+  "reason.busy": "I tuoi messaggi sono ancora in elaborazione — aspetta che siano pronti e riprova",
   "reason.http": "Errore {status}",
-
   "view.loading": "Caricamento…",
   "view.loadingMsg": "Caricamento del messaggio…",
   "view.loaded": "Messaggio caricato",
@@ -183,7 +173,6 @@
   "view.arHint": "Punta verso una superficie qualsiasi e tocca lo schermo — oppure tocca e basta, e l'ologramma apparirà davanti a te",
   "view.endTitle": "Rispondi con un messaggio olografico",
   "view.replay": "Guarda di nuovo",
-
   "panel.seek": "Scorri",
   "panel.back5": "Indietro di 5 secondi",
   "panel.fwd5": "Avanti di 5 secondi",
@@ -197,7 +186,6 @@
   "panel.reset": "Reimposta",
   "panel.replace": "Sposta",
   "panel.exit": "Esci",
-
   "demo.ready": "Video pronto",
   "demo.withMic": "{s} s, ologramma e microfono",
   "demo.noMic": "{s} s, solo audio dell'ologramma — microfono non disponibile",
