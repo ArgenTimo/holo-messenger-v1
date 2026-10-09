@@ -9,7 +9,7 @@ describe('превью объёма в студии', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer({ HOLO_WORKER_DELAY_MS: '1500' }) // чтобы прогресс было видно
     browser = await launch()
   })

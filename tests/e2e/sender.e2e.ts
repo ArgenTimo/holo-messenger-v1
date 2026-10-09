@@ -10,7 +10,7 @@ describe('S1 отправитель в браузере', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     browser = await launch()
   })

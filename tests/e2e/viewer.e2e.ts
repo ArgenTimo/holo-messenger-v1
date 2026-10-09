@@ -16,7 +16,7 @@ describe('S2 просмотрщик без AR', () => {
   let browser: Browser
   let token: string
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     const r = await postForm(`${s.base}/api/v1/messages`, form(), video())
     await waitStatus(s.base, r.json.id, (j) => j.status === 'ready', 90000)

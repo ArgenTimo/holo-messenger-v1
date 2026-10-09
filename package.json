@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "certs": "bash scripts/dev-cert.sh",
-    "build": "vite build",
-    "dev": "vite build && tsx src/server/index.ts",
+    "build": "PAGE=index vite build && PAGE=m vite build",
+    "dev": "npm run build && tsx src/server/index.ts",
     "start": "tsx src/server/index.ts",
     "process": "tsx scripts/process.ts",
     "fixtures": "bash scripts/make-fixtures.sh",
@@ -15,9 +15,11 @@
     "typecheck": "tsc --noEmit",
     "measure": "tsx scripts/measure.ts",
     "test:models": "vitest run --config vitest.models.config.ts",
-    "public": "vite build && tsx scripts/public.ts"
+    "public": "npm run build && tsx scripts/public.ts"
   },
   "dependencies": {
+    "@types/compression": "^1.8.1",
+    "compression": "^1.8.1",
     "express": "^5.2.1",
     "multer": "^2.4.0",
     "qrcode": "^1.5.4",

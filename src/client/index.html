@@ -10,6 +10,20 @@
   <link rel="stylesheet" href="./sender/sender.css">
 </head>
 <body>
+  <!-- «страница дошла»: обычный встроенный скрипт, раньше основного. Если в журнале есть boot, а снимка нет —
+       основной скрипт на телефоне не запустился (iPhone у знакомых, 2026-10-09) -->
+  <script>
+    try {
+      var t = (location.pathname.match(/^\/m\/([^/]+)/) || [])[1] || null
+      var b = JSON.stringify({ kind: 'boot', token: t, page: location.pathname.indexOf('/m/') === 0 ? 'm' : 'index',
+        info: { module: 'noModule' in document.createElement('script'), webgl2: !!document.createElement('canvas').getContext('webgl2') } })
+      fetch('/api/v1/client-log', { method: 'POST', body: b, keepalive: true, headers: { 'ngrok-skip-browser-warning': '1' } }).catch(function () {})
+      window.addEventListener('error', function (e) {
+        fetch('/api/v1/client-log', { method: 'POST', keepalive: true, headers: { 'ngrok-skip-browser-warning': '1' },
+          body: JSON.stringify({ kind: 'boot-error', token: t, info: { msg: String(e.message).slice(0, 300), at: String(e.filename).split('/').pop() + ':' + e.lineno } }) }).catch(function () {})
+      })
+    } catch (e) {}
+  </script>
   <!-- 1. Запись: готов — пишет — записано (docs/04) -->
   <section class="screen" id="screen-record">
     <h1>Голо-сообщение</h1>

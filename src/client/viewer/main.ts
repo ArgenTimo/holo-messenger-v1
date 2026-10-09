@@ -1,3 +1,4 @@
+import '../net' // первым: заголовок для ngrok на всех запросах
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { parseManifest, FutureVersionError, type Manifest } from '../../shared/manifest'

@@ -14,7 +14,7 @@ describe('захват AR не ломает основной вывод', () => 
   let browser: Browser
   let token: string
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     const r = await postForm(`${s.base}/api/v1/messages`, {
       mode: 'volumetric', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7',

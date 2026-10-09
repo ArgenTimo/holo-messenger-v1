@@ -35,7 +35,7 @@ describe('S3 AR: запасной путь (A5)', () => {
   let browser: Browser
   let token: string
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     const r = await postForm(`${s.base}/api/v1/messages`, {
       mode: 'flat', effect_id: 'hologram_classic', effect: JSON.stringify(PRESETS.hologram_classic), lifetime: 'days_7',

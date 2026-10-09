@@ -14,7 +14,7 @@ describe('качество объёма в студии', () => {
   let browser: Browser
   let env: Record<string, string>
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     mkdirSync('tests/.tmp', { recursive: true })
     const w = mkdtempSync('tests/.tmp/w-')
     for (const q of QUALITIES) writeFileSync(join(w, QUALITY[q].weights), '')

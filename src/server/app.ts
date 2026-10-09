@@ -1,5 +1,6 @@
 import express from 'express'
 import multer from 'multer'
+import compression from 'compression'
 import QRCode from 'qrcode'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
@@ -28,6 +29,8 @@ export function createApp(cfg: Config) {
   const app = express()
   app.disable('x-powered-by')
   app.set('etag', false)
+  // страницы — одним файлом ~650 КБ (vite.config.ts): по мобильной сети — сжатыми; видео не сжимается (не текст)
+  app.use(compression())
 
   // GPU для моделей: проверяется при старте; без неё сообщения собираются на запасном пути
   let gpu: boolean | 'не проверялось' = 'не проверялось'

@@ -12,7 +12,7 @@ describe('D4 токен не утекает', () => {
   let browser: Browser
   let token: string
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     const r = await postForm(`${s.base}/api/v1/messages`, {
       mode: 'flat', effect_id: 'ghost', effect: JSON.stringify(PRESETS.ghost), lifetime: 'days_7',

@@ -22,7 +22,7 @@ describe('запись демо при просмотре', () => {
   let token: string
   const dir = (() => { mkdirSync('tests/.tmp', { recursive: true }); return mkdtempSync('tests/.tmp/rec-') })()
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     const r = await postForm(`${s.base}/api/v1/messages`, {
       mode: 'volumetric', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7',

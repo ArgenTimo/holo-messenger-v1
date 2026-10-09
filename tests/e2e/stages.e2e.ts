@@ -14,7 +14,7 @@ describe('сцены появления эффектов', () => {
   let browser: Browser
   const tokens: Record<string, string> = {}
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     for (const id of CASES) {
       const r = await postForm(`${s.base}/api/v1/messages`, { mode: 'volumetric', effect_id: id, effect: JSON.stringify(PRESETS[id]), lifetime: 'days_7' },

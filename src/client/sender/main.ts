@@ -1,3 +1,4 @@
+import '../net' // первым: заголовок для ngrok на всех запросах
 import { CircleRecorder, MIN_S, MAX_S, openCamera, NoAudioError, type Recording } from './recorder'
 import { DEFAULT_EFFECT, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { setupStudio, type Studio } from './studio'
@@ -442,7 +443,8 @@ function showLink(url: string, qrUrl: string) {
   $('link-box').hidden = false
   $('link-hint').hidden = false
   const qr = $<HTMLImageElement>('qr')
-  qr.src = qrUrl
+  // через fetch, а не <img src>: картинке не добавить заголовок для ngrok
+  void fetch(qrUrl).then((r) => r.blob()).then((b) => { qr.src = URL.createObjectURL(b) }).catch(() => { qr.src = qrUrl })
   qr.hidden = false
   if ('share' in navigator) $('btn-share').hidden = false
   $('sent-title').textContent = 'Ссылка готова'

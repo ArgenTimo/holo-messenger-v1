@@ -19,7 +19,7 @@ describe('форма плоского сообщения', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
-    if (!process.env.SKIP_BUILD) execSync('npx vite build', { stdio: 'ignore' })
+    if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
     s = await startServer()
     // камера — насыщенная тестовая таблица вместо почти сплошного зелёного фейка Chrome: любой сдвиг заметен
     mkdirSync('tests/.tmp', { recursive: true })
