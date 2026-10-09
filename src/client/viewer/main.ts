@@ -133,7 +133,8 @@ function bindPanel() {
     btnPlay.setAttribute('aria-label', player.playing ? 'Пауза' : 'Старт')
     $('time').textContent = fmt(v.currentTime)
     if (!dragging) seek.value = String(v.currentTime / player.duration)
-    setState(player.playing ? 'playing' : v.ended ? 'ended' : 'paused')
+    // ошибка (нет WebGL) — конечное состояние: запоздалое событие pause от остановки видео её не перекрывает
+    if (document.body.dataset.state !== 'error') setState(player.playing ? 'playing' : v.ended ? 'ended' : 'paused')
   }
   for (const ev of ['play', 'pause', 'timeupdate', 'seeked', 'ended']) v.addEventListener(ev, sync)
   v.addEventListener('error', () => { hooks.videoError = v.error?.code ?? -1; showDebug({ video: `ошибка ${v.error?.code}: ${v.error?.message ?? ''}` }); report('video', { code: v.error?.code, msg: v.error?.message }) })
