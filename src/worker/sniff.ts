@@ -24,3 +24,8 @@ export function sniffContainer(path: string): Container | null {
 export function untrustedInput(path: string, c: Container): string[] {
   return ['-protocol_whitelist', 'file', '-f', c === 'webm' ? 'matroska' : 'mov', '-i', path]
 }
+
+/** То же для декодирования: заголовкам не верим — режем время и размер кадра уже на входе. */
+export function untrustedDecodeInput(path: string, c: Container, maxSeconds: number): string[] {
+  return ['-max_pixels', String(4096 * 4096), '-t', String(maxSeconds), ...untrustedInput(path, c)]
+}

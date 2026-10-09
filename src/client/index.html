@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Голо-сообщение</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%235ec8ff%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./ui/base.css">
+  <link rel="stylesheet" href="./sender/sender.css">
+</head>
+<body>
+  <!-- 1. Запись: готов — пишет — записано (docs/04) -->
+  <section class="screen" id="screen-record">
+    <h1>Голо-сообщение</h1>
+    <div class="circle" id="circle">
+      <video id="live" playsinline muted autoplay></video>
+      <video id="recorded" playsinline loop hidden></video>
+      <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48.5" pathLength="1" id="ring-progress"/></svg>
+    </div>
+    <p class="timer" id="timer">0:00</p>
+    <p class="error" id="record-error" role="alert"></p>
+    <div class="row" id="record-controls">
+      <button class="primary" id="btn-record">Записать</button>
+      <button id="btn-flip" aria-label="Сменить камеру">Камера ⟲</button>
+    </div>
+    <div class="row" id="recorded-controls" hidden>
+      <button id="btn-rerecord">Перезаписать</button>
+      <button class="primary" id="btn-next">Дальше</button>
+    </div>
+    <p class="hint" id="record-hint">5–30 секунд, со звуком</p>
+  </section>
+
+  <!-- 2–3. Режим и эффект -->
+  <section class="screen" id="screen-studio" hidden>
+    <div class="preview" id="preview"></div>
+    <p class="hint" id="preview-note">Превью плоское — объём появится после обработки</p>
+    <div class="row" role="radiogroup" aria-label="Режим">
+      <button id="mode-flat" class="selected" data-mode="flat" role="radio" aria-checked="true">Плоский</button>
+      <button id="mode-volumetric" data-mode="volumetric" role="radio" aria-checked="false">Объёмный</button>
+    </div>
+    <p class="hint">объёмный интереснее, если друг будет ходить вокруг</p>
+    <div class="effects" id="effects" role="radiogroup" aria-label="Эффект"></div>
+    <div class="knobs" id="knobs"></div>
+    <label class="field">Срок жизни ссылки
+      <select id="lifetime">
+        <option value="days_7" selected>7 дней</option>
+        <option value="days_30">30 дней</option>
+        <option value="once">Один просмотр</option>
+      </select>
+    </label>
+    <label class="field">Высота в комнате: <span id="height-label">0,42 м</span>
+      <input type="range" id="height" min="0.25" max="0.8" step="0.01" value="0.42" list="height-marks">
+      <datalist id="height-marks"><option value="0.3" label="на стол"></option><option value="0.6" label="на пол"></option></datalist>
+    </label>
+    <p class="error" id="send-error" role="alert"></p>
+    <div class="row">
+      <button id="btn-back">Назад</button>
+      <button class="primary" id="btn-send">Отправить</button>
+    </div>
+  </section>
+
+  <!-- 4. Прогресс, ссылка, QR -->
+  <section class="screen" id="screen-sent" hidden>
+    <h1 id="sent-title">Отправляем…</h1>
+    <div class="progress" aria-hidden="true"><div id="progress-bar"></div></div>
+    <p class="hint" id="progress-text">Загрузка</p>
+    <img id="qr" alt="QR-код ссылки" width="256" height="256" hidden>
+    <div class="link" id="link-box" hidden>
+      <input id="link" readonly aria-label="Ссылка на сообщение">
+      <button id="btn-copy">Копировать</button>
+    </div>
+    <p class="hint" id="link-hint" hidden>Ссылку можно отправить уже сейчас — друг увидит экран ожидания, пока сообщение готовится</p>
+    <p class="error" id="sent-error" role="alert"></p>
+    <div class="row">
+      <button id="btn-share" hidden>Поделиться</button>
+      <button id="btn-new">Записать ещё</button>
+    </div>
+  </section>
+
+  <script type="module" src="./sender/main.ts"></script>
+</body>
+</html>

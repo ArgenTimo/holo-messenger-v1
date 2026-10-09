@@ -23,7 +23,7 @@ describe('S1 API', () => {
     expect(r.status).toBe(202)
     expect(r.ms).toBeLessThan(1500)
     expect(r.json.status).toBe('queued')
-    expect(r.json.id).toMatch(/^m_[0-9a-f]{8}$/)
+    expect(r.json.id).toMatch(/^m_[0-9a-f]{16}$/)
     expect(r.json.token).toMatch(TOKEN)
     expect(r.json.url).toBe(`https://${lanAddress()}:${new URL(s.base).port}/m/${r.json.token}`)
     expect(r.json.qr_url).toBe(`/api/v1/messages/${r.json.id}/qr`)

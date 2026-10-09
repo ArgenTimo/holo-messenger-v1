@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { run, probe, probeArgs } from './ffmpeg'
-import { sniffContainer, untrustedInput } from './sniff'
+import { run, probe, probeArgs, measureDuration } from './ffmpeg'
+import { sniffContainer, untrustedInput, untrustedDecodeInput } from './sniff'
 import { BoxSegmentation, FlatDepth } from './stubs'
 import type { DepthProvider, MaskSource, SegmentationProvider, ClipInfo } from './providers'
 import {
@@ -66,15 +66,16 @@ export async function processMessage(job: JobInput, onProgress: ProgressFn = () 
     if (!src.video) throw new Error('в файле нет видео')
     if (src.video.width > MAX_SOURCE_SIDE || src.video.height > MAX_SOURCE_SIDE) throw new Error('слишком большое разрешение')
     if (!src.audio) throw new Error('в записи нет звука')
-    if (src.duration < MIN_DURATION_S - 0.25 || src.duration > MAX_DURATION_S + 0.5) {
-      throw new Error(`длительность ${src.duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`)
+    const srcDuration = await measureDuration(input, src, opts)
+    if (srcDuration < MIN_DURATION_S - 0.25 || srcDuration > MAX_DURATION_S + 0.5) {
+      throw new Error(`длительность ${srcDuration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`)
     }
     const normalized = join(work, 'normalized.mp4')
     // -t: заявленной в контейнере длительности не верим, режем декодирование жёстко
-    await run('ffmpeg', [...input, '-t', String(MAX_DURATION_S + 0.5), ...STRIP,
+    await run('ffmpeg', [...untrustedDecodeInput(job.sourcePath, container, MAX_DURATION_S + 0.5), '-t', String(MAX_DURATION_S + 0.5), ...STRIP,
       '-vf', `fps=${ATLAS_FPS},scale=${TILE_WIDTH}:${TILE_HEIGHT}:force_original_aspect_ratio=increase,crop=${TILE_WIDTH}:${TILE_HEIGHT},setsar=1`,
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', ...ATLAS_AUDIO, normalized],
-    { ...opts, onProgress: (t) => onProgress(0.4 * Math.min(1, t / src.duration)) })
+    { ...opts, onProgress: (t) => onProgress(0.4 * Math.min(1, t / srcDuration)) })
     const clip: ClipInfo = { path: normalized, width: TILE_WIDTH, height: TILE_HEIGHT, duration: (await probe(normalized)).duration, workDir: work }
 
     // 2–3. Модели (здесь — заглушки)

@@ -10,6 +10,7 @@ export function newToken(): string {
   return t
 }
 
-export const newId = () => `m_${randomBytes(4).toString('hex')}`
+// 64 бита: по id отдаётся QR, а в QR — токен. 8 hex из примера docs/03 перебираются (см. журнал)
+export const newId = () => `m_${randomBytes(8).toString('hex')}`
 export const newDeleteKey = () => randomBytes(16).toString('base64url')
-export const ID_RE = /^m_[0-9a-f]{8}$/
+export const ID_RE = /^m_[0-9a-f]{16}$/

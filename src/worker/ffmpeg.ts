@@ -40,8 +40,8 @@ export interface ProbeInfo {
 export const probe = (path: string) => probeArgs([path])
 
 /** ffprobe с произвольными аргументами входа (например, явный демуксер для недоверенного файла). */
-export async function probeArgs(input: string[]): Promise<ProbeInfo> {
-  const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...input]))
+export async function probeArgs(input: string[], opts: RunOptions = {}): Promise<ProbeInfo> {
+  const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...input], opts))
   const v = json.streams?.find((s: any) => s.codec_type === 'video')
   const a = json.streams?.find((s: any) => s.codec_type === 'audio')
   const rate = (r?: string) => { const [n, d] = (r ?? '0/1').split('/').map(Number); return d ? n / d : 0 }
@@ -52,4 +52,19 @@ export async function probeArgs(input: string[]): Promise<ProbeInfo> {
     video: v && { width: v.width, height: v.height, codec: v.codec_name, profile: v.profile, pixFmt: v.pix_fmt, fps: rate(v.avg_frame_rate || v.r_frame_rate), duration: v.duration ? Number(v.duration) : undefined, tags: v.tags ?? {} },
     audio: a && { codec: a.codec_name, channels: a.channels, sampleRate: Number(a.sample_rate), bitRate: a.bit_rate ? Number(a.bit_rate) : undefined, tags: a.tags ?? {} },
   }
+}
+
+/**
+ * Длительность, которой можно верить. MediaRecorder в Chrome пишет WebM без длительности в заголовке
+ * (ffprobe отдаёт 0 или N/A) — тогда считаем по последней метке времени пакетов. Только демуксинг, без декодирования.
+ */
+export async function measureDuration(input: string[], info: ProbeInfo, opts: RunOptions = {}): Promise<number> {
+  if (Number.isFinite(info.duration) && info.duration > 0) return info.duration
+  const out = await run('ffprobe', ['-v', 'error', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', ...input], opts)
+  let end = 0
+  for (const line of out.split('\n')) {
+    const [pts, dur] = line.split(',').map(Number)
+    if (Number.isFinite(pts)) end = Math.max(end, pts + (Number.isFinite(dur) ? dur : 0))
+  }
+  return end
 }

@@ -12,7 +12,7 @@ import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
 import { isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
 import { HEIGHT_RANGE, DEFAULT_HEIGHT_M, type Lifetime, type Mode } from '../shared/manifest'
 import { sniffContainer, untrustedInput } from '../worker/sniff'
-import { probeArgs } from '../worker/ffmpeg'
+import { probeArgs, measureDuration } from '../worker/ffmpeg'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
 const CLIENT_DIR = resolve('dist/client')
@@ -65,11 +65,14 @@ export function createApp(cfg: Config) {
     // Тип — по содержимому (docs/09). Ни расширение, ни Content-Type не учитываются.
     const container = sniffContainer(tmp!)
     if (!container) return fail(415, { error: 'неподдерживаемый тип файла: нужен webm или mp4' })
-    const info = await probeArgs(untrustedInput(tmp!, container)).catch(() => undefined)
+    const probeOpts = { signal: AbortSignal.timeout(10_000) }
+    const input = untrustedInput(tmp!, container)
+    const info = await probeArgs(input, probeOpts).catch(() => undefined)
     if (!info?.video) return fail(415, { error: 'файл не читается как видео' })
     if (!info.audio) return fail(422, { errors: ['video: в записи нет звука'] })
-    if (info.duration < MIN_DURATION_S - 0.25 || info.duration > MAX_DURATION_S + 0.5) {
-      return fail(422, { errors: [`video: длительность ${info.duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`] })
+    const duration = await measureDuration(input, info, probeOpts).catch(() => 0)
+    if (duration < MIN_DURATION_S - 0.25 || duration > MAX_DURATION_S + 0.5) {
+      return fail(422, { errors: [`video: длительность ${duration.toFixed(1)} с, допустимо ${MIN_DURATION_S}–${MAX_DURATION_S} с`] })
     }
 
     let token = newToken()
