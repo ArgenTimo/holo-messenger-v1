@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path'
 import { run } from '../worker/ffmpeg'
 import { TILE_WIDTH, TILE_HEIGHT } from '../shared/manifest'
 
-export const CARD = { w: 1200, h: 630 }
+/** version — в имени кеша: сменили рисунок — карточки перерисуются */
+export const CARD = { w: 1200, h: 630, version: 2 }
 const SIL_H = 560
 const SIL_W = 2 * Math.round((TILE_WIDTH * SIL_H) / TILE_HEIGHT / 2)
 const BG = '0x07090d'
@@ -44,7 +45,9 @@ export function silhouetteCard(atlas: string, out: string, opts: { atSeconds: nu
     '-f', 'lavfi', '-i', `color=c=${t1}:s=${CW}x${CH}`,
     '-f', 'lavfi', '-i', `color=c=black:s=${CW}x${CH}`,
     '-filter_complex',
-    `[0:v]crop=${TILE_WIDTH}:${TILE_HEIGHT}:${TILE_WIDTH}:0,scale=${SIL_W}:${SIL_H},format=gray,split=2[m1][m2];` +
+    // края кадра режут плечи крупного плана в прямоугольник — гасим силуэт к бокам и низу, он растворяется в свете проектора
+    `[0:v]crop=${TILE_WIDTH}:${TILE_HEIGHT}:${TILE_WIDTH}:0,scale=${SIL_W}:${SIL_H},format=gray[raw];` +
+    `[raw]geq=lum='lum(X,Y)*min(1,min(X,W-1-X)/(W*0.22))*min(1,(H-1-Y)/(H*0.3))',split=2[m1][m2];` +
     `[m2]gblur=sigma=22,lut=y='min(255,val*2)'[mg];` +
     `[3:v][mg]alphamerge,format=rgba[glow];[2:v][m1]alphamerge,format=rgba[sil];` +
     // диск проектора: светящийся эллипс

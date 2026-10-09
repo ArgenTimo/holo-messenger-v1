@@ -419,7 +419,7 @@ export function createApp(cfg: Config) {
       else {
         const m = JSON.parse(readFileSync(join(store.bundleDir(r.id), 'manifest.json'), 'utf8'))
         const p = r.effect.params
-        file = await silhouetteCard(join(store.bundleDir(r.id), 'atlas.mp4'), join(store.bundleDir(r.id), `card-${r.effect.id}.png`),
+        file = await silhouetteCard(join(store.bundleDir(r.id), 'atlas.mp4'), join(store.bundleDir(r.id), `card-${CARD.version}-${r.effect.id}.png`),
           { atSeconds: Math.min(2, (m.duration_ms ?? 2000) / 2000), tint: p.tint, tint2: p.tint2 })
       }
       res.sendFile(file, { dotfiles: 'allow', headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' } })
