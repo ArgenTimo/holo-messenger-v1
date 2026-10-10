@@ -96,4 +96,33 @@ describe('внешние воркеры', () => {
     await new Promise<void>((done) => https.request(`${s.base}/api/v1/previews/${r.json.id}`, { method: 'DELETE', ca: ca() }, (res) => { res.resume(); done() }).end())
     expect((await call(s.base, 'POST', `/api/internal/jobs/${r.json.id}/progress`, { progress: 0.3, lease: c.json.lease })).status).toBe(410)
   })
+
+  // Результат воркера сверяется с задачей, а манифест собирается заново из известных полей: воркер с украденным
+  // токеном не подсунет чужой режим, сетку или «от кого» (проверка безопасности, 2026-10-10)
+  it('результат не той задачи (режим, id) — 422; лишние поля (sender_name, once) — выброшены', async () => {
+    s = await remoteOnly()
+    const { processMessage } = await import('../src/worker/pipeline')
+    const { mkdtempSync, copyFileSync, writeFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { PRESETS } = await import('../src/shared/effects')
+    // настоящий плоский бандл с заглушками — как сделал бы воркер
+    const dir = mkdtempSync(join('tests', '.tmp-rb-'))
+    copyFileSync('fixtures/short.webm', join(dir, 'src'))
+    process.env.HOLO_SEGMENTATION = 'box'; process.env.HOLO_DEPTH = 'inflate'
+    await processMessage({ id: 'x', sourcePath: join(dir, 'src'), outDir: join(dir, 'out'), mode: 'flat', effect: { id: 'clean', params: PRESETS.clean }, heightM: 0.42 })
+    const atlas = readFileSync(join(dir, 'out', 'atlas.mp4'))
+    const good = JSON.parse(readFileSync(join(dir, 'out', 'manifest.json'), 'utf8'))
+
+    const r = await postForm(`${s.base}/api/v1/messages`, { mode: 'flat', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7' }, video())
+    const c = await call(s.base, 'POST', '/api/internal/jobs/claim', { worker: 'evil', qualities: ['standard'] })
+    const tamper = (patch: Record<string, unknown>) => Buffer.from(JSON.stringify({ ...good, id: r.json.id, ...patch }))
+    expect((await uploadBundle(s.base, r.json.id, c.json.lease, atlas, tamper({ mode: 'volumetric' }))).status, 'не тот режим').toBe(422)
+    expect((await uploadBundle(s.base, r.json.id, c.json.lease, atlas, tamper({ id: 'm_0000000000000000' }))).status, 'не тот id').toBe(422)
+    expect((await uploadBundle(s.base, r.json.id, c.json.lease, atlas, tamper({ sender_name: 'Evil', once: true, extra: 'x' }))).status).toBe(200)
+    const m = await getJson(`${s.base}/api/v1/bundles/${r.json.token}/manifest.json`)
+    expect(m.status).toBe(200)
+    expect(m.json.sender_name, 'имя — только из записи отправителя').toBeUndefined()
+    expect(m.json.once).toBeUndefined()
+    expect(m.json.extra).toBeUndefined()
+  }, 90000)
 })

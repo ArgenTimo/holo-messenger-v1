@@ -4,15 +4,42 @@
 // Доступ — по токену воркера (HOLO_WORKER_TOKENS). Результат проверяется как любой бандл (validateBundle).
 import express from 'express'
 import multer from 'multer'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { timingSafeEqual } from 'node:crypto'
 import type { Queue } from './queue'
-import type { Store } from './store'
-import { isQuality, type Quality } from '../shared/quality'
+import type { Store, MessageRecord } from './store'
+import { isQuality, QUALITY, type Quality } from '../shared/quality'
+import { parseManifest, type Manifest } from '../shared/manifest'
 import { validateBundle } from '../worker/validate-bundle'
 import { ID_RE } from './tokens'
 import { bearer } from './api-v2'
+
+/**
+ * Манифест от воркера → тот же манифест, но только из полей формата (docs/03) и сверенный с задачей.
+ * Поля, которые задаёт отправитель (эффект, высота, форма, имя, once), сервер всё равно ставит из записи при выдаче.
+ * Возвращает причину отказа или undefined.
+ */
+function rebuildManifest(path: string, rec: MessageRecord): string | undefined {
+  let m: Manifest
+  try { m = parseManifest(JSON.parse(readFileSync(path, 'utf8'))) } catch (e) { return (e as Error).message }
+  if (m.id !== rec.id) return 'id'
+  if (m.mode !== rec.mode) return 'mode'
+  const grid = QUALITY[rec.quality ?? 'standard'].grid
+  if (rec.mode === 'volumetric' && (m.geometry.grid_w !== grid[0] || m.geometry.grid_h !== grid[1])) return 'geometry.grid'
+  const g = m.geometry
+  const clean = {
+    version: m.version, id: m.id, mode: m.mode, duration_ms: m.duration_ms,
+    atlas: { url: m.atlas.url, tile_width: m.atlas.tile_width, tile_height: m.atlas.tile_height, layout: m.atlas.layout, fps: m.atlas.fps },
+    geometry: { grid_w: g.grid_w, grid_h: g.grid_h, near_m: g.near_m, far_m: g.far_m, world_height_m: g.world_height_m, depth_scale: g.depth_scale },
+    effect: rec.effect,
+    projector: { style: m.projector.style, radius_m: m.projector.radius_m, spin_rpm: m.projector.spin_rpm, cone_opacity: m.projector.cone_opacity },
+    audio: { ref_distance_m: m.audio.ref_distance_m, rolloff: m.audio.rolloff, max_distance_m: m.audio.max_distance_m },
+    playback: { loop: m.playback.loop, autostart: m.playback.autostart },
+  }
+  writeFileSync(path, JSON.stringify(clean, null, 2))
+  return undefined
+}
 
 export function registerInternal(app: express.Express, d: { tokens: string[]; queue: Queue; store: Store; leaseMs: number; tmpDir: string; maxBundleMb: number }) {
   const { queue, store } = d
@@ -81,6 +108,9 @@ export function registerInternal(app: express.Express, d: { tokens: string[]; qu
         renameSync(manifest.path, join(dir, 'manifest.json'))
         const errors = await validateBundle(dir).catch((e) => [String((e as Error).message)])
         if (errors.length) { rmSync(dir, { recursive: true, force: true }); return void res.status(422).json({ error: 'бандл не прошёл проверку', code: 'invalid', errors: errors.slice(0, 10) }) }
+        // сверка с задачей и манифест заново — только известные поля: воркер не подсунет чужой режим, сетку, «от кого»
+        const why = rebuildManifest(join(dir, 'manifest.json'), store.read(id)!)
+        if (why) { rmSync(dir, { recursive: true, force: true }); return void res.status(422).json({ error: `результат не этой задачи: ${why}`, code: 'invalid' }) }
         if (!queue.owns(id, lease)) { rmSync(dir, { recursive: true, force: true }); return void res.status(409).json({ error: 'аренда истекла', code: 'stolen' }) }
         rmSync(store.bundleDir(id), { recursive: true, force: true })
         renameSync(dir, store.bundleDir(id))

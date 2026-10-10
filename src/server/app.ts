@@ -431,6 +431,9 @@ export function createApp(cfg: Config) {
     manifest.geometry.lift_m = r.lift_m ?? 0
     manifest.shape = r.shape ?? 'silhouette'
     manifest.shape_view = r.shape_view ?? DEFAULT_SHAPE_VIEW
+    // поля отправителя — только из записи, что бы ни лежало в файле
+    delete manifest.sender_name
+    delete manifest.once
     if (r.sender_name) manifest.sender_name = r.sender_name // необязательное поле: заставка «Голограмма от …»
     if (r.lifetime === 'once') manifest.once = true // получатель должен знать, что сообщение исчезнет
     const body = JSON.stringify(manifest)
