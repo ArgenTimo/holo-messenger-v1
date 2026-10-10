@@ -49,7 +49,7 @@ describe('качество объёма', () => {
     expect(us).toMatch(/^segment .*HOLO_DEPTH_ULTRA=1/)
     expect(md).not.toContain('HOLO_DEPTH_ULTRA=1')
     expect(ms).not.toContain('HOLO_DEPTH_ULTRA=1')
-  })
+  }, 120_000) // запасной путь вырезки — настоящая RVM на процессоре; под нагрузкой дольше 30 с
 
   it('видеокарта занята другой программой (не хватило памяти) — запасной путь, а не провал', async () => {
     const dir = mkdtempSync(join('tests/.tmp', 'q-'))
