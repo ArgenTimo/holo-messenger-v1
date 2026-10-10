@@ -104,17 +104,33 @@ export function createApp(cfg: Config) {
   const ultraLimit = new RateLimiter({ hour: L.ultraDay, day: L.ultraDay })
   const jobOwner = new Map<string, string>() // id обработки → адрес, только в памяти
   /** Можно ли этому адресу ещё одно сообщение/черновик. Нельзя — 429 уже отправлен, вернёт null. */
+  // Места под задачи, которые ещё не в очереди: между проверкой и постановкой в очередь — проверка видео (ffprobe),
+  // и одновременные запросы иначе проходили все (проверка безопасности, 2026-10-10). Место берётся в gate,
+  // отдаётся, когда задача встала в очередь (её считает очередь) или запрос закончился.
+  interface Slot { addr: string; ultra: boolean }
+  const slots = new Set<Slot>()
+  const holdSlot = (req: express.Request, slot: Slot) => {
+    slots.add(slot)
+    req.res!.locals.slot = slot
+    req.res!.once('close', () => slots.delete(slot))
+  }
+  /** Задача встала в очередь — дальше её считает очередь, место не нужно */
+  const releaseSlot = (res: express.Response) => { slots.delete(res.locals.slot) }
+
   function gate(req: express.Request, fail: Fail, kind: 'message' | 'draft', makesJob: boolean, ultra = false): string | null {
     // «Ультра» держит единственную очередь GPU до получаса: на сервере одна за раз — для всех, и для своей сети
-    if (makesJob && ultra && queue.ultraCount() >= 1) {
+    if (makesJob && ultra && queue.ultraCount() + [...slots].filter((s) => s.ultra).length >= 1) {
       fail(429, { error: 'сейчас уже считается «Ультра» — попробуйте позже или выберите «Максимум»', code: 'ultra_busy' })
       return null
     }
     const ip = clientAddress(req.socket.remoteAddress, req.get('x-forwarded-for'))
-    if (!L.lan && isPrivateAddress(ip)) return ip
+    if (!L.lan && isPrivateAddress(ip)) {
+      if (makesJob) holdSlot(req, { addr: ip, ultra })
+      return ip
+    }
     const addr = limitKey(ip)
     if (makesJob) {
-      let active = 0
+      let active = [...slots].filter((s) => s.addr === addr).length
       for (const [id, a] of jobOwner) if (a === addr) { if (queue.isBusy(id)) active++; else jobOwner.delete(id) }
       if (active >= L.active) { fail(429, { error: 'уже обрабатываются ваши сообщения — дождитесь их', code: 'busy' }); return null }
     }
@@ -130,6 +146,7 @@ export function createApp(cfg: Config) {
       ;(fail as FailWithHeaders)(429, { error: `слишком много с вашего адреса — попробуйте через ${Math.ceil(r.retryAfterS / 60)} мин`, code: 'rate_limited', retry_after_s: r.retryAfterS }, { 'Retry-After': String(r.retryAfterS) })
       return null
     }
+    if (makesJob) holdSlot(req, { addr, ultra })
     return addr
   }
 
@@ -272,6 +289,7 @@ export function createApp(cfg: Config) {
     store.write(rec)
     queue.push(rec.id)
     jobOwner.set(rec.id, addr)
+    releaseSlot(res)
     sent(res, rec)
   }, 'message'))
 
@@ -295,6 +313,7 @@ export function createApp(cfg: Config) {
     store.write(rec)
     queue.push(rec.id)
     jobOwner.set(rec.id, addr)
+    releaseSlot(res)
     res.status(202).json({ id: rec.id, status: rec.status })
   }, 'draft'))
 

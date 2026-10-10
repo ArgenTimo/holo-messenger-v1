@@ -31,6 +31,21 @@ describe('«Ультра» не забирает сервис', () => {
     expect((await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'max' }, video())).status).toBe(202)
   }, 60000)
 
+  // гонка: проверка была при входе, а в очередь задача встаёт после проверки видео (ffprobe) —
+  // одновременные запросы проходили оба (проверка безопасности, 2026-10-10)
+  it('одновременные запросы «Ультра» — проходит ровно один', async () => {
+    s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_WORKER_DELAY_MS: '20000' })
+    const rs = await Promise.all(Array.from({ length: 4 }, () => postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'ultra' }, video())))
+    expect(rs.map((r) => r.status).sort()).toEqual([202, 429, 429, 429])
+  }, 60000)
+
+  it('одновременные черновики с адреса — не больше лимита одновременных обработок', async () => {
+    s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_LIMIT_LAN: '1', HOLO_LIMIT_ACTIVE: '2', HOLO_WORKER_DELAY_MS: '20000' })
+    const rs = await Promise.all(Array.from({ length: 5 }, () => postForm(`${s.base}/api/v1/previews`, { mode: 'flat' }, video())))
+    expect(rs.filter((r) => r.status === 202)).toHaveLength(2)
+    expect(rs.filter((r) => r.status === 429).every((r) => r.json.code === 'busy')).toBe(true)
+  }, 60000)
+
   it('с одного адреса — не больше 3 «Ультра» в сутки', async () => {
     s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_LIMIT_LAN: '1', HOLO_LIMIT_ACTIVE: '10', HOLO_LIMIT_ULTRA_DAY: '2' })
     for (let i = 0; i < 2; i++) {
