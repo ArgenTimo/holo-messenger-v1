@@ -378,6 +378,7 @@ export function createApp(cfg: Config) {
     manifest.shape = r.shape ?? 'silhouette'
     manifest.shape_view = r.shape_view ?? DEFAULT_SHAPE_VIEW
     if (r.sender_name) manifest.sender_name = r.sender_name // необязательное поле: заставка «Голограмма от …»
+    if (r.lifetime === 'once') manifest.once = true // получатель должен знать, что сообщение исчезнет
     const body = JSON.stringify(manifest)
     res.set('Cache-Control', cache)
     res.set('ETag', `"${createHash('sha256').update(body).digest('hex').slice(0, 16)}"`)

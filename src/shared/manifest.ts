@@ -44,6 +44,8 @@ export interface Manifest {
   shape_view?: ShapeView
   /** имя отправителя, если указал (2026-10-09): заставка «Голограмма от …». Необязательное поле */
   sender_name?: string
+  /** одноразовое (2026-10-10): заставка предупреждает, что исчезнет через час после просмотра. Необязательное поле */
+  once?: boolean
 }
 
 export const DEFAULT_GEOMETRY = { grid_w: 128, grid_h: 228, depth_scale: 0.35 }
@@ -92,6 +94,7 @@ export function parseManifest(raw: unknown): Manifest {
   const sv = m.shape_view
   if (sv !== undefined && !(sv && num(sv.x) && num(sv.y) && num(sv.zoom) && Math.abs(sv.x) <= 0.5 && Math.abs(sv.y) <= 0.5 && sv.zoom >= 1 && sv.zoom <= 3)) errors.push('shape_view')
   if (m.sender_name !== undefined && !(typeof m.sender_name === 'string' && m.sender_name.length <= 40)) errors.push('sender_name')
+  if (m.once !== undefined && typeof m.once !== 'boolean') errors.push('once')
   if (errors.length) throw new Error(`манифест: неверные поля ${errors.join(', ')}`)
   return m as Manifest
 }

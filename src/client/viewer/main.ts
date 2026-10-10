@@ -478,6 +478,7 @@ async function main() {
   }
   bindPanel()
   splash('view.loaded', { progress: 1 })
+  $('splash-once').hidden = !manifest.once
   // «Голограмма от Анны» — если отправитель назвался; текстом, не разметкой
   if (manifest.sender_name) {
     const name = manifest.sender_name

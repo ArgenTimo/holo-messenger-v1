@@ -21,8 +21,8 @@ export interface Studio {
 }
 
 
-export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsEl: HTMLElement, onChange: (id: EffectId, knobs: StudioKnobs) => void): Studio {
-  let effectId: EffectId = DEFAULT_EFFECT
+export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsEl: HTMLElement, onChange: (id: EffectId, knobs: StudioKnobs) => void, initialEffect: EffectId = DEFAULT_EFFECT): Studio {
+  let effectId: EffectId = initialEffect
   const knobs: StudioKnobs = { ...NEUTRAL_KNOBS }
   let heightM = DEFAULT_HEIGHT_M
   let frameZoom = 0

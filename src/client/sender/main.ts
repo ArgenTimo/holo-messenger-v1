@@ -1,13 +1,13 @@
 import '../net' // первым: заголовок для ngrok на всех запросах
 import { CircleRecorder, MIN_S, MAX_S, openCamera, NoAudioError, type Recording } from './recorder'
-import { DEFAULT_EFFECT, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
+import { DEFAULT_EFFECT, NEUTRAL_KNOBS, applyKnobs, isEffectId, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { setupStudio, type Studio } from './studio'
 import { scanlineProbe } from '../scene/scanline-probe'
 import * as voiceFx from '../audio/voice-fx'
 import { VolumePreview } from '../scene/volume-preview'
-import { parseManifest, SHAPES, DEFAULT_SHAPE_VIEW, type Manifest, type Shape, type ShapeView } from '../../shared/manifest'
+import { parseManifest, SHAPES, DEFAULT_SHAPE_VIEW, isShape, type Manifest, type Shape, type ShapeView } from '../../shared/manifest'
 import { clampShapeView } from '../../shared/shape-view'
-import { QUALITIES, QUALITY, type Quality } from '../../shared/quality'
+import { QUALITIES, QUALITY, isQuality, type Quality } from '../../shared/quality'
 import { t, num, lang, setText, setAria, setRaw, applyDom, onLang, type I18nKey } from '../i18n'
 import { initTheme, mountPrefs } from '../ui/prefs'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../../shared/limits'
@@ -17,6 +17,9 @@ applyDom()
 mountPrefs(document.getElementById('prefs')!)
 
 /** Причина отказа сервера — на языке человека: по коду, иначе как прислал сервер */
+/** fetch без сети падает TypeError («Failed to fetch», «Load failed» у Safari) — человеку нужен не он */
+const isNetworkError = (e: unknown) => e instanceof TypeError || !navigator.onLine
+
 function reasonText(body: { reason_code?: string; reason?: string; code?: string; errors?: string[]; error?: string; retry_after_s?: number }, status?: number): string {
   const code = body.reason_code ?? body.code
   if (code === 'rate_limited') return t('reason.rate_limited', { min: Math.max(1, Math.ceil((body.retry_after_s ?? 60) / 60)) })
@@ -28,12 +31,24 @@ const REASONS: Record<string, true> = Object.fromEntries(['no_audio', 'not_video
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
+// Студия помнит выбор между заходами (на этом устройстве): эффект, форма, срок ссылки, качество.
+// Режим не помнится — «объёмный» запускал бы пересчёт на GPU на каждую новую запись; «Ультра» — тоже (до получаса).
+const STUDIO_PREFS = 'holo.studio'
+const saved: { effect?: string; shape?: string; lifetime?: string; quality?: string } = (() => {
+  try { return JSON.parse(localStorage.getItem(STUDIO_PREFS) ?? '{}') ?? {} } catch { return {} }
+})()
+const remember = (patch: typeof saved) => {
+  Object.assign(saved, patch)
+  try { localStorage.setItem(STUDIO_PREFS, JSON.stringify(saved)) } catch { /* приватный режим — не запомним */ }
+}
+const LIFETIMES = ['days_7', 'days_30', 'once']
+
 const state = {
   facing: 'user' as 'user' | 'environment',
   stream: undefined as MediaStream | undefined,
   recording: undefined as Recording | undefined,
   mode: 'flat' as 'flat' | 'volumetric',
-  effectId: DEFAULT_EFFECT as EffectId,
+  effectId: (isEffectId(saved.effect) ? saved.effect : DEFAULT_EFFECT) as EffectId,
   knobs: { ...NEUTRAL_KNOBS } as StudioKnobs,
   shape: 'silhouette' as Shape,
   shapeView: { ...DEFAULT_SHAPE_VIEW } as ShapeView,
@@ -42,7 +57,7 @@ const state = {
   /** Черновики на сервере для текущей записи — по режиму. Готовый черновик и уходит при отправке */
   /** ключ — режим, у объёмного ещё и качество: каждый пересчёт помнится */
   drafts: {} as Record<string, Draft>,
-  quality: 'standard' as Quality,
+  quality: (isQuality(saved.quality) && !QUALITY[saved.quality].ultra ? saved.quality : 'standard') as Quality,
 }
 type Mode = 'flat' | 'volumetric'
 interface Draft { mode: Mode; quality: Quality; blob: Blob; id?: string; status: 'uploading' | 'processing' | 'ready' | 'failed'; reason?: string; atlasUrl?: string; manifest?: Manifest }
@@ -179,7 +194,7 @@ $('btn-next').onclick = () => {
   if (!state.recording) return
   recorded.pause()
   show('studio')
-  studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs; volume?.setEffect(currentEffect()) })
+  studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs; remember({ effect: id }); volume?.setEffect(currentEffect()) }, state.effectId)
   setPreviewPaused(false) // в студию — всегда с движением
   studio.setSource(state.recording.blob, state.facing === 'user')
   studio.setHeight(Number($<HTMLInputElement>('height').value))
@@ -203,6 +218,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
 // ---------------- форма плоского сообщения ----------------
 function selectShape(shape: Shape) {
   state.shape = shape
+  remember({ shape })
   for (const b of document.querySelectorAll<HTMLButtonElement>('#shapes [data-shape]')) {
     const on = b.dataset.shape === shape
     b.classList.toggle('selected', on)
@@ -259,7 +275,7 @@ for (const s of SHAPES) {
   b.onclick = () => selectShape(s)
   $('shapes').append(b)
 }
-selectShape('silhouette')
+selectShape(isShape(saved.shape) ? saved.shape : 'silhouette')
 
 // ---------------- качество объёма (эксперимент) ----------------
 const minutes = (q: Quality) => num(QUALITY[q].minutes, Number.isInteger(QUALITY[q].minutes) ? 0 : 1)
@@ -273,7 +289,7 @@ for (const q of QUALITIES) {
   if (QUALITY[q].upToMinutes) setText(hint, 'quality.upTo', { m: num(QUALITY[q].upToMinutes!) })
   else setText(hint, 'quality.minutes', { m: minutes(q) })
   b.append(label, hint)
-  b.onclick = () => { if (state.quality !== q) { state.quality = q; renderQuality(); void showMode() } }
+  b.onclick = () => { if (state.quality !== q) { state.quality = q; remember({ quality: q }); renderQuality(); void showMode() } }
   $('quality-buttons').append(b)
 }
 async function renderQuality() {
@@ -395,7 +411,7 @@ async function buildDraft(rec: Recording, mode: Mode) {
   } catch (e) {
     if (stale()) return
     draft.status = 'failed'
-    draft.reason = (e as Error).message
+    draft.reason = isNetworkError(e) ? t('reason.network') : (e as Error).message
     if (current()) draftProgress(mode, 0, { raw: `${t(DRAFT_TEXT[mode].failed)}: ${draft.reason}` })
   }
 }
@@ -474,7 +490,8 @@ $('btn-send').onclick = async () => {
     await pollStatus(body.id)
   } catch (e) {
     setText($('sent-title'), 'sent.failed')
-    setRaw($('sent-error'), (e as Error).message)
+    if (isNetworkError(e)) setText($('sent-error'), 'reason.network')
+    else setRaw($('sent-error'), (e as Error).message)
   } finally {
     btn.disabled = false
   }
@@ -534,6 +551,13 @@ $('btn-copy').onclick = async () => {
 }
 $('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), text: shareText(), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
 $('btn-new').onclick = () => { location.href = '/' }
+
+// срок ссылки — тоже запоминается
+{
+  const el = $<HTMLSelectElement>('lifetime')
+  if (saved.lifetime && LIFETIMES.includes(saved.lifetime)) el.value = saved.lifetime
+  el.onchange = () => remember({ lifetime: el.value })
+}
 
 // имя отправителя — запоминается на этом устройстве (localStorage может быть недоступен — тогда просто не запомним)
 {
