@@ -41,6 +41,15 @@
     <div class="progress" aria-hidden="true"><div id="splash-progress"></div></div>
     <p class="hint" id="splash-once" data-i18n="view.onceHint" hidden>Одноразовое сообщение: исчезнет через час после просмотра</p>
     <button class="primary" id="btn-view" disabled data-i18n="view.view">Посмотреть сообщение</button>
+    <!-- приложение в магазинах (docs/mobile/05): без ссылок и сразу в AR; пока магазинов нет — скрыто -->
+    <div class="app-promo" id="app-promo" hidden>
+      <p class="hint" data-i18n="app.promo">В приложении — без ссылок, голограмма сразу в AR</p>
+      <div class="row">
+        <a class="button primary" id="app-open" hidden data-i18n="app.open">Открыть в приложении</a>
+        <a class="button" id="app-ios" target="_blank" rel="noopener noreferrer" hidden>App Store</a>
+        <a class="button" id="app-android" target="_blank" rel="noopener noreferrer" hidden>Google Play</a>
+      </div>
+    </div>
     <a class="reply-link" id="splash-reply" href="/?reply=1" hidden data-i18n="view.recordOwn">Записать своё сообщение</a>
   </section>
 

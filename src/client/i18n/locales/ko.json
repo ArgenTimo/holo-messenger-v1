@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "이 브라우저는 AR에서 카메라 화면을 제공하지 않습니다. AR을 종료하고 ‘카메라’를 켜면 녹화할 수 있습니다.",
   "demo.notStarted": "녹화가 시작되지 않았습니다",
   "demo.cameraFailed": "카메라를 열지 못했습니다",
-  "demo.cameraAllow": "브라우저 설정에서 카메라 접근을 허용하세요."
+  "demo.cameraAllow": "브라우저 설정에서 카메라 접근을 허용하세요.",
+  "app.promo": "앱에서는 링크 없이 홀로그램이 바로 AR로",
+  "app.open": "앱에서 열기"
 }

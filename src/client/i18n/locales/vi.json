@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "Trình duyệt này không cung cấp hình ảnh camera trong AR. Hãy thoát AR và bật “Camera” — ở đó có thể quay được.",
   "demo.notStarted": "Không bắt đầu quay được",
   "demo.cameraFailed": "Không mở được camera",
-  "demo.cameraAllow": "Hãy cho phép truy cập camera trong cài đặt trình duyệt."
+  "demo.cameraAllow": "Hãy cho phép truy cập camera trong cài đặt trình duyệt.",
+  "app.promo": "Trong ứng dụng — không cần liên kết, hologram hiện thẳng trong AR",
+  "app.open": "Mở trong ứng dụng"
 }

@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "Questo browser non fornisce l'immagine della fotocamera in AR. Esci dall'AR e attiva «Fotocamera» — lì la registrazione funziona.",
   "demo.notStarted": "La registrazione non è partita",
   "demo.cameraFailed": "La fotocamera non si è aperta",
-  "demo.cameraAllow": "Consenti l'accesso alla fotocamera nelle impostazioni del browser."
+  "demo.cameraAllow": "Consenti l'accesso alla fotocamera nelle impostazioni del browser.",
+  "app.promo": "Nell'app — niente link, l'ologramma va diretto in AR",
+  "app.open": "Apri nell'app"
 }

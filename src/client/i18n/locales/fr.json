@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "Ce navigateur ne fournit pas l'image de la caméra en AR. Quittez l'AR et activez « Caméra » — l'enregistrement y fonctionne.",
   "demo.notStarted": "L'enregistrement n'a pas démarré",
   "demo.cameraFailed": "La caméra ne s'est pas ouverte",
-  "demo.cameraAllow": "Autorisez l'accès à la caméra dans les réglages du navigateur."
+  "demo.cameraAllow": "Autorisez l'accès à la caméra dans les réglages du navigateur.",
+  "app.promo": "Dans l'appli — sans liens, l'hologramme s'affiche directement en AR",
+  "app.open": "Ouvrir dans l'appli"
 }

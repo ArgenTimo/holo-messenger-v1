@@ -11,6 +11,12 @@ import { Queue, CANCELLED } from './queue'
 import { sweep, isExpired, expire } from './lifecycle'
 import { RateLimiter, clientAddress, isPrivateAddress, limitKey } from './limits'
 import { CARD, silhouetteCard, genericCard } from './card'
+import { Accounts } from './accounts'
+import { Entitlements } from './entitlements'
+import { makeVerifier } from './store-verify'
+import { registerV2, bearer } from './api-v2'
+import { productsFor, type Feature } from '../shared/catalog'
+import { timingSafeEqual } from 'node:crypto'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
 import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
 import { DEFAULT_EFFECT, PRESETS, isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
@@ -42,6 +48,9 @@ const NOT_FOUND_CSS = `:root{--bg:#07090d;--text:#eef3f8;--muted:#8d99a8;--accen
 export function createApp(cfg: Config) {
   const store = new Store(cfg.storage)
   const queue = new Queue(store, cfg.workerDelayMs)
+  // аккаунты и права — основа мобильного приложения (docs/mobile); веб работает и без аккаунта
+  const accounts = new Accounts(cfg.storage)
+  const ents = new Entitlements(cfg.storage)
   queue.recover()
   // Жизнь данных (docs/09): уборка при старте и раз в 10 минут; идущую обработку не трогаем
   const tidy = () => {
@@ -66,6 +75,36 @@ export function createApp(cfg: Config) {
   app.set('etag', false)
   // страницы — одним файлом ~650 КБ (vite.config.ts): по мобильной сети — сжатыми; видео не сжимается (не текст)
   app.use(compression())
+  registerV2(app, {
+    cfg: { adminToken: cfg.adminToken, referralGrant: cfg.referralGrant, referralMax: cfg.referralMax, accountsPerHour: cfg.accountsPerHour, limitLan: cfg.limits.lan },
+    accounts, ents, verifier: makeVerifier(cfg.storeVerifier),
+  })
+
+  /** Права: при включённой монетизации закрытое — 402 locked с тем, что открывает (docs/mobile/06). Проверка — здесь, не в интерфейсе */
+  function lockedOrNull(req: express.Request, want: Feature[]): Feature[] {
+    if (cfg.monetization !== 'on') return []
+    const acc = accounts.byToken(bearer(req))
+    return want.filter((f) => !ents.has(acc?.id, f))
+  }
+  function failLocked(fail: Fail, features: Feature[]) {
+    fail(402, { error: 'закрыто: нужна покупка или выдача', code: 'locked', features, products: [...new Set(features.flatMap(productsFor))] })
+  }
+  const A = cfg.app
+  /** Приложение в магазинах: баннер iOS (сам предлагает установить/открыть) и данные для кнопок на заставке */
+  function appMeta(token: string, esc: (x: string) => string): string {
+    if (!A.iosUrl && !A.androidUrl) return ''
+    const url = `${cfg.publicBaseUrl}/m/${token}`
+    return (A.iosId ? `<meta name="apple-itunes-app" content="app-id=${esc(A.iosId)}, app-argument=${esc(url)}">` : '') +
+      `<meta name="holo-app" content="${esc(JSON.stringify({ ios: A.iosUrl, android: A.androidUrl, androidPackage: A.androidPackage }))}">`
+  }
+
+  /** Автор смотрит своё сколько угодно: once одноразовое только для получателя (docs/mobile/01) */
+  function isAuthor(req: express.Request, r: MessageRecord): boolean {
+    const key = req.get('x-holo-author') ?? ''
+    if (key && key.length === r.delete_key.length && timingSafeEqual(Buffer.from(key), Buffer.from(r.delete_key))) return true
+    const acc = accounts.byToken(bearer(req))
+    return !!acc && acc.id === r.author_account
+  }
 
   // GPU для моделей: проверяется при старте; без неё сообщения собираются на запасном пути
   let gpu: boolean | 'не проверялось' = 'не проверялось'
@@ -234,7 +273,7 @@ export function createApp(cfg: Config) {
     return true
   }
 
-  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean; lang?: Lang; sender_name?: string }): MessageRecord {
+  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean; lang?: Lang; sender_name?: string; author_account?: string }): MessageRecord {
     let token = newToken()
     while (store.tokenTaken(token)) token = newToken()
     return { id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0, created_at: new Date().toISOString(), views: 0, ...fields }
@@ -270,6 +309,12 @@ export function createApp(cfg: Config) {
     // качество считается при обработке: у публикации черновика оно уже выбрано при его создании
     const quality = b.preview_id === undefined ? parseQuality(b, errors) : undefined
     const frame_zoom = b.preview_id === undefined ? parseFrameZoom(b, errors) : undefined
+    if (!errors.length) {
+      const locked = lockedOrNull(req, [`effect:${b.effect_id}` as Feature, ...(quality ? [`quality:${quality}` as Feature] : [])])
+      if (locked.length) return failLocked(fail, locked)
+    }
+    const author = accounts.byToken(bearer(req))
+    const authored = author ? { author_account: author.id } : {}
 
     // Публикация черновика: бандл уже строится или готов, эффект накладывается на просмотре (решение 1)
     if (b.preview_id !== undefined) {
@@ -279,14 +324,14 @@ export function createApp(cfg: Config) {
       if (errors.length) return fail(422, { errors })
       if (draft!.published !== false) return fail(409, { error: 'этот черновик уже отправлен' })
       if (draft!.status === 'failed') return fail(422, { errors: [`preview_id: ${draft!.reason ?? 'обработка не удалась'}`] })
-      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, ...(lang ? { lang } : {}), ...named })!
+      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, ...(lang ? { lang } : {}), ...named, ...authored })!
       return void sent(res, rec)
     }
 
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true, ...(lang ? { lang } : {}), ...named })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true, ...(lang ? { lang } : {}), ...named, ...authored })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
@@ -306,6 +351,10 @@ export function createApp(cfg: Config) {
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')
     const height = parseHeight(b, errors)
     const quality = parseQuality(b, errors)
+    {
+      const locked = errors.length ? [] : lockedOrNull(req, [`quality:${quality ?? 'standard'}` as Feature])
+      if (locked.length) return failLocked(fail, locked)
+    }
     const frame_zoom = parseFrameZoom(b, errors)
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
@@ -397,8 +446,9 @@ export function createApp(cfg: Config) {
   app.get('/api/v1/bundles/:token/manifest.json', (req, res) => {
     const r = byToken(req, res)
     if (!r) return
+    // просмотр записывается до ответа: после него быстрая перезагрузка видела бы старый счёт
+    if (r.status === 'ready' && store.hasBundle(r.id) && !isAuthor(req, r)) store.update(r.id, { views: (r.views ?? 0) + 1, ...(r.first_viewed_at ? {} : { first_viewed_at: new Date().toISOString() }) })
     sendManifest(res, r, files.urlFor(r.token, 'atlas.mp4'), publicCache(r))
-    if (res.statusCode === 200) store.update(r.id, { views: (r.views ?? 0) + 1, ...(r.first_viewed_at ? {} : { first_viewed_at: new Date().toISOString() }) })
   })
 
   app.get('/api/v1/bundles/:token/atlas.mp4', (req, res) => {
@@ -418,6 +468,17 @@ export function createApp(cfg: Config) {
     const r = byId(req, res)
     if (r?.published !== false) return void (r && res.status(404).json({ error: 'черновик уже отправлен' }))
     if (r) sendAtlas(res, r, 'no-store')
+  })
+
+  // ---------- приложение: Universal Links (iOS) и App Links (Android) открывают /m/* в приложении ----------
+  // Пока приложения нет в магазинах (не задано в настройках) — 404: телефон и не пытается
+  app.get('/.well-known/apple-app-site-association', (_req, res) => {
+    if (!A.iosTeamId || !A.iosBundle) return void res.status(404).end()
+    res.type('application/json').json({ applinks: { details: [{ appIDs: [`${A.iosTeamId}.${A.iosBundle}`], components: [{ '/': '/m/*' }] }] } })
+  })
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    if (!A.androidPackage || !A.androidSha256.length) return void res.status(404).end()
+    res.json([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: A.androidPackage, sha256_cert_fingerprints: A.androidSha256 } }])
   })
 
   // ---------- страница получателя ----------
@@ -452,7 +513,7 @@ export function createApp(cfg: Config) {
     const out = html
       .replace(/<html lang="[^"]*"/, () => `<html lang="${lang}"`)
       .replace(/<title[^>]*>[^<]*<\/title>/, () => `<title data-i18n-title="meta.viewerTitle">${esc(title)}</title>`)
-      .replace('</head>', () => `${og}<meta name="holo-token" content="${token}"><meta name="holo-public" content="${esc(cfg.publicBaseUrl)}"></head>`)
+      .replace('</head>', () => `${og}<meta name="holo-token" content="${token}"><meta name="holo-public" content="${esc(cfg.publicBaseUrl)}">${appMeta(token, esc)}</head>`)
     res.type('html').send(out)
   })
 

@@ -44,6 +44,8 @@ export interface MessageRecord {
   lang?: import('../shared/locales').Lang
   /** имя отправителя, если указал: «Голограмма от Анны» в карточке и на заставке */
   sender_name?: string
+  /** аккаунт автора (отправлял с токеном): права и «once только для получателя» (docs/mobile) */
+  author_account?: string
 }
 
 export class Store {

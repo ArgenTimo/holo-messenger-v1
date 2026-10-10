@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "Bu tarayıcı AR'de kamera görüntüsünü sağlamıyor. AR'den çıkın ve “Kamera”yı açın — kayıt orada çalışır.",
   "demo.notStarted": "Kayıt başlamadı",
   "demo.cameraFailed": "Kamera açılmadı",
-  "demo.cameraAllow": "Tarayıcı ayarlarından kamera erişimine izin verin."
+  "demo.cameraAllow": "Tarayıcı ayarlarından kamera erişimine izin verin.",
+  "app.promo": "Uygulamada bağlantı yok — hologram doğrudan AR'de",
+  "app.open": "Uygulamada aç"
 }

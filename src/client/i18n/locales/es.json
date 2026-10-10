@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "Este navegador no proporciona la imagen de la cámara en AR. Sal de AR y activa «Cámara» — ahí sí funciona la grabación.",
   "demo.notStarted": "La grabación no se inició",
   "demo.cameraFailed": "La cámara no se abrió",
-  "demo.cameraAllow": "Permite el acceso a la cámara en los ajustes del navegador."
+  "demo.cameraAllow": "Permite el acceso a la cámara en los ajustes del navegador.",
+  "app.promo": "En la app, sin enlaces: el holograma va directo a AR",
+  "app.open": "Abrir en la app"
 }

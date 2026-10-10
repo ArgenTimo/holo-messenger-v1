@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "Ta przeglądarka nie udostępnia obrazu z kamery w AR. Wyjdź z AR i włącz „Kamera” — tam nagrywanie działa.",
   "demo.notStarted": "Nagrywanie się nie rozpoczęło",
   "demo.cameraFailed": "Nie udało się włączyć kamery",
-  "demo.cameraAllow": "Zezwól na dostęp do kamery w ustawieniach przeglądarki."
+  "demo.cameraAllow": "Zezwól na dostęp do kamery w ustawieniach przeglądarki.",
+  "app.promo": "W aplikacji — bez linków, hologram od razu w AR",
+  "app.open": "Otwórz w aplikacji"
 }

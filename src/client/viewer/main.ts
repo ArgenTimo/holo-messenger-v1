@@ -328,6 +328,27 @@ function showSheet(title: I18nKey, note: I18nKey | { raw: string }, result?: Dem
   $('rec-sheet').hidden = false
 }
 
+/** Приложение в магазинах (сервер кладёт <meta name="holo-app">): кнопки магазинов, на Android — «Открыть в приложении» */
+function showAppPromo() {
+  const raw = document.querySelector<HTMLMetaElement>('meta[name="holo-app"]')?.content
+  if (!raw) return
+  let app: { ios?: string; android?: string; androidPackage?: string }
+  try { app = JSON.parse(raw) } catch { return }
+  const ua = navigator.userAgent
+  const ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua)
+  const set = (id: string, href?: string) => { if (href && /^https:\/\//.test(href)) { $<HTMLAnchorElement>(id).href = href; $(id).hidden = false } }
+  // своя платформа — её магазин; на компьютере — оба
+  if (!android) set('app-ios', app.ios)
+  if (!ios) set('app-android', app.android)
+  // Android: страница уже открыта в браузере — сама в приложение не перейдёт; intent откроет приложение, нет его — магазин
+  if (android && app.androidPackage && /^[\w.]+$/.test(app.androidPackage)) {
+    const fallback = encodeURIComponent(app.android || location.href)
+    $<HTMLAnchorElement>('app-open').href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=${app.androidPackage};S.browser_fallback_url=${fallback};end`
+    $('app-open').hidden = false
+  }
+  $('app-promo').hidden = $('app-ios').hidden && $('app-android').hidden && $('app-open').hidden
+}
+
 function publicHost(): string {
   const base = document.querySelector<HTMLMetaElement>('meta[name="holo-public"]')?.content
   let host = location.host
@@ -478,6 +499,7 @@ async function main() {
   }
   bindPanel()
   splash('view.loaded', { progress: 1 })
+  showAppPromo()
   $('splash-once').hidden = !manifest.once
   // «Голограмма от Анны» — если отправитель назвался; текстом, не разметкой
   if (manifest.sender_name) {

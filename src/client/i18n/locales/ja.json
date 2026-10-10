@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "このブラウザはAR中のカメラ映像を提供していません。ARを終了して「カメラ」をオンにすると録画できます。",
   "demo.notStarted": "録画を開始できませんでした",
   "demo.cameraFailed": "カメラを起動できませんでした",
-  "demo.cameraAllow": "ブラウザの設定でカメラへのアクセスを許可してください。"
+  "demo.cameraAllow": "ブラウザの設定でカメラへのアクセスを許可してください。",
+  "app.promo": "アプリならリンク不要。ホログラムをそのまま AR で",
+  "app.open": "アプリで開く"
 }

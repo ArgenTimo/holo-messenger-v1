@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "此浏览器在 AR 中不提供摄像头画面。请退出 AR 并打开“相机”，即可录制。",
   "demo.notStarted": "录制未能开始",
   "demo.cameraFailed": "无法打开摄像头",
-  "demo.cameraAllow": "请在浏览器设置中允许访问摄像头。"
+  "demo.cameraAllow": "请在浏览器设置中允许访问摄像头。",
+  "app.promo": "在应用中无需链接，全息影像直接进入 AR",
+  "app.open": "在应用中打开"
 }

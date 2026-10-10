@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "Browser ini tidak menyediakan gambar kamera di AR. Keluar dari AR dan nyalakan “Kamera” — perekaman berfungsi di sana.",
   "demo.notStarted": "Perekaman tidak dimulai",
   "demo.cameraFailed": "Kamera tidak bisa dibuka",
-  "demo.cameraAllow": "Izinkan akses kamera di pengaturan browser."
+  "demo.cameraAllow": "Izinkan akses kamera di pengaturan browser.",
+  "app.promo": "Di aplikasi — tanpa tautan, hologram langsung tampil di AR",
+  "app.open": "Buka di aplikasi"
 }

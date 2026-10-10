@@ -19,6 +19,18 @@ export interface Config {
   acceptDelayMs: number
   /** лимиты по адресу (docs/09); lan — ограничивать ли свою сеть (по умолчанию нет: свои тесты не упираются) */
   limits: { hour: number; day: number; draftsHour: number; draftsDay: number; active: number; lan: boolean; ultraDay: number }
+  /** Монетизация (docs/mobile/06): on — закрытое качество и эффекты проверяются на сервере; off — всё открыто (как было) */
+  monetization: 'on' | 'off'
+  /** проверка покупок: fake — для разработки и тестов; stores — App Store / Google Play (нужны ключи) */
+  storeVerifier: 'fake' | 'stores'
+  /** токен администратора для выдачи прав и промокодов; пусто — администрирование выключено */
+  adminToken: string
+  /** «sku:дней» — бонус обоим при регистрации по реферальной ссылке */
+  referralGrant: string
+  referralMax: number
+  accountsPerHour: number
+  /** магазины и ссылки в приложение (docs/mobile/05): пусто — на вебе ничего не показывается */
+  app: { iosId: string; iosUrl: string; iosTeamId: string; iosBundle: string; androidPackage: string; androidUrl: string; androidSha256: string[] }
 }
 
 function lanAddress(): string | undefined {
@@ -76,6 +88,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       active: Number(env.HOLO_LIMIT_ACTIVE || 2), lan: env.HOLO_LIMIT_LAN === '1',
       // «Ультра» — до 30 минут GPU за раз: с адреса не больше 3 в сутки (на сервере — одна за раз, queue.ultraCount)
       ultraDay: Number(env.HOLO_LIMIT_ULTRA_DAY || 3),
+    },
+    monetization: env.HOLO_MONETIZATION === 'on' ? 'on' : 'off',
+    storeVerifier: env.HOLO_STORE_VERIFIER === 'fake' ? 'fake' : 'stores',
+    adminToken: env.HOLO_ADMIN_TOKEN ?? '',
+    referralGrant: env.HOLO_REFERRAL_GRANT ?? 'pro:7',
+    referralMax: Number(env.HOLO_REFERRAL_MAX || 20),
+    accountsPerHour: Number(env.HOLO_ACCOUNTS_PER_HOUR || 10),
+    app: {
+      iosId: env.HOLO_APP_IOS_ID ?? '', iosUrl: env.HOLO_APP_IOS_URL ?? '', iosTeamId: env.HOLO_APP_IOS_TEAM ?? '', iosBundle: env.HOLO_APP_IOS_BUNDLE ?? '',
+      androidPackage: env.HOLO_APP_ANDROID_PACKAGE ?? '', androidUrl: env.HOLO_APP_ANDROID_URL ?? '',
+      androidSha256: (env.HOLO_APP_ANDROID_SHA256 ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     },
   }
 }

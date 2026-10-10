@@ -209,5 +209,7 @@
   "demo.arUnavailableText": "This browser doesn't provide the camera image in AR. Exit AR and turn on “Camera” — recording works there.",
   "demo.notStarted": "Recording didn't start",
   "demo.cameraFailed": "The camera didn't open",
-  "demo.cameraAllow": "Allow camera access in your browser settings."
+  "demo.cameraAllow": "Allow camera access in your browser settings.",
+  "app.promo": "In the app — no links, the hologram goes straight into AR",
+  "app.open": "Open in the app"
 }
