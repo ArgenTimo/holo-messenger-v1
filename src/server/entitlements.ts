@@ -1,7 +1,7 @@
 // Права (docs/mobile/06-monetization.md): что аккаунту открыто — бесплатное + активные записи.
 // Запись — откуда пришло (покупка, выдача, промокод, реферал), до какого времени (или навсегда) и чем
 // подтверждено (ref: id транзакции магазина, код промокода…). Проверка — на сервере при отправке, не в интерфейсе.
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { FREE_FEATURES, featuresOf, type Feature } from '../shared/catalog'
 
@@ -54,6 +54,9 @@ export class Entitlements {
   private path(accountId: string) { return join(this.dir, `${accountId}.json`) }
 
   list(accountId: string): Entitlement[] { return readJson<Entitlement[]>(this.path(accountId), []) }
+
+  /** Удаление аккаунта: его права — прочь (подписку человек отменяет в магазине) */
+  removeAll(accountId: string) { rmSync(this.path(accountId), { force: true }) }
 
   active(accountId: string | undefined, now = Date.now()): Entitlement[] {
     if (!accountId) return []

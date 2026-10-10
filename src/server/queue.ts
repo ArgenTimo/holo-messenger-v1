@@ -17,6 +17,9 @@ export class Queue {
   private running?: { id: string; abort: AbortController }
   private remote = new Map<string, Lease>()
 
+  /** Обработка закончилась (своя или внешнего воркера): беседы узнают, что голо готово (api-social) */
+  onFinish?: (id: string, status: 'ready' | 'failed') => void
+
   constructor(private store: Store, private delayMs = 0, private opts: { local: boolean; leaseMs: number } = { local: true, leaseMs: 120_000 }) {}
 
   /** После рестарта: всё, что было в processing, обработку уже потеряло — failed, а не вечный processing (A3). */
@@ -115,6 +118,7 @@ export class Queue {
     this.remote.delete(id)
     this.store.update(id, { status: 'ready', progress: 1 })
     rmSync(this.store.sourcePath(id), { force: true })
+    this.onFinish?.(id, 'ready')
     return c
   }
 
@@ -124,6 +128,7 @@ export class Queue {
     this.remote.delete(id)
     this.store.update(id, { status: 'failed', ...humanReason(new Error(message)) })
     rmSync(this.store.sourcePath(id), { force: true })
+    this.onFinish?.(id, 'failed')
     return c
   }
 
@@ -171,10 +176,12 @@ export class Queue {
         (p) => { if (p - last >= 0.05 || p === 1) { last = p; this.store.update(id, { progress: Math.round(p * 100) / 100 }) } },
       )
       this.store.update(id, { status: 'ready', progress: 1 })
+      this.onFinish?.(id, 'ready')
     } catch (e) {
       if (abort.signal.aborted) return void this.store.update(id, { status: 'failed', reason: CANCELLED, reason_code: 'cancelled' })
       console.error(`[worker] ${id}: ${(e as Error).message}`)
       this.store.update(id, { status: 'failed', ...humanReason(e as Error) })
+      this.onFinish?.(id, 'failed')
     } finally {
       this.running = undefined
       rmSync(this.store.sourcePath(id), { force: true })

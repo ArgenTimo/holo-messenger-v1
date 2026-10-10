@@ -64,3 +64,5 @@ h3.section { margin: 8px 4px 0; font-size: 13px; font-weight: 600; color: var(--
 .msg .del:hover { opacity: 1; }
 .msg.deleted { opacity: .6; }
 .msg.holo .meta { padding: 0 12px 6px; }
+button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); }
+.transfer-code { margin: 0; font: 600 28px ui-monospace, monospace; letter-spacing: .15em; text-align: center; width: 100%; }

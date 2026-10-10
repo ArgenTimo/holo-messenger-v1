@@ -79,7 +79,7 @@ export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: A
     const a = accounts.byNick(String(req.params.nick))
     const viewer = accounts.byToken(bearer(req))
     // заблокировавший тебя (или заблокированный тобой) — «не найден», как будто его нет
-    if (!a?.nick || (viewer && d.hidden?.(viewer.id, a.id))) return void res.status(404).json({ error: 'не найдено', code: 'not_found' })
+    if (!a?.nick || a.banned_at || (viewer && d.hidden?.(viewer.id, a.id))) return void res.status(404).json({ error: 'не найдено', code: 'not_found' })
     res.json({ nick: a.nick })
   })
 

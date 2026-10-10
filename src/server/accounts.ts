@@ -1,7 +1,7 @@
 // Аккаунты (docs/mobile/03-data-model.md): анонимный аккаунт на устройство + ник, по которому добавляют в друзья.
 // Хранилище — JSON-файлы, как у сообщений (Store); интерфейс узкий, чтобы переезд на Postgres (docs/mobile/02)
 // менял только этот файл. Токен на диске не хранится — только его SHA-256.
-import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
@@ -15,6 +15,10 @@ export interface Account {
   /** приглашённый «состоялся» (отправил первое сообщение) — бонус за него выдан; второй раз не выдаётся */
   referral_rewarded?: boolean
   created_at: string
+  /** заблокирован модерацией (жалобы): токен больше не принимается */
+  banned_at?: string
+  /** перенос на новый телефон: хеш одноразового кода и до какого времени он действует */
+  transfer?: { code_sha256: string; until: string }
 }
 
 export const NICK_RE = /^[a-z0-9_.]{3,20}$/
@@ -73,8 +77,50 @@ export class Accounts {
     const h = sha(token)
     const id = this.byTokenHash.get(h)
     const a = id ? this.read(id) : undefined
-    if (!a) return undefined
+    if (!a || a.banned_at) return undefined
     return timingSafeEqual(Buffer.from(a.token_sha256), Buffer.from(h)) ? a : undefined
+  }
+
+  /** Код переноса на новый телефон: 10 минут, один раз; новый код отменяет прежний */
+  startTransfer(id: string, now = Date.now()): string {
+    const a = this.read(id)!
+    const code = Array.from(randomBytes(10), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
+    this.write({ ...a, transfer: { code_sha256: sha(code), until: new Date(now + 10 * 60_000).toISOString() } })
+    return code
+  }
+
+  /** Новый телефон предъявил код: токен меняется (старый телефон выходит), код гаснет */
+  claimTransfer(code: string, now = Date.now()): { account: Account; token: string } | undefined {
+    const c = String(code).trim().toLowerCase()
+    if (!/^[a-z0-9]{10}$/.test(c)) return undefined
+    const h = Buffer.from(sha(c))
+    for (const f of readdirSync(this.dir)) {
+      const a = f.endsWith('.json') ? this.read(f.slice(0, -5)) : undefined
+      if (!a?.transfer || a.banned_at || Date.parse(a.transfer.until) < now) continue
+      if (!timingSafeEqual(Buffer.from(a.transfer.code_sha256), h)) continue
+      const token = newToken()
+      this.byTokenHash.delete(a.token_sha256)
+      const next: Account = { ...a, token_sha256: sha(token) }
+      delete next.transfer
+      this.write(next)
+      return { account: next, token }
+    }
+    return undefined
+  }
+
+  ban(id: string, now = Date.now()) {
+    const a = this.read(id)
+    if (a) this.write({ ...a, banned_at: new Date(now).toISOString() })
+  }
+
+  /** Удаление аккаунта (по просьбе человека): файл и все указатели; ник освобождается */
+  remove(id: string) {
+    const a = this.read(id)
+    if (!a) return
+    this.byTokenHash.delete(a.token_sha256)
+    this.byCode.delete(a.referral_code)
+    if (a.nick) this.byNickMap.delete(a.nick)
+    rmSync(this.path(id), { force: true })
   }
 
   byNick(nick: string) { const id = this.byNickMap.get(nick.toLowerCase()); return id ? this.read(id) : undefined }

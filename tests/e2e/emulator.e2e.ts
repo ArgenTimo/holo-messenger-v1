@@ -116,6 +116,35 @@ describe('эмулятор приложения', () => {
     } finally { await ctx.close() }
   }, 240000)
 
+  it('перенос на новый телефон по коду и удаление аккаунта', async () => {
+    const ctx = await phoneContext(browser, { viewport: { width: 1400, height: 950 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 })
+    const page = await ctx.newPage()
+    try {
+      await page.goto(`${s.base}/emu.html?phones=2`)
+      const A = await frameOf(page, 'profile=a'), B = await frameOf(page, 'profile=b')
+      const n = `mov_${Date.now().toString(36).slice(-5)}`
+      await A.waitForSelector('text=Ваш ник')
+      await A.fill('input', n)
+      await A.click('text=Готово')
+      await A.click('.tabs >> text=Профиль')
+      await A.click('button:has-text("Перенести на другой телефон")')
+      const code = (await A.textContent('.transfer-code'))!.trim()
+      expect(code).toMatch(/^[a-z0-9]{10}$/)
+      // B — «новый телефон»: на первом экране вводит код и оказывается в том же аккаунте
+      await B.waitForSelector('text=Уже есть аккаунт?')
+      await B.fill('input[placeholder="код со старого телефона"]', code)
+      await B.click('button:has-text("Войти")')
+      await B.click('.tabs >> text=Профиль')
+      await B.waitForSelector(`h3:has-text("@${n}")`)
+      // B удаляет аккаунт: второе нажатие подтверждает; потом ник свободен
+      const del = B.locator('button:has-text("Удалить аккаунт")')
+      await del.click()
+      await del.click()
+      await B.waitForSelector('text=Ваш ник')
+      expect((await getJson(`${s.base}/api/v2/users/${n}`)).status).toBe(404)
+    } finally { await ctx.close() }
+  }, 120000)
+
   it('каталог сообщает приложению, закрыты ли права и есть ли тестовые покупки', async () => {
     const c = await getJson(`${s.base}/api/v2/catalog`)
     expect(c.json.enforced).toBe(true)

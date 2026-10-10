@@ -27,6 +27,8 @@ promo ─< promo_redemption >─ account        account.referred_by ─> account
 | `referred_by` | id | кто пригласил |
 | `referral_rewarded` | bool | бонус за этого приглашённого уже выдан (после его первого сообщения) |
 | `created_at` | ISO | |
+| `banned_at` | ISO? | заблокирован модерацией: токен не принимается, ник не находится |
+| `transfer` | `{code_sha256, until}`? | перенос на новый телефон: хеш одноразового кода, 10 минут |
 
 **План:** `device_session` — несколько устройств на аккаунт (вход на новом телефоне по коду со старого); сейчас
 аккаунт = устройство (`09`).
@@ -59,6 +61,9 @@ promo ─< promo_redemption >─ account        account.referred_by ─> account
 | `membership` | `conversation_id, account_id, role (owner \| admin \| member), joined_at, last_read_message_id` | группа — до 50 человек в первой версии |
 | `message` | `id, conversation_id, author_id, kind (text \| voice \| video_note \| holo), body?, media_id?, holo_message_id?, created_at, edited_at?, deleted_at?` | текст ≤ 4000 символов; голос ≤ 5 мин; видео-кружок ≤ 60 с |
 | `media` | `id, owner_id, kind, url, duration_ms, size, created_at` | хранилище — как бандлы (`02`) |
+
+Жалобы — `social/reports.json`: `{id, reporter, target, reason, comment?, conversation_id?, message (снимок)?, status: open | dismissed | removed | banned}`.
+Удаление аккаунта: связи — у обеих сторон, его сообщения — пометка «удалено» у всех, медиа и голо — физически, из групп — выходит.
 
 Порядок в ленте — по `id` (монотонный: время + счётчик), не по `created_at`. Лента беседы — журнал `messages/<беседа>.jsonl`
 (сообщения и пометки «удалено»); друзья — `friends/<аккаунт>.json` (связь хранится у обоих); медиа — `media/<id>.bin|json`.

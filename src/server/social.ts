@@ -38,6 +38,22 @@ export interface Media { id: string; owner: string; kind: 'voice' | 'video_note'
 
 export const LIMITS = { text: 4000, title: 64, groupMembers: 50, voiceS: 300, noteS: 60 }
 
+/** Жалоба (модерация, docs/mobile/09 №4): на человека или сообщение; содержимое — снимок на момент жалобы */
+export type ReportReason = 'spam' | 'abuse' | 'nudity' | 'violence' | 'other'
+export const REPORT_REASONS: ReportReason[] = ['spam', 'abuse', 'nudity', 'violence', 'other']
+export interface Report {
+  id: string
+  reporter: string
+  target: string
+  reason: ReportReason
+  comment?: string
+  conversation_id?: string
+  message?: Pick<ChatMessage, 'id' | 'kind' | 'body' | 'media_id' | 'holo_id' | 'created_at'>
+  created_at: string
+  status: 'open' | 'dismissed' | 'removed' | 'banned'
+  resolved_at?: string
+}
+
 const CONV_RE = /^c_[0-9a-f]{16}$/
 const MEDIA_RE = /^md_[0-9a-f]{16}$/
 const hex = () => randomBytes(8).toString('hex')
@@ -221,10 +237,67 @@ export class Social {
     return { message, repeated: false }
   }
   message(c: Conversation, id: string) { return this.messages(c.id).find((m) => m.id === id) }
+  /** Удалить у всех: в ленте — пометка, медиа — физически */
   remove(c: Conversation, m: ChatMessage) {
     if (m.deleted_at) return
     m.deleted_at = new Date().toISOString()
     appendFileSync(this.msgPath(c.id), JSON.stringify({ deleted: m.id, at: m.deleted_at }) + '\n')
+    if (m.media_id) this.removeMedia(m.media_id)
+  }
+
+  /**
+   * Удаление аккаунта: связи с друзьями (у обеих сторон, включая чужие блокировки), его сообщения — у всех,
+   * из групп — выходит, личные беседы остаются собеседнику с пометками «удалено». → беседы, где он был
+   */
+  removeAccount(a: string): Conversation[] {
+    for (const f of readdirSync(this.friendsDir)) {
+      if (!f.endsWith('.json')) continue
+      const other = f.slice(0, -5)
+      if (other === a) continue
+      if (this.edges(other)[a]) this.setEdge(other, a, undefined)
+    }
+    rmSync(this.edgesPath(a), { force: true })
+    const convs = this.conversationsOf(a)
+    for (const c of convs) {
+      for (const m of this.messages(c.id)) if (m.author === a) this.remove(c, m)
+      this.removeMember(c, a)
+    }
+    // загруженное, но не отправленное
+    for (const f of readdirSync(this.mediaDir)) {
+      if (!f.endsWith('.json')) continue
+      const m = this.media(f.slice(0, -5))
+      if (m?.owner === a) this.removeMedia(m.id)
+    }
+    return convs
+  }
+
+  /** Уборка: загруженное и не отправленное за сутки — прочь (как черновики студии) */
+  sweepMedia(now = Date.now()): number {
+    let n = 0
+    for (const f of readdirSync(this.mediaDir)) {
+      if (!f.endsWith('.json')) continue
+      const m = this.media(f.slice(0, -5))
+      if (m && !m.conversation_id && now - Date.parse(m.created_at) > 24 * 3600_000) { this.removeMedia(m.id); n++ }
+    }
+    return n
+  }
+
+  // ---------------- жалобы ----------------
+  private reportsPath() { return join(this.friendsDir, '..', 'reports.json') }
+  reports(): Report[] { return readJson<Report[]>(this.reportsPath(), []) }
+  addReport(r: Omit<Report, 'id' | 'created_at' | 'status'>): Report {
+    const report: Report = { id: `r_${hex()}`, created_at: new Date().toISOString(), status: 'open', ...r }
+    writeJson(this.reportsPath(), [...this.reports(), report])
+    return report
+  }
+  resolveReport(id: string, status: Report['status']): Report | undefined {
+    const list = this.reports()
+    const r = list.find((x) => x.id === id)
+    if (!r) return undefined
+    r.status = status
+    r.resolved_at = new Date().toISOString()
+    writeJson(this.reportsPath(), list)
+    return r
   }
   /** Страница ленты назад: до before (не включая), последние limit — по возрастанию */
   page(cid: string, before: string | undefined, limit: number): ChatMessage[] {

@@ -7,10 +7,11 @@ import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Accounts, Account } from './accounts'
 import type { Store, MessageRecord } from './store'
-import { Social, LIMITS, type ChatMessage, type Conversation } from './social'
+import { Social, LIMITS, REPORT_REASONS, type ChatMessage, type Conversation, type ReportReason } from './social'
 import type { EventBus } from './events'
 import { bearer } from './api-v2'
-import { RateLimiter } from './limits'
+import { RateLimiter, clientAddress, isPrivateAddress, limitKey } from './limits'
+import { timingSafeEqual } from 'node:crypto'
 import { sniffContainer, untrustedInput } from '../worker/sniff'
 import { probeArgs, measureDuration } from '../worker/ffmpeg'
 
@@ -23,6 +24,11 @@ export interface SocialDeps {
   maxMediaMb: number
   /** сообщений в чаты с аккаунта: в час / в сутки */
   messagesLimit?: { hour: number; day: number }
+  /** токен администратора (жалобы); пусто — разбор жалоб выключен */
+  adminToken: string
+  /** удаление аккаунта: его голо-сообщения и права (живут вне общения) */
+  onDeleteAccount: (accountId: string) => void
+  limitLan: boolean
 }
 
 /** Управляющие символы — прочь (кроме перевода строки и табуляции), края — без пробелов */
@@ -53,7 +59,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   /** Человек по нику — если он есть и не скрыт блокировкой */
   const target = (viewer: Account, nick: unknown): Account | undefined => {
     const t = typeof nick === 'string' ? accounts.byNick(nick.trim()) : undefined
-    return t?.nick && !social.blockedBetween(viewer.id, t.id) ? t : undefined
+    return t?.nick && !t.banned_at && !social.blockedBetween(viewer.id, t.id) ? t : undefined
   }
 
   // ---------------- представления ----------------
@@ -287,7 +293,8 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       if (r.lifetime === 'once' && r.audience) return err(res, 409, 'used', 'одноразовое уже отправлено')
       draft = { kind: 'holo', holo_id: r.id }
       // одноразовое — для этих получателей: каждый смотрит один раз, по ссылке без аккаунта — нельзя
-      if (r.lifetime === 'once') attach = () => store.update(r.id, { audience: others, audience_chat: c.id })
+      const chats = [...new Set([...(r.chats ?? []), c.id])]
+      attach = () => store.update(r.id, { chats, ...(r.lifetime === 'once' ? { audience: others, audience_chat: c.id } : {}) })
     } else return err(res, 422, 'invalid', 'kind: text | voice | video_note | holo')
     const lim = msgLimit.take(a!.id)
     if (!lim.ok) return void res.status(429).set('Retry-After', String(lim.retryAfterS)).json({ error: 'слишком много сообщений', code: 'rate_limited', retry_after_s: lim.retryAfterS })
@@ -376,4 +383,104 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     res.set('Cache-Control', 'no-store').json({ cursor: r.reset ? events.cursor() : last ? events.cursor(last.seq) : after, events: r.events, reset: r.reset })
   })
 
+
+  // ---------------- аккаунт: перенос на новый телефон, удаление ----------------
+  const claimLimit = new RateLimiter({ hour: 10, day: 30 })
+  // старый телефон: одноразовый код на 10 минут (показать на экране / продиктовать)
+  app.post('/api/v2/me/transfer', (req, res) => {
+    const a = me(req, res)
+    if (a) res.json({ code: accounts.startTransfer(a.id), expires_in_s: 600 })
+  })
+  // новый телефон: код → новый токен; старый телефон выходит из аккаунта
+  app.post('/api/v2/accounts/claim', json, (req, res) => {
+    const ip = clientAddress(req.socket.remoteAddress, req.get('x-forwarded-for'))
+    if (d.limitLan || !isPrivateAddress(ip)) {
+      const r = claimLimit.take(limitKey(ip))
+      if (!r.ok) return void res.status(429).set('Retry-After', String(r.retryAfterS)).json({ error: 'слишком много попыток', code: 'rate_limited', retry_after_s: r.retryAfterS })
+    }
+    const got = accounts.claimTransfer(String(req.body?.code ?? ''))
+    if (!got) return err(res, 404, 'not_found', 'код не подошёл или истёк')
+    res.json({ account_id: got.account.id, token: got.token, nick: got.account.nick ?? null, referral_code: got.account.referral_code })
+  })
+  // удаление аккаунта (требование App Store 5.1.1(v)): связи, сообщения у всех, медиа, голо, права; ник свободен
+  app.delete('/api/v2/me', json, (req, res) => {
+    const a = me(req, res)
+    if (!a) return
+    if (req.body?.confirm !== true) return err(res, 422, 'confirm', 'нужно {"confirm": true}')
+    const convs = social.removeAccount(a.id)
+    d.onDeleteAccount(a.id)
+    accounts.remove(a.id)
+    for (const c of convs) events.emit(memberIds(c), 'conversation.updated', { conversation_id: c.id })
+    res.status(204).end()
+  })
+
+  // ---------------- жалобы ----------------
+  const reportLimit = new RateLimiter({ hour: 10, day: 30 })
+  app.post('/api/v2/reports', json, (req, res) => {
+    const a = me(req, res)
+    if (!a) return
+    const b = req.body ?? {}
+    const reason = b.reason as ReportReason
+    if (!REPORT_REASONS.includes(reason)) return err(res, 422, 'invalid', `reason: ${REPORT_REASONS.join(' | ')}`)
+    const comment = typeof b.comment === 'string' ? cleanText(b.comment).slice(0, 500) : undefined
+    let target: string | undefined
+    let message: ChatMessage | undefined
+    let conversation_id: string | undefined
+    if (typeof b.message_id === 'string') {
+      // на сообщение — только из своей беседы: чужие ленты не видны, значит и жаловаться не на что
+      const c = typeof b.conversation_id === 'string' ? social.conversation(b.conversation_id) : undefined
+      message = c && social.member(c, a.id) ? social.message(c, b.message_id) : undefined
+      if (!message) return err(res, 404, 'not_found', 'сообщение не найдено')
+      target = message.author
+      conversation_id = c!.id
+    } else if (typeof b.nick === 'string') {
+      target = accounts.byNick(b.nick)?.id
+      if (!target) return err(res, 404, 'not_found', 'не найдено')
+    } else return err(res, 422, 'invalid', 'nick или conversation_id + message_id')
+    if (target === a.id) return err(res, 422, 'self', 'на себя нельзя')
+    if (!reportLimit.take(a.id).ok) return err(res, 429, 'rate_limited', 'слишком много жалоб')
+    const r = social.addReport({
+      reporter: a.id, target: target!, reason, ...(comment ? { comment } : {}), ...(conversation_id ? { conversation_id } : {}),
+      ...(message ? { message: { id: message.id, kind: message.kind, body: message.body, media_id: message.media_id, holo_id: message.holo_id, created_at: message.created_at } } : {}),
+    })
+    res.status(201).json({ id: r.id, status: r.status })
+  })
+
+  const admin = (req: express.Request, res: express.Response) => {
+    const t = bearer(req) ?? ''
+    const ok = d.adminToken.length >= 16 && t.length === d.adminToken.length && timingSafeEqual(Buffer.from(t), Buffer.from(d.adminToken))
+    if (!ok) err(res, 401, 'unauthorized', 'нужен токен администратора')
+    return ok
+  }
+  app.get('/api/v2/admin/reports', (req, res) => {
+    if (!admin(req, res)) return
+    const status = typeof req.query.status === 'string' ? req.query.status : 'open'
+    res.json({ reports: social.reports().filter((r) => status === 'all' || r.status === status).map((r) => ({ ...r, reporter_nick: nickOf(r.reporter), target_nick: nickOf(r.target) })) })
+  })
+  // решение: dismiss — оставить; remove — удалить сообщение у всех; ban — удалить и заблокировать аккаунт
+  app.post('/api/v2/admin/reports/:id', json, (req, res) => {
+    if (!admin(req, res)) return
+    const action = req.body?.action
+    if (!['dismiss', 'remove', 'ban'].includes(action)) return err(res, 422, 'invalid', 'action: dismiss | remove | ban')
+    const r = social.reports().find((x) => x.id === String(req.params.id))
+    if (!r) return err(res, 404, 'not_found', 'жалобы нет')
+    if (action !== 'dismiss' && r.message && r.conversation_id) {
+      const c = social.conversation(r.conversation_id)
+      const m = c && social.message(c, r.message.id)
+      if (c && m) { social.remove(c, m); events.emit(memberIds(c), 'message.deleted', { conversation_id: c.id, message_id: m.id }) }
+    }
+    if (action === 'ban') accounts.ban(r.target)
+    res.json(social.resolveReport(r.id, action === 'dismiss' ? 'dismissed' : action === 'remove' ? 'removed' : 'banned'))
+  })
+
+  // ---------------- голо готово: событие участникам бесед, куда оно отправлено ----------------
+  return {
+    holoFinished(id: string, status: 'ready' | 'failed') {
+      const r = store.read(id)
+      for (const cid of r?.chats ?? []) {
+        const c = social.conversation(cid)
+        if (c) events.emit(memberIds(c), status === 'ready' ? 'holo.ready' : 'holo.failed', { conversation_id: c.id, holo_id: id })
+      }
+    },
+  }
 }

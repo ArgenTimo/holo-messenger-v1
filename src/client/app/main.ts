@@ -129,9 +129,21 @@ function nickScreen() {
     void chats()
   }
   input.onkeydown = (e) => { if (e.key === 'Enter') void save() }
+  const code = h('input', { placeholder: 'код со старого телефона', autocapitalize: 'off', autocomplete: 'off', maxLength: 10 })
+  const claim = async () => {
+    const r = await api<{ token?: string; error?: string }>('/api/v2/accounts/claim', { method: 'POST', json: { code: code.value.trim() } })
+    if (r.status !== 200) return toast(r.body.error ?? `ошибка ${r.status}`)
+    // этот аккаунт-«пустышка» без ника не нужен: удаляем, переходим на перенесённый
+    await api('/api/v2/me', { method: 'DELETE', json: { confirm: true } })
+    token = r.body.token!
+    put(K.token, token)
+    void boot()
+  }
   mount('other', top('Ваш ник'), h('div', { class: 'body' },
     h('p', { class: 'hint' }, 'По нику вас находят друзья. Больше ничего не спрашиваем: аккаунт уже создан на этом устройстве.'),
-    h('div', { class: 'field' }, input, h('button', { class: 'primary', onClick: () => void save() }, 'Готово')), err))
+    h('div', { class: 'field' }, input, h('button', { class: 'primary', onClick: () => void save() }, 'Готово')), err,
+    h('div', { class: 'card' }, h('h3', {}, 'Уже есть аккаунт?'), h('p', { class: 'sub' }, 'На старом телефоне: Профиль → «Перенести на другой телефон». Введите код:'),
+      h('div', { class: 'field' }, code, h('button', { onClick: () => void claim() }, 'Войти')))))
   input.focus()
 }
 
@@ -164,6 +176,10 @@ function onEvent(type: string, d: any) {
   } else if (type === 'conversation.updated') {
     if (screen === 'chats') void chats()
     else if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
+  } else if (type === 'holo.ready' || type === 'holo.failed') {
+    // голо готово — не ждём опроса: перерисовать пузырь (лента пересоберётся с новым статусом)
+    if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
+    else if (screen === 'chats') void chats()
   } else if (type === 'friend.request') {
     toast(`@${d.nick} хочет дружить`, { label: 'Друзья', run: () => void friends() })
     if (screen === 'friends') void friends(); else updateBadge()
@@ -235,9 +251,7 @@ async function friends() {
       act('Принять', () => api(`/api/v2/friends/${x.nick}/accept`, { method: 'POST' })),
       act('✕', () => api(`/api/v2/friends/${x.nick}/decline`, { method: 'POST' }))))),
     ...section('Друзья', f.friends.map((x) => {
-      const el = person(x.nick, 'написать', act('…', async () => {
-        if (confirmInline(el, `Убрать @${x.nick} из друзей?`)) await api(`/api/v2/friends/${x.nick}`, { method: 'DELETE' })
-      }))
+      const el = person(x.nick, 'написать', act('…', async () => { personMenu(x.nick) }))
       el.onclick = () => void openDirect(x.nick)
       el.style.cursor = 'pointer'
       return el
@@ -249,6 +263,29 @@ async function friends() {
       h('div', { class: 'field' }, h('input', { readOnly: true, value: referralLink() }), h('button', { onClick: () => void copy(referralLink()) }, 'Копировать')))),
   tabsEl('friends'))
 }
+/** Человек: убрать из друзей, заблокировать, пожаловаться */
+function personMenu(nick: string) {
+  mount('other', top(`@${nick}`, () => void friends()), h('div', { class: 'body' },
+    h('button', { onClick: () => void openDirect(nick) }, 'Написать'),
+    h('button', { onClick: async (e: Event) => { if (!confirmInline(e.currentTarget as HTMLElement, `Убрать @${nick} из друзей?`)) return; await api(`/api/v2/friends/${nick}`, { method: 'DELETE' }); void friends() } }, 'Убрать из друзей'),
+    h('button', { onClick: async (e: Event) => { if (!confirmInline(e.currentTarget as HTMLElement, `Заблокировать @${nick}? Он не узнает`)) return; await api(`/api/v2/friends/${nick}/block`, { method: 'POST' }); void friends() } }, 'Заблокировать'),
+    h('button', { onClick: () => reportSheet({ nick }, `@${nick}`) }, 'Пожаловаться')))
+}
+
+const REASONS: [string, string][] = [['spam', 'Спам'], ['abuse', 'Оскорбления, травля'], ['nudity', 'Обнажённое'], ['violence', 'Насилие'], ['other', 'Другое']]
+function reportSheet(target: { nick?: string; conversation_id?: string; message_id?: string }, label: string) {
+  const back = openChat ? (() => { const id = openChat!; return () => void chat(id) })() : () => void friends()
+  const comment = h('input', { placeholder: 'что не так (необязательно)', maxLength: 500 })
+  mount('other', top('Жалоба', back), h('div', { class: 'body' },
+    h('p', { class: 'hint' }, `На ${label}. Жалобу разбирает модератор; человек о ней не узнаёт.`),
+    h('div', { class: 'field' }, comment),
+    ...REASONS.map(([reason, text]) => h('button', { onClick: async () => {
+      const r = await api<{ error?: string }>('/api/v2/reports', { method: 'POST', json: { ...target, reason, ...(comment.value.trim() ? { comment: comment.value.trim() } : {}) } })
+      toast(r.status === 201 ? 'Жалоба отправлена — спасибо' : r.body.error ?? `ошибка ${r.status}`)
+      back()
+    } }, text))))
+}
+
 /** Подтверждение без системного окна (оно блокирует автоматизацию браузера): второе касание — да */
 const armed = new WeakSet<HTMLElement>()
 function confirmInline(el: HTMLElement, text: string) {
@@ -362,7 +399,8 @@ function bubble(m: Message): HTMLElement {
     await api(`/api/v2/conversations/${m.conversation_id}/messages/${m.id}`, { method: 'DELETE' })
     void chat(m.conversation_id, true)
   } }, '🗑') : null
-  const wrap = (cls: string, ...kids: Child[]) => { const el = h('div', { class: `msg${mine ? ' me' : ''}${cls}` }, who, ...kids, h('div', { class: 'meta' }, at, del)); el.dataset.id = m.id; return el }
+  const report = !mine && !m.deleted ? h('button', { class: 'del', ariaLabel: 'Пожаловаться', onClick: (e: Event) => { e.stopPropagation(); reportSheet({ conversation_id: m.conversation_id, message_id: m.id }, `сообщение от ${m.author}`) } }, '⚑') : null
+  const wrap = (cls: string, ...kids: Child[]) => { const el = h('div', { class: `msg${mine ? ' me' : ''}${cls}` }, who, ...kids, h('div', { class: 'meta' }, at, del, report)); el.dataset.id = m.id; return el }
   if (m.deleted) return wrap(' deleted', h('i', {}, 'сообщение удалено'))
   if (m.kind === 'text') return wrap('', m.body)
   if (m.kind === 'voice' || m.kind === 'video_note') {
@@ -527,7 +565,20 @@ async function profile() {
       ...(ents.length ? ents.map((e) => h('p', { class: 'sub' }, `${SKU_NAME[e.sku] ?? e.sku} — ${({ purchase: 'покупка', grant: 'выдача', promo: 'промокод', referral: 'за приглашение' } as Record<string, string>)[e.source] ?? e.source}${e.expires_at ? `, до ${new Date(e.expires_at).toLocaleDateString()}` : ', навсегда'}`)) : [h('p', { class: 'sub' }, 'Только бесплатное')]),
       h('div', { class: 'row' }, h('button', { class: 'primary', onClick: () => void store() }, 'Магазин'))),
     h('div', { class: 'card' }, h('h3', {}, 'Промокод'), h('div', { class: 'field' }, promo, h('button', { onClick: () => void redeem() }, 'Применить'))),
-    h('div', { class: 'card' }, h('h3', {}, 'Пригласить друга'), h('div', { class: 'field' }, h('input', { readOnly: true, value: referralLink() }), h('button', { onClick: () => void copy(referralLink()) }, 'Копировать')))),
+    h('div', { class: 'card' }, h('h3', {}, 'Пригласить друга'), h('div', { class: 'field' }, h('input', { readOnly: true, value: referralLink() }), h('button', { onClick: () => void copy(referralLink()) }, 'Копировать'))),
+    h('div', { class: 'card' }, h('h3', {}, 'Новый телефон'), h('p', { class: 'sub' }, 'Код действует 10 минут; на новом телефоне — «Уже есть аккаунт?». Этот телефон выйдет из аккаунта.'),
+      h('div', { class: 'row' }, h('button', { onClick: async (e: Event) => {
+        const btn = e.currentTarget as HTMLElement // после await currentTarget уже пуст
+        const r = await api<{ code: string }>('/api/v2/me/transfer', { method: 'POST' })
+        btn.replaceWith(h('p', { class: 'transfer-code' }, r.body.code))
+      } }, 'Перенести на другой телефон'))),
+    h('div', { class: 'card' }, h('h3', {}, 'Удалить аккаунт'), h('p', { class: 'sub' }, 'Навсегда: ваши сообщения исчезнут у всех, голограммы и медиа — удалятся, ник освободится. Подписку отмените в магазине.'),
+      h('div', { class: 'row' }, h('button', { class: 'danger', onClick: async (e: Event) => {
+        if (!confirmInline(e.currentTarget as HTMLElement, 'Удалить аккаунт навсегда?')) return
+        await api('/api/v2/me', { method: 'DELETE', json: { confirm: true } })
+        localStorage.removeItem(K.token); localStorage.removeItem(K.account); token = null
+        location.reload()
+      } }, 'Удалить аккаунт')))),
   tabsEl('profile'))
 }
 

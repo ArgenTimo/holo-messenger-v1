@@ -62,10 +62,10 @@ export function createApp(cfg: Config) {
     try {
       const r = sweep(store, Date.now(), (id) => queue.isBusy(id))
       if (r.expired + r.drafts + r.records) console.log(`[life] истекло ${r.expired}, черновиков ${r.drafts}, записей ${r.records}`)
+      const media = social.sweepMedia()
+      if (media) console.log(`[life] неотправленных медиа ${media}`)
     } catch (e) { console.error(`[life] уборка: ${(e as Error).message}`) }
   }
-  tidy()
-  setInterval(tidy, 10 * 60_000).unref()
 
   /** Опубликованное по токену, если не истекло; истёкшее удаляется прямо здесь, не дожидаясь уборки */
   const live = (token: string) => {
@@ -90,7 +90,21 @@ export function createApp(cfg: Config) {
   // общение: друзья, беседы, сообщения, события (docs/mobile/04)
   const social = new Social(cfg.storage)
   const events = new EventBus()
-  registerSocial(app, { accounts, social, events, store, publicUrl: (t) => `${cfg.publicBaseUrl}/m/${t}`, maxMediaMb: 25 })
+  const sock = registerSocial(app, {
+    accounts, social, events, store, publicUrl: (t) => `${cfg.publicBaseUrl}/m/${t}`, maxMediaMb: 25, adminToken: cfg.adminToken, limitLan: cfg.limits.lan,
+    // удаление аккаунта: его голо-сообщения — физически (идущие — отменить), права — прочь
+    onDeleteAccount: (id) => {
+      for (const r of store.all()) {
+        if (r.author_account !== id || r.deleted_at) continue
+        if (queue.isBusy(r.id)) queue.cancel(r.id)
+        expire(store, { ...r, published: true }, Date.now())
+      }
+      ents.removeAll(id)
+    },
+  })
+  queue.onFinish = (id, status) => { try { sock.holoFinished(id, status) } catch (e) { console.error(`[social] голо готово: ${(e as Error).message}`) } }
+  tidy() // уборка — после того, как есть и сообщения, и общение
+  setInterval(tidy, 10 * 60_000).unref()
 
   /** Права: при включённой монетизации закрытое — 402 locked с тем, что открывает (docs/mobile/06). Проверка — здесь, не в интерфейсе */
   function lockedOrNull(req: express.Request, want: Feature[]): Feature[] {

@@ -52,6 +52,8 @@ export interface MessageRecord {
   audience?: string[]
   /** беседа, куда отправлено одноразовое: вышедший из неё больше не смотрит */
   audience_chat?: string
+  /** беседы, куда отправлено (событие «голо готово» — их участникам) */
+  chats?: string[]
   /** первый просмотр каждым получателем из audience */
   viewers?: Record<string, string>
 }

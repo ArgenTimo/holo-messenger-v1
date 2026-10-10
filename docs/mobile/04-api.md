@@ -36,6 +36,9 @@
 | GET | `/api/v2/catalog` | `{free: feature[], products: [{sku, features[], kind: non_consumable\|subscription}], enforced, test_purchases}`; id продукта в магазине = `sku`; `enforced` — права закрыты на сервере (рисовать замки) |
 | GET | `/api/v2/me/entitlements` | `{features[], entitlements[]}` — по ним интерфейс рисует замки |
 | POST | `/api/v2/purchases` | `{store: apple\|google, product_id, receipt}` → 200 `{features, entitlements}`; повтор той же транзакции — 200 без дублей; транзакция другого аккаунта — 409 `taken`; магазин не настроен — 422 `not_configured`. Dev/тест (`HOLO_STORE_VERIFIER=fake`): `receipt = fake:<txn>:<sku>` |
+| POST | `/api/v2/me/transfer` | старый телефон: `{code, expires_in_s: 600}` — одноразовый код переноса |
+| POST | `/api/v2/accounts/claim` | новый телефон: `{code}` → `{account_id, token, nick, referral_code}`; старый токен перестаёт действовать; 404 — код не подошёл/истёк; лимит попыток с адреса |
+| DELETE | `/api/v2/me` | `{confirm: true}` → 204: удаление аккаунта (App Store 5.1.1(v)) — его сообщения у всех становятся «удалено», медиа и голо удаляются физически, из групп и друзей уходит, права — прочь, ник свободен |
 | POST | `/api/v2/promo/redeem` | `{code}` → 200 `{features, entitlements}` / 404 `not_found` / 409 `used` / 410 `exhausted` |
 | POST | `/api/v2/admin/grants` | `Bearer <HOLO_ADMIN_TOKEN>`; `{nick \| account_id, sku, days 1..3650}` — выдать доступ на время |
 | POST | `/api/v2/admin/promos` | `Bearer <HOLO_ADMIN_TOKEN>`; `{code, sku, days, max_uses, valid_until?}` |
@@ -69,13 +72,16 @@
 | POST | `/api/v2/conversations/:id/read` | `{message_id}` → `{unread}` |
 | POST | `/api/v2/media` | multipart `file` + `kind: voice\|video_note` → 201 `{media_id, duration_ms}`; тип по содержимому (webm/mp4), голос ≤ 5 мин, кружок ≤ 60 с, ≤ 25 МБ |
 | GET | `/api/v2/media/:id` | файл — владельцу и участникам беседы, куда отправлен; остальным 404 |
+| POST | `/api/v2/reports` | жалоба: `{reason: spam\|abuse\|nudity\|violence\|other, comment?, nick}` или `{…, conversation_id, message_id}` (только из своей беседы; содержимое сохраняется снимком) → 201; 30 в сутки |
+| GET | `/api/v2/admin/reports` | `Bearer <HOLO_ADMIN_TOKEN>`, `?status=open\|all\|…` — жалобы с никами и снимком сообщения |
+| POST | `/api/v2/admin/reports/:id` | `{action: dismiss \| remove \| ban}` — оставить / удалить сообщение у всех / удалить и заблокировать аккаунт (токен больше не принимается, ник не находится) |
 | POST | `/api/v2/devices` | 📐 `{platform: ios\|android, push_token}` — для push |
 
 Сообщение: `{id, conversation_id, author: nick, kind, created_at, body? | media{id, duration_ms, url}? | holo{id, token, url, status, progress, lifetime, once, viewed_at?}?, deleted?}`.
 id монотонные (`g` + время + счётчик) — порядок ленты по id.
 
 **Голо в беседу:** сначала `POST /api/v1/messages` (с `Bearer`), сразу — `POST …/messages {kind: holo, holo_id}`, не дожидаясь
-готовности: у собеседников «готовится…» (статус — `GET /api/v1/messages/:id/status`; 📐 событие `holo.ready`).
+готовности: у собеседников «готовится…», потом событие `holo.ready` (прогресс — `GET /api/v1/messages/:id/status`).
 Отправить можно только своё. **Одноразовое в беседе** — для её участников: каждый смотрит один раз (час на перезагрузку,
 потом 410 `viewed`), по ссылке без аккаунта или чужим — 403 `members_only`; автор — сколько угодно; файлы удаляются,
 когда посмотрели все получатели (+ час) или через 30 дней. Отправить одноразовое можно один раз (409 `used`).
@@ -88,8 +94,9 @@ id монотонные (`g` + время + счётчик) — порядок �
 (`&wait=0..25`). Ответ `{cursor, events: [{seq, type, data}], reset}`; `reset` — сервер перезапускался или пропущено
 много: перечитать беседы. Работает через любой прокси и ngrok.
 События: `message.new {conversation_id, message}`, `message.deleted`, `read {conversation_id, nick, message_id}`,
-`conversation.updated`, `friend.request {nick}`, `friend.accepted`, `friend.removed`.
-📐 WebSocket — та же лента событий; 📐 `holo.progress`, `holo.ready`, `typing`, `entitlements.changed`.
+`conversation.updated`, `friend.request {nick}`, `friend.accepted`, `friend.removed`,
+`holo.ready` / `holo.failed {conversation_id, holo_id}` — обработка голо, отправленного в беседу, закончилась (своя или внешний воркер).
+📐 WebSocket — та же лента событий; 📐 `holo.progress`, `typing`, `entitlements.changed`.
 
 Push (APNs/FCM) — когда приложение не на экране: новое сообщение, голо готово, заявка в друзья. В push — только
 «от кого» и тип, без текста (до решения о шифровании, `09`).

@@ -8,11 +8,13 @@ import type { MessageRecord } from '../src/server/store'
 
 // Общение (docs/mobile/04): друзья по нику, беседы, сообщения, одноразовое «на каждого», события.
 // Один сервер на весь файл: каждый тест — со своими аккаунтами.
+const ADMIN = 'admin-token-for-tests-1234567'
+
 describe('общение', () => {
   let s: RunningServer
   let n = 0
   const nick = (p: string) => `${p}_${Date.now().toString(36).slice(-5)}${n++}`
-  beforeAll(async () => { s = await startServer() }, 60000)
+  beforeAll(async () => { s = await startServer({ HOLO_ADMIN_TOKEN: ADMIN }) }, 60000)
   afterAll(async () => { await s?.stop() })
 
   const friends = async (a: string, b: string, nb: string, na: string) => {
@@ -190,6 +192,86 @@ describe('общение', () => {
     const quiet = await api(s.base, 'GET', `/api/v2/events?after=${got.json.cursor}&wait=0`, undefined, b)
     expect(quiet.json.events).toEqual([])
     expect((await api(s.base, 'GET', '/api/v2/events?after=deadbeef.5&wait=0', undefined, b)).json.reset).toBe(true)
+  })
+
+  it('голо готово — событием участникам беседы (не опросом)', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const cursor = (await api(s.base, 'GET', '/api/v2/events', undefined, b)).json.cursor
+    const r = await upload(`${s.base}/api/v1/messages`, { mode: 'flat', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7' },
+      { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') }, a)
+    await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'holo', holo_id: r.json.id }, a)
+    const seen: string[] = []
+    let c = cursor
+    for (let i = 0; i < 6 && !seen.includes('holo.ready'); i++) {
+      const e = await api(s.base, 'GET', `/api/v2/events?after=${c}`, undefined, b)
+      c = e.json.cursor
+      for (const x of e.json.events) { seen.push(x.type); if (x.type === 'holo.ready') expect(x.data).toEqual({ conversation_id: cid, holo_id: r.json.id }) }
+    }
+    expect(seen).toContain('holo.ready')
+  }, 120000)
+
+  it('перенос на новый телефон: код со старого → новый токен, старый больше не действует, код одноразовый', async () => {
+    const n = nick('ann')
+    const old = await account(s.base, n)
+    const code = (await api(s.base, 'POST', '/api/v2/me/transfer', undefined, old)).json.code
+    expect(code).toMatch(/^[a-z0-9]{10}$/)
+    expect((await api(s.base, 'POST', '/api/v2/accounts/claim', { code: 'zzzzzzzzzz' })).status).toBe(404)
+    const got = await api(s.base, 'POST', '/api/v2/accounts/claim', { code })
+    expect(got.status).toBe(200)
+    expect(got.json.nick).toBe(n)
+    expect((await api(s.base, 'GET', '/api/v2/me', undefined, got.json.token)).json.nick).toBe(n)
+    expect((await api(s.base, 'GET', '/api/v2/me', undefined, old)).status, 'старый телефон вышел').toBe(401)
+    expect((await api(s.base, 'POST', '/api/v2/accounts/claim', { code })).status, 'код второй раз').toBe(404)
+  })
+
+  it('удаление аккаунта: сообщения у всех — удалены, медиа и голо — физически, из друзей и групп — ушёл, ник свободен', async () => {
+    const [na, nb, nc] = [nick('ann'), nick('bob'), nick('cat')]
+    const [a, b, c] = [await account(s.base, na), await account(s.base, nb), await account(s.base, nc)]
+    await friends(a, b, nb, na)
+    await friends(a, c, nc, na)
+    const dm = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const g = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'group', title: 'G', nicks: [nb, nc] }, a)).json.id
+    await api(s.base, 'POST', `/api/v2/conversations/${dm}/messages`, { kind: 'text', body: 'личное' }, a)
+    const up = await upload(`${s.base}/api/v2/media`, { kind: 'video_note' }, { name: 'file', filename: 'n.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') }, a)
+    await api(s.base, 'POST', `/api/v2/conversations/${g}/messages`, { kind: 'video_note', media_id: up.json.media_id }, a)
+    const h = await holo(a)
+    expect((await api(s.base, 'DELETE', '/api/v2/me', {}, a)).json.code, 'без подтверждения').toBe('confirm')
+    expect((await api(s.base, 'DELETE', '/api/v2/me', { confirm: true }, a)).status).toBe(204)
+    expect((await api(s.base, 'GET', '/api/v2/me', undefined, a)).status).toBe(401)
+    const msgs = (await api(s.base, 'GET', `/api/v2/conversations/${dm}/messages`, undefined, b)).json.messages
+    expect(msgs[0]).toMatchObject({ deleted: true })
+    expect(msgs[0].body).toBeUndefined()
+    expect((await api(s.base, 'GET', `/api/v2/media/${up.json.media_id}`, undefined, b)).status, 'медиа удалено').toBe(404)
+    expect((await api(s.base, 'GET', `/api/v1/bundles/${h.token}/manifest.json`)).status, 'голо удалено').toBe(404)
+    expect((await api(s.base, 'GET', `/api/v2/conversations/${g}`, undefined, b)).json.members.map((m: any) => m.nick).sort()).toEqual([nb, nc].sort())
+    expect((await api(s.base, 'GET', '/api/v2/friends', undefined, b)).json.friends).toEqual([])
+    expect((await api(s.base, 'GET', `/api/v2/users/${na}`)).status).toBe(404)
+    const again = (await api(s.base, 'POST', '/api/v2/accounts', {})).json.token
+    expect((await api(s.base, 'PATCH', '/api/v2/me', { nick: na }, again)).status, 'ник свободен').toBe(200)
+  }, 120000)
+
+  it('жалоба на сообщение → администратор: удалить и заблокировать; заблокированный не входит и не находится', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const m = (await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'гадость' }, b)).json
+    const stranger = await account(s.base, nick('eve'))
+    expect((await api(s.base, 'POST', '/api/v2/reports', { reason: 'abuse', conversation_id: cid, message_id: m.id }, stranger)).status, 'чужая беседа').toBe(404)
+    expect((await api(s.base, 'POST', '/api/v2/reports', { reason: 'bad', nick: nb }, a)).status).toBe(422)
+    const rep = await api(s.base, 'POST', '/api/v2/reports', { reason: 'abuse', comment: 'оскорбляет', conversation_id: cid, message_id: m.id }, a)
+    expect(rep.status).toBe(201)
+    expect((await api(s.base, 'GET', '/api/v2/admin/reports', undefined, 'x'.repeat(29))).status).toBe(401)
+    const list = (await api(s.base, 'GET', '/api/v2/admin/reports', undefined, ADMIN)).json.reports
+    const mine = list.find((r: any) => r.id === rep.json.id)
+    expect(mine).toMatchObject({ target_nick: nb, reporter_nick: na, reason: 'abuse', message: { body: 'гадость' } })
+    expect((await api(s.base, 'POST', `/api/v2/admin/reports/${rep.json.id}`, { action: 'ban' }, ADMIN)).json.status).toBe('banned')
+    expect((await api(s.base, 'GET', '/api/v2/me', undefined, b)).status, 'заблокированный не входит').toBe(401)
+    expect((await api(s.base, 'GET', `/api/v2/conversations/${cid}/messages`, undefined, a)).json.messages[0].deleted).toBe(true)
+    expect((await api(s.base, 'POST', '/api/v2/friends', { nick: nb }, stranger)).status, 'не находится').toBe(404)
   })
 })
 
