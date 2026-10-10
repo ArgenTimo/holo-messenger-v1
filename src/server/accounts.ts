@@ -12,6 +12,8 @@ export interface Account {
   token_sha256: string
   referral_code: string
   referred_by?: string
+  /** приглашённый «состоялся» (отправил первое сообщение) — бонус за него выдан; второй раз не выдаётся */
+  referral_rewarded?: boolean
   created_at: string
 }
 
@@ -91,10 +93,18 @@ export class Accounts {
     return 'ok'
   }
 
-  /** Сколько аккаунтов пришло по коду этого — реферальная выдача ограничена */
-  referredCount(id: string) {
+  /** Сколько приглашённых этого уже принесли бонус — за всё время, лимит */
+  rewardedCount(id: string) {
     let n = 0
-    for (const f of readdirSync(this.dir)) if (f.endsWith('.json') && this.read(f.slice(0, -5))?.referred_by === id) n++
+    for (const f of readdirSync(this.dir)) {
+      const a = f.endsWith('.json') ? this.read(f.slice(0, -5)) : undefined
+      if (a?.referred_by === id && a.referral_rewarded) n++
+    }
     return n
+  }
+
+  markRewarded(id: string) {
+    const a = this.read(id)
+    if (a) this.write({ ...a, referral_rewarded: true })
   }
 }

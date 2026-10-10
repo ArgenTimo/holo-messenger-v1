@@ -50,13 +50,9 @@ export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: A
     const code = req.body?.referral_code
     const referrer = code === undefined ? undefined : typeof code === 'string' ? accounts.byReferralCode(code) : undefined
     if (code !== undefined && !referrer) return void res.status(422).json({ error: 'неизвестный реферальный код', code: 'invalid' })
+    // реферал запоминается; бонус — когда приглашённый отправит первое сообщение (rewardReferral):
+    // аккаунт бесплатен, и бонус за саму регистрацию набивали бы пачками
     const { account, token } = accounts.create(referrer?.id)
-    // реферал: бонус обоим, но не больше referralMax приглашённых на одного
-    const [sku, days] = cfg.referralGrant.split(':')
-    if (referrer && isSku(sku) && Number(days) > 0 && accounts.referredCount(referrer.id) <= cfg.referralMax) {
-      ents.grantDays(account.id, sku, 'referral', Number(days), `invited-by:${referrer.id}`)
-      ents.grantDays(referrer.id, sku, 'referral', Number(days), `invited:${account.id}`)
-    }
     res.status(201).json({ account_id: account.id, token, referral_code: account.referral_code })
   })
 
@@ -140,5 +136,19 @@ export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: A
     res.status(201).json(ents.createPromo({ code, sku, days: Number(days), max_uses: Number(max_uses), ...(typeof valid_until === 'string' ? { valid_until } : {}) }))
   })
 
-  return { featuresOf }
+  /**
+   * Приглашённый отправил сообщение — бонус обоим (один раз на приглашённого; пригласившему — не больше
+   * referralMax за всё время). Зовётся после успешной отправки сообщения автором с аккаунтом.
+   */
+  function rewardReferral(accountId: string) {
+    const a = accounts.read(accountId)
+    if (!a?.referred_by || a.referral_rewarded) return
+    const [sku, days] = cfg.referralGrant.split(':')
+    accounts.markRewarded(a.id)
+    if (!isSku(sku) || !(Number(days) > 0) || accounts.rewardedCount(a.referred_by) > cfg.referralMax) return
+    ents.grantDays(a.id, sku, 'referral', Number(days), `invited-by:${a.referred_by}`)
+    ents.grantDays(a.referred_by, sku, 'referral', Number(days), `invited:${a.id}`)
+  }
+
+  return { featuresOf, rewardReferral }
 }

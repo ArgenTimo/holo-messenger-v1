@@ -117,6 +117,7 @@ describe('аккаунты и права', () => {
 
   it('выдача на время (админ), промокод и реферальная ссылка — права с истечением', async () => {
     s = await startServer({ HOLO_MONETIZATION: 'on', HOLO_ADMIN_TOKEN: 'admin-secret-token-123', HOLO_REFERRAL_GRANT: 'pro:7' })
+    // бесплатное сообщение для «активации» приглашённого
     const a = await api(s.base, 'POST', '/api/v2/accounts', {})
     await api(s.base, 'PATCH', '/api/v2/me', { nick: 'tester' }, a.json.token)
     // админ: без токена — нельзя
@@ -134,15 +135,33 @@ describe('аккаунты и права', () => {
     expect((await api(s.base, 'POST', '/api/v2/promo/redeem', { code: 'FIRE24' }, a.json.token)).status).toBe(409)
     const b = await api(s.base, 'POST', '/api/v2/accounts', {})
     expect((await api(s.base, 'POST', '/api/v2/promo/redeem', { code: 'FIRE24' }, b.json.token)).status, 'лимит погашений').toBe(410)
-    // реферал: новый аккаунт по коду — оба получают pro на 7 дней; свой же код — нельзя
+    // реферал: бонус — не при регистрации (аккаунт бесплатен — так набивали «Pro»), а когда приглашённый
+    // отправил первое сообщение (проверка безопасности, 2026-10-10); одному приглашённому — один раз
+    const hasPro = async (tok: string) => (await api(s.base, 'GET', '/api/v2/me/entitlements', undefined, tok)).json
+      .entitlements.filter((x: any) => x.sku === 'pro' && x.source === 'referral').length
     const c = await api(s.base, 'POST', '/api/v2/accounts', { referral_code: a.json.referral_code })
     expect(c.status).toBe(201)
-    for (const tok of [a.json.token, c.json.token]) {
-      const e = (await api(s.base, 'GET', '/api/v2/me/entitlements', undefined, tok)).json
-      expect(e.entitlements.some((x: any) => x.sku === 'pro' && x.source === 'referral')).toBe(true)
-    }
+    expect(await hasPro(c.json.token), 'регистрация сама по себе ничего не даёт').toBe(0)
+    expect(await hasPro(a.json.token)).toBe(0)
+    const sentMsg = await send(s.base, {}, c.json.token)
+    expect(sentMsg.status).toBe(202)
+    expect(await hasPro(c.json.token)).toBe(1)
+    expect(await hasPro(a.json.token)).toBe(1)
+    await send(s.base, {}, c.json.token) // второе сообщение — бонус не повторяется
+    expect(await hasPro(a.json.token)).toBe(1)
     expect((await api(s.base, 'POST', '/api/v2/accounts', { referral_code: 'NOPE' })).status).toBe(422)
   })
+
+  it('реферальный бонус пригласившему — не больше лимита за всё время', async () => {
+    s = await startServer({ HOLO_REFERRAL_GRANT: 'pro:7', HOLO_REFERRAL_MAX: '2' })
+    const a = await api(s.base, 'POST', '/api/v2/accounts', {})
+    for (let i = 0; i < 3; i++) {
+      const c = await api(s.base, 'POST', '/api/v2/accounts', { referral_code: a.json.referral_code })
+      expect((await send(s.base, {}, c.json.token)).status).toBe(202)
+    }
+    const e = (await api(s.base, 'GET', '/api/v2/me/entitlements', undefined, a.json.token)).json
+    expect(e.entitlements.filter((x: any) => x.source === 'referral')).toHaveLength(2)
+  }, 60000)
 
   it('once одноразовое только для получателя: автор смотрит сколько угодно', async () => {
     s = await startServer()

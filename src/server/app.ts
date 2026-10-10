@@ -75,7 +75,7 @@ export function createApp(cfg: Config) {
   app.set('etag', false)
   // страницы — одним файлом ~650 КБ (vite.config.ts): по мобильной сети — сжатыми; видео не сжимается (не текст)
   app.use(compression())
-  registerV2(app, {
+  const v2 = registerV2(app, {
     cfg: { adminToken: cfg.adminToken, referralGrant: cfg.referralGrant, referralMax: cfg.referralMax, accountsPerHour: cfg.accountsPerHour, limitLan: cfg.limits.lan },
     accounts, ents, verifier: makeVerifier(cfg.storeVerifier),
   })
@@ -325,6 +325,7 @@ export function createApp(cfg: Config) {
       if (draft!.published !== false) return fail(409, { error: 'этот черновик уже отправлен' })
       if (draft!.status === 'failed') return fail(422, { errors: [`preview_id: ${draft!.reason ?? 'обработка не удалась'}`] })
       const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, ...(lang ? { lang } : {}), ...named, ...authored })!
+      if (author) v2.rewardReferral(author.id)
       return void sent(res, rec)
     }
 
@@ -337,6 +338,7 @@ export function createApp(cfg: Config) {
     queue.push(rec.id)
     jobOwner.set(rec.id, addr)
     releaseSlot(res)
+    if (author) v2.rewardReferral(author.id) // приглашённый «состоялся»
     sent(res, rec)
   }, 'message'))
 
