@@ -29,6 +29,11 @@ export interface Config {
   referralGrant: string
   referralMax: number
   accountsPerHour: number
+  /** Воркеры (docs/mobile/07): локальный — в этом процессе; внешние — по токенам из HOLO_WORKER_TOKENS */
+  localWorker: boolean
+  workerTokens: string[]
+  /** аренда задачи внешним воркером без пульса, мс */
+  leaseMs: number
   /** магазины и ссылки в приложение (docs/mobile/05): пусто — на вебе ничего не показывается */
   app: { iosId: string; iosUrl: string; iosTeamId: string; iosBundle: string; androidPackage: string; androidUrl: string; androidSha256: string[] }
 }
@@ -90,6 +95,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ultraDay: Number(env.HOLO_LIMIT_ULTRA_DAY || 3),
     },
     monetization: env.HOLO_MONETIZATION === 'on' ? 'on' : 'off',
+    localWorker: env.HOLO_LOCAL_WORKER !== 'off',
+    workerTokens: (env.HOLO_WORKER_TOKENS ?? '').split(',').map((s) => s.trim()).filter((s) => s.length >= 24),
+    leaseMs: Number(env.HOLO_LEASE_MS || 120_000),
     storeVerifier: env.HOLO_STORE_VERIFIER === 'fake' ? 'fake' : 'stores',
     adminToken: env.HOLO_ADMIN_TOKEN ?? '',
     referralGrant: env.HOLO_REFERRAL_GRANT ?? 'pro:7',

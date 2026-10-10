@@ -15,6 +15,7 @@ import { Accounts } from './accounts'
 import { Entitlements } from './entitlements'
 import { makeVerifier } from './store-verify'
 import { registerV2, bearer } from './api-v2'
+import { registerInternal } from './internal-api'
 import { productsFor, type Feature } from '../shared/catalog'
 import { timingSafeEqual } from 'node:crypto'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
@@ -47,7 +48,7 @@ const NOT_FOUND_CSS = `:root{--bg:#07090d;--text:#eef3f8;--muted:#8d99a8;--accen
 
 export function createApp(cfg: Config) {
   const store = new Store(cfg.storage)
-  const queue = new Queue(store, cfg.workerDelayMs)
+  const queue = new Queue(store, cfg.workerDelayMs, { local: cfg.localWorker, leaseMs: cfg.leaseMs })
   // аккаунты и права — основа мобильного приложения (docs/mobile); веб работает и без аккаунта
   const accounts = new Accounts(cfg.storage)
   const ents = new Entitlements(cfg.storage)
@@ -75,6 +76,8 @@ export function createApp(cfg: Config) {
   app.set('etag', false)
   // страницы — одним файлом ~650 КБ (vite.config.ts): по мобильной сети — сжатыми; видео не сжимается (не текст)
   app.use(compression())
+  // внешние воркеры на других машинах (арендованные GPU): только если заданы их токены
+  if (cfg.workerTokens.length) registerInternal(app, { tokens: cfg.workerTokens, queue, store, leaseMs: cfg.leaseMs, tmpDir: join(cfg.storage, 'incoming'), maxBundleMb: 200 })
   const v2 = registerV2(app, {
     cfg: { adminToken: cfg.adminToken, referralGrant: cfg.referralGrant, referralMax: cfg.referralMax, accountsPerHour: cfg.accountsPerHour, limitLan: cfg.limits.lan },
     accounts, ents, verifier: makeVerifier(cfg.storeVerifier),

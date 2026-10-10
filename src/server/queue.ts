@@ -1,14 +1,23 @@
-// Очередь в том же процессе, по одной задаче за раз (docs/02: «воркер может быть процессом рядом с API»).
+// Очередь. Задачи берут два вида воркеров (docs/mobile/07-scaling.md):
+//  • локальный — в этом же процессе, по одной за раз (как было; выключается HOLO_LOCAL_WORKER=off);
+//  • внешние — на любой машине с GPU, по API с токеном (internal-api.ts): берут задачу «в аренду» и продлевают её
+//    пульсом; пропал пульс — задача возвращается в очередь. Мощности добавляются запуском ещё одного воркера.
 import { existsSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { processMessage } from '../worker/pipeline'
 import type { Store } from './store'
+import type { Quality } from '../shared/quality'
+
+/** Задача у внешнего воркера: lease — пропуск на пульс и результат; until — когда аренда кончится без пульса */
+export interface Lease { id: string; worker: string; lease: string; until: number }
 
 export class Queue {
   private pending: string[] = []
   private busy = false
   private running?: { id: string; abort: AbortController }
+  private remote = new Map<string, Lease>()
 
-  constructor(private store: Store, private delayMs = 0) {}
+  constructor(private store: Store, private delayMs = 0, private opts: { local: boolean; leaseMs: number } = { local: true, leaseMs: 120_000 }) {}
 
   /** После рестарта: всё, что было в processing, обработку уже потеряло — failed, а не вечный processing (A3). */
   recover() {
@@ -40,13 +49,15 @@ export class Queue {
     this.kick()
   }
 
-  /** Идёт или ждёт в очереди — уборка такое не трогает */
-  isBusy(id: string) { return this.running?.id === id || this.pending.includes(id) }
+  /** Идёт (здесь или у внешнего воркера) или ждёт в очереди — уборка такое не трогает */
+  isBusy(id: string) { return this.running?.id === id || this.pending.includes(id) || this.remote.has(id) }
 
   /** Черновик больше не нужен (выбрали другое качество, режим, кадр): из очереди — сразу, идущий — прервать. */
   cancel(id: string): boolean {
     const i = this.pending.indexOf(id)
     if (i >= 0) { this.pending.splice(i, 1); return true }
+    // у внешнего воркера: аренда снимается — его пульс получит 410 и он бросит работу
+    if (this.remote.delete(id)) return true
     if (this.running?.id !== id) return false
     this.running.abort.abort()
     return true
@@ -55,7 +66,7 @@ export class Queue {
   private isUltra(id: string) { return this.store.read(id)?.quality === 'ultra' }
 
   /** «Ультра» идёт или ждёт — их на сервере одна за раз (до 30 минут на GPU) */
-  ultraCount() { return [...(this.running ? [this.running.id] : []), ...this.pending].filter((id) => this.isUltra(id)).length }
+  ultraCount() { return [...(this.running ? [this.running.id] : []), ...this.pending, ...this.remote.keys()].filter((id) => this.isUltra(id)).length }
 
   /** Следующая задача: обычные — раньше ждущей «Ультра» (она и так считается до получаса) */
   private next(): string | undefined {
@@ -63,7 +74,79 @@ export class Queue {
     return this.pending.splice(i >= 0 ? i : 0, 1)[0]
   }
 
+  // ---------- внешние воркеры ----------
+
+  /** Взять задачу, которую воркер умеет (по качеству); обычные — раньше «Ультра». Нет — undefined */
+  claim(worker: string, qualities: Quality[], now = Date.now()): Lease | undefined {
+    this.expireLeases(now)
+    const can = (id: string) => qualities.includes(this.store.read(id)?.quality ?? 'standard')
+    const i = this.pending.findIndex((id) => can(id) && !this.isUltra(id))
+    const j = i >= 0 ? i : this.pending.findIndex(can)
+    if (j < 0) return undefined
+    const [id] = this.pending.splice(j, 1)
+    const lease: Lease = { id, worker, lease: randomBytes(16).toString('hex'), until: now + this.opts.leaseMs }
+    this.remote.set(id, lease)
+    this.store.update(id, { status: 'processing', progress: 0 })
+    return lease
+  }
+
+  /** Чья аренда: ok — его; gone — задачи больше нет (отменили, удалили); stolen — аренда истекла и ушла другому */
+  private check(id: string, lease: string): 'ok' | 'gone' | 'stolen' {
+    const l = this.remote.get(id)
+    if (l && l.lease === lease) return 'ok'
+    const r = this.store.read(id)
+    return !r || r.status === 'failed' || r.status === 'ready' ? 'gone' : 'stolen'
+  }
+
+  /** Пульс с прогрессом — продлевает аренду */
+  heartbeat(id: string, lease: string, progress: number, now = Date.now()) {
+    this.expireLeases(now)
+    const c = this.check(id, lease)
+    if (c !== 'ok') return c
+    this.remote.get(id)!.until = now + this.opts.leaseMs
+    if (Number.isFinite(progress)) this.store.update(id, { progress: Math.round(Math.min(0.99, Math.max(0, progress)) * 100) / 100 })
+    return c
+  }
+
+  /** Результат принят (бандл уже на месте) */
+  complete(id: string, lease: string) {
+    const c = this.check(id, lease)
+    if (c !== 'ok') return c
+    this.remote.delete(id)
+    this.store.update(id, { status: 'ready', progress: 1 })
+    rmSync(this.store.sourcePath(id), { force: true })
+    return c
+  }
+
+  fail(id: string, lease: string, message: string) {
+    const c = this.check(id, lease)
+    if (c !== 'ok') return c
+    this.remote.delete(id)
+    this.store.update(id, { status: 'failed', ...humanReason(new Error(message)) })
+    rmSync(this.store.sourcePath(id), { force: true })
+    return c
+  }
+
+  /** Проверить аренду (для выдачи исходника и приёма результата) */
+  owns(id: string, lease: string) { return this.check(id, lease) === 'ok' }
+
+  /** Аренды без пульса — задачи обратно в начало очереди (их уже ждали) */
+  expireLeases(now = Date.now()) {
+    for (const [id, l] of this.remote) {
+      if (l.until > now) continue
+      this.remote.delete(id)
+      const r = this.store.read(id)
+      if (r?.status === 'processing') {
+        console.warn(`[queue] ${id}: воркер ${l.worker} пропал — задача снова в очереди`)
+        this.store.update(id, { status: 'queued', progress: 0 })
+        this.pending.unshift(id)
+        this.kick()
+      }
+    }
+  }
+
   private kick() {
+    if (!this.opts.local) return // только внешние воркеры
     if (this.busy) return
     const id = this.next()
     if (!id) return
@@ -102,7 +185,7 @@ export class Queue {
 export const CANCELLED = 'черновик отменён'
 
 /** Причина для человека: код (текст выбирает страница на его языке) и русский текст — для журнала и старых клиентов */
-function humanReason(e: Error): { reason: string; reason_code: string } {
+export function humanReason(e: Error): { reason: string; reason_code: string } {
   const m = e.message
   const code = /^в записи нет звука/.test(m) ? 'no_audio' : /^(в файле нет видео|файл не похож на видео)/.test(m) ? 'not_video'
     : /^длительность/.test(m) ? 'duration' : /^слишком большое/.test(m) ? 'too_large' : null
