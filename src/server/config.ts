@@ -15,6 +15,8 @@ export interface Config {
   storage: string
   maxUploadMb: number
   workerDelayMs: number
+  /** только для проверок: задержка перед проверкой загруженного видео */
+  acceptDelayMs: number
   /** лимиты по адресу (docs/09); lan — ограничивать ли свою сеть (по умолчанию нет: свои тесты не упираются) */
   limits: { hour: number; day: number; draftsHour: number; draftsDay: number; active: number; lan: boolean; ultraDay: number }
 }
@@ -66,6 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     storage: resolve(env.HOLO_STORAGE || './.data'),
     maxUploadMb: Number(env.HOLO_MAX_UPLOAD_MB || 60),
     workerDelayMs: Number(env.HOLO_WORKER_DELAY_MS || 0),
+    acceptDelayMs: Number(env.HOLO_ACCEPT_DELAY_MS || 0),
     limits: {
       hour: Number(env.HOLO_LIMIT_HOUR || 10), day: Number(env.HOLO_LIMIT_DAY || 30),
       // черновики студии — это и есть нагрузка на GPU: смена качества/режима/кадра — новый черновик

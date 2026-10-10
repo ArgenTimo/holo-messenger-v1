@@ -93,7 +93,7 @@ export function createApp(cfg: Config) {
         return
       }
       if (err) return next(err)
-      handler(req, res).catch(next)
+      handler(req, res).catch(next).finally(() => releaseSlot(res))
     })
   }
 
@@ -106,16 +106,16 @@ export function createApp(cfg: Config) {
   /** Можно ли этому адресу ещё одно сообщение/черновик. Нельзя — 429 уже отправлен, вернёт null. */
   // Места под задачи, которые ещё не в очереди: между проверкой и постановкой в очередь — проверка видео (ffprobe),
   // и одновременные запросы иначе проходили все (проверка безопасности, 2026-10-10). Место берётся в gate,
-  // отдаётся, когда задача встала в очередь (её считает очередь) или запрос закончился.
+  // отдаётся, когда задача встала в очередь (её считает очередь) или обработчик закончил — по его ходу, а не по
+  // соединению: обрыв соединения после загрузки раньше освобождал место, а обработчик всё равно ставил задачу.
   interface Slot { addr: string; ultra: boolean }
   const slots = new Set<Slot>()
   const holdSlot = (req: express.Request, slot: Slot) => {
     slots.add(slot)
     req.res!.locals.slot = slot
-    req.res!.once('close', () => slots.delete(slot))
   }
-  /** Задача встала в очередь — дальше её считает очередь, место не нужно */
-  const releaseSlot = (res: express.Response) => { slots.delete(res.locals.slot) }
+  /** Задача встала в очередь (дальше её считает очередь) или обработчик закончил */
+  const releaseSlot = (res: express.Response) => { if (res.locals.slot) slots.delete(res.locals.slot) }
 
   function gate(req: express.Request, fail: Fail, kind: 'message' | 'draft', makesJob: boolean, ultra = false): string | null {
     // «Ультра» держит единственную очередь GPU до получаса: на сервере одна за раз — для всех, и для своей сети
@@ -216,6 +216,8 @@ export function createApp(cfg: Config) {
 
   /** Проверка загруженного видео. true — годится; иначе ответ уже отправлен. */
   async function acceptVideo(tmp: string, fail: Fail): Promise<boolean> {
+    // для проверок: медленная проверка видео (как HOLO_WORKER_DELAY_MS — медленный воркер); по умолчанию 0
+    if (cfg.acceptDelayMs) await new Promise((r) => setTimeout(r, cfg.acceptDelayMs))
     // Тип — по содержимому (docs/09). Ни расширение, ни Content-Type не учитываются.
     const container = sniffContainer(tmp)
     if (!container) { fail(415, { error: 'неподдерживаемый тип файла: нужен webm или mp4', code: 'unsupported' }); return false }

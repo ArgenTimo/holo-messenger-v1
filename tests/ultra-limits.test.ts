@@ -39,6 +39,33 @@ describe('«Ультра» не забирает сервис', () => {
     expect(rs.map((r) => r.status).sort()).toEqual([202, 429, 429, 429])
   }, 60000)
 
+  // клиент обрывает соединение сразу после загрузки: раньше место освобождалось по закрытию соединения,
+  // а обработчик всё равно ставил задачу в очередь — так обходился и предел «Ультра», и лимит одновременных
+  it('оборванный после загрузки запрос держит место, пока его обработчик не закончил', async () => {
+    // проверка видео идёт 3 с — окно, в котором обрыв соединения раньше освобождал место
+    s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_WORKER_DELAY_MS: '20000', HOLO_ACCEPT_DELAY_MS: '3000' })
+    const https = await import('node:https')
+    const { ca } = await import('./helpers/server')
+    const data = readFileSync('fixtures/long.webm')
+    const boundary = 'b' + Math.random().toString(16).slice(2)
+    const parts = [
+      `--${boundary}\r\nContent-Disposition: form-data; name="mode"\r\n\r\nvolumetric\r\n`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="quality"\r\n\r\nultra\r\n`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="a.webm"\r\nContent-Type: video/webm\r\n\r\n`,
+    ]
+    const body = Buffer.concat([Buffer.from(parts.join('')), data, Buffer.from(`\r\n--${boundary}--\r\n`)])
+    await new Promise<void>((done) => {
+      const req = https.request(`${s.base}/api/v1/previews`, { method: 'POST', ca: ca(), headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': body.length } })
+      req.on('error', () => {})
+      req.end(body, () => setTimeout(() => { req.destroy(); done() }, 800)) // загрузили (файл принят) — и оборвали
+    })
+    await new Promise((r) => setTimeout(r, 300))
+    const second = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'ultra' }, video())
+    // либо первая ещё проверяется и держит место, либо уже в очереди — в обоих случаях вторая не проходит
+    expect(second.status).toBe(429)
+    expect(second.json.code).toBe('ultra_busy')
+  }, 60000)
+
   it('одновременные черновики с адреса — не больше лимита одновременных обработок', async () => {
     s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_LIMIT_LAN: '1', HOLO_LIMIT_ACTIVE: '2', HOLO_WORKER_DELAY_MS: '20000' })
     const rs = await Promise.all(Array.from({ length: 5 }, () => postForm(`${s.base}/api/v1/previews`, { mode: 'flat' }, video())))
