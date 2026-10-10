@@ -165,6 +165,7 @@
   "reason.cancelled": "Draf dibatalkan",
   "reason.rate_limited": "Terlalu banyak pesan dari alamat Anda — coba lagi dalam {min} menit",
   "reason.busy": "Pesan Anda masih diproses — tunggu hingga selesai lalu coba lagi",
+  "reason.ultra_busy": "Sedang ada proses «Ultra» — coba lagi nanti atau pilih «Maksimum»",
   "reason.http": "Kesalahan {status}",
   "view.loading": "Memuat…",
   "view.loadingMsg": "Memuat pesan…",

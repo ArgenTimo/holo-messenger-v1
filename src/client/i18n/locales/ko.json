@@ -165,6 +165,7 @@
   "reason.cancelled": "초안이 취소되었습니다",
   "reason.rate_limited": "이 주소에서 메시지가 너무 많습니다 — {min}분 후에 다시 시도하세요",
   "reason.busy": "메시지가 아직 처리 중입니다 — 완료될 때까지 기다린 후 다시 시도하세요",
+  "reason.ultra_busy": "지금 다른 «울트라»를 처리 중입니다 — 나중에 다시 시도하거나 «최고»를 선택하세요",
   "reason.http": "오류 {status}",
   "view.loading": "불러오는 중…",
   "view.loadingMsg": "메시지 불러오는 중…",

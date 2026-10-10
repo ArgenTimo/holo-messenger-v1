@@ -165,6 +165,7 @@
   "reason.cancelled": "草稿已取消",
   "reason.rate_limited": "来自您地址的消息过多 — 请在 {min} 分钟后重试",
   "reason.busy": "您的消息仍在处理中 — 请等待完成后再试",
+  "reason.ultra_busy": "已有一个“超高”任务在处理中 — 请稍后再试或选择“最高”",
   "reason.http": "错误 {status}",
   "view.loading": "加载中…",
   "view.loadingMsg": "正在加载消息…",

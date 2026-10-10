@@ -165,6 +165,7 @@
   "reason.cancelled": "Rascunho cancelado",
   "reason.rate_limited": "Mensagens demais do seu endereço — tente de novo em {min} min",
   "reason.busy": "Suas mensagens ainda estão sendo processadas — espere terminarem e tente de novo",
+  "reason.ultra_busy": "Já há um «Ultra» sendo processado — tente mais tarde ou escolha «Máxima»",
   "reason.http": "Erro {status}",
   "view.loading": "Carregando…",
   "view.loadingMsg": "Carregando a mensagem…",

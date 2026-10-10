@@ -165,6 +165,7 @@
   "reason.cancelled": "下書きを取り消しました",
   "reason.rate_limited": "このアドレスからのメッセージが多すぎます — {min} 分後にもう一度お試しください",
   "reason.busy": "メッセージはまだ処理中です — 完了するまでお待ちいただき、もう一度お試しください",
+  "reason.ultra_busy": "いま別の「ウルトラ」を処理中です — 後でもう一度試すか「最高」を選んでください",
   "reason.http": "エラー {status}",
   "view.loading": "読み込み中…",
   "view.loadingMsg": "メッセージを読み込み中…",

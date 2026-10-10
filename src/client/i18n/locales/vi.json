@@ -165,6 +165,7 @@
   "reason.cancelled": "Đã hủy bản nháp",
   "reason.rate_limited": "Quá nhiều tin nhắn từ địa chỉ của bạn — hãy thử lại sau {min} phút",
   "reason.busy": "Tin nhắn của bạn vẫn đang được xử lý — hãy chờ xong rồi thử lại",
+  "reason.ultra_busy": "Đang có một tác vụ «Siêu cao» được xử lý — hãy thử lại sau hoặc chọn «Tối đa»",
   "reason.http": "Lỗi {status}",
   "view.loading": "Đang tải…",
   "view.loadingMsg": "Đang tải tin nhắn…",

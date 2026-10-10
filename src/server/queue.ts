@@ -52,9 +52,20 @@ export class Queue {
     return true
   }
 
+  private isUltra(id: string) { return this.store.read(id)?.quality === 'ultra' }
+
+  /** «Ультра» идёт или ждёт — их на сервере одна за раз (до 30 минут на GPU) */
+  ultraCount() { return [...(this.running ? [this.running.id] : []), ...this.pending].filter((id) => this.isUltra(id)).length }
+
+  /** Следующая задача: обычные — раньше ждущей «Ультра» (она и так считается до получаса) */
+  private next(): string | undefined {
+    const i = this.pending.findIndex((id) => !this.isUltra(id))
+    return this.pending.splice(i >= 0 ? i : 0, 1)[0]
+  }
+
   private kick() {
     if (this.busy) return
-    const id = this.pending.shift()
+    const id = this.next()
     if (!id) return
     this.busy = true
     this.runOne(id).finally(() => { this.busy = false; this.kick() })

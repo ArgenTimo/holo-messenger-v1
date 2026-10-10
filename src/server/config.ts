@@ -16,7 +16,7 @@ export interface Config {
   maxUploadMb: number
   workerDelayMs: number
   /** лимиты по адресу (docs/09); lan — ограничивать ли свою сеть (по умолчанию нет: свои тесты не упираются) */
-  limits: { hour: number; day: number; draftsHour: number; draftsDay: number; active: number; lan: boolean }
+  limits: { hour: number; day: number; draftsHour: number; draftsDay: number; active: number; lan: boolean; ultraDay: number }
 }
 
 function lanAddress(): string | undefined {
@@ -71,6 +71,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       // черновики студии — это и есть нагрузка на GPU: смена качества/режима/кадра — новый черновик
       draftsHour: Number(env.HOLO_LIMIT_DRAFTS_HOUR || 60), draftsDay: Number(env.HOLO_LIMIT_DRAFTS_DAY || 300),
       active: Number(env.HOLO_LIMIT_ACTIVE || 2), lan: env.HOLO_LIMIT_LAN === '1',
+      // «Ультра» — до 30 минут GPU за раз: с адреса не больше 3 в сутки (на сервере — одна за раз, queue.ultraCount)
+      ultraDay: Number(env.HOLO_LIMIT_ULTRA_DAY || 3),
     },
   }
 }

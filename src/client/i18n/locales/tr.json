@@ -165,6 +165,7 @@
   "reason.cancelled": "Taslak iptal edildi",
   "reason.rate_limited": "Adresinizden çok fazla mesaj geldi — {min} dk sonra tekrar deneyin",
   "reason.busy": "Mesajlarınız hâlâ işleniyor — bitmelerini bekleyip tekrar deneyin",
+  "reason.ultra_busy": "Şu anda başka bir «Ultra» işleniyor — daha sonra dene ya da «Maksimum»u seç",
   "reason.http": "Hata {status}",
   "view.loading": "Yükleniyor…",
   "view.loadingMsg": "Mesaj yükleniyor…",

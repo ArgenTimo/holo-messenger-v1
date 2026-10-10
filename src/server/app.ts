@@ -101,9 +101,15 @@ export function createApp(cfg: Config) {
   const L = cfg.limits
   const messageLimit = new RateLimiter({ hour: L.hour, day: L.day })
   const draftLimit = new RateLimiter({ hour: L.draftsHour, day: L.draftsDay })
+  const ultraLimit = new RateLimiter({ hour: L.ultraDay, day: L.ultraDay })
   const jobOwner = new Map<string, string>() // id обработки → адрес, только в памяти
   /** Можно ли этому адресу ещё одно сообщение/черновик. Нельзя — 429 уже отправлен, вернёт null. */
-  function gate(req: express.Request, fail: Fail, kind: 'message' | 'draft', makesJob: boolean): string | null {
+  function gate(req: express.Request, fail: Fail, kind: 'message' | 'draft', makesJob: boolean, ultra = false): string | null {
+    // «Ультра» держит единственную очередь GPU до получаса: на сервере одна за раз — для всех, и для своей сети
+    if (makesJob && ultra && queue.ultraCount() >= 1) {
+      fail(429, { error: 'сейчас уже считается «Ультра» — попробуйте позже или выберите «Максимум»', code: 'ultra_busy' })
+      return null
+    }
     const ip = clientAddress(req.socket.remoteAddress, req.get('x-forwarded-for'))
     if (!L.lan && isPrivateAddress(ip)) return ip
     const addr = limitKey(ip)
@@ -111,6 +117,13 @@ export function createApp(cfg: Config) {
       let active = 0
       for (const [id, a] of jobOwner) if (a === addr) { if (queue.isBusy(id)) active++; else jobOwner.delete(id) }
       if (active >= L.active) { fail(429, { error: 'уже обрабатываются ваши сообщения — дождитесь их', code: 'busy' }); return null }
+    }
+    if (makesJob && ultra) {
+      const u = ultraLimit.take(addr)
+      if (!u.ok) {
+        ;(fail as FailWithHeaders)(429, { error: `«Ультра» с вашего адреса — не чаще ${L.ultraDay} в сутки`, code: 'rate_limited', retry_after_s: u.retryAfterS }, { 'Retry-After': String(u.retryAfterS) })
+        return null
+      }
     }
     const r = (kind === 'message' ? messageLimit : draftLimit).take(addr)
     if (!r.ok) {
@@ -216,7 +229,7 @@ export function createApp(cfg: Config) {
     const tmp = req.file?.path
     const fail = failer(req, res)
     const b = req.body ?? {}
-    const addr = gate(req, fail, 'message', !b.preview_id)
+    const addr = gate(req, fail, 'message', !b.preview_id, !b.preview_id && b.quality === 'ultra')
     if (addr === null) return
     const errors: string[] = []
     // язык отправителя — для карточки ссылки; строго по списку языков
@@ -267,7 +280,7 @@ export function createApp(cfg: Config) {
     const tmp = req.file?.path
     const fail = failer(req, res)
     const b = req.body ?? {}
-    const addr = gate(req, fail, 'draft', true)
+    const addr = gate(req, fail, 'draft', true, b.quality === 'ultra')
     if (addr === null) return
     const errors: string[] = []
     if (b.mode !== 'flat' && b.mode !== 'volumetric') errors.push('mode: flat | volumetric')

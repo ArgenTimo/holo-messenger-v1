@@ -165,6 +165,7 @@
   "reason.cancelled": "Entwurf abgebrochen",
   "reason.rate_limited": "Zu viele Nachrichten von deiner Adresse — versuch es in {min} Min. erneut",
   "reason.busy": "Deine Nachrichten werden noch verarbeitet — warte, bis sie fertig sind, und versuch es erneut",
+  "reason.ultra_busy": "Gerade wird schon ein „Ultra“ berechnet – versuch es später oder wähle „Maximal“",
   "reason.http": "Fehler {status}",
   "view.loading": "Wird geladen…",
   "view.loadingMsg": "Nachricht wird geladen…",
