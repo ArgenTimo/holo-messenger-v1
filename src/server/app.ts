@@ -118,6 +118,22 @@ export function createApp(cfg: Config) {
     return !!acc && acc.id === r.author_account
   }
 
+  /**
+   * Одноразовое, отправленное в беседу: кто его сейчас может смотреть. Участник из получателей, всё ещё в беседе,
+   * и его час после первого просмотра не прошёл. Нет — ответ отказом и undefined.
+   */
+  function chatOnceViewer(req: express.Request, res: express.Response, r: MessageRecord): string | undefined {
+    const deny = (status: number, code: string, error: string) => void res.status(status).set('Cache-Control', 'no-store').json({ error, code })
+    const acc = accounts.byToken(bearer(req))
+    const conv = r.audience_chat ? social.conversation(r.audience_chat) : undefined
+    if (!acc || !r.audience!.includes(acc.id) || (r.audience_chat && !(conv && social.member(conv, acc.id)))) {
+      return deny(403, 'members_only', 'одноразовое сообщение беседы — откройте в приложении')
+    }
+    const seen = r.viewers?.[acc.id]
+    if (seen && Date.now() - Date.parse(seen) >= LIFE.onceAfterView) return deny(410, 'viewed', 'вы уже посмотрели это одноразовое сообщение')
+    return acc.id
+  }
+
   // GPU для моделей: проверяется при старте; без неё сообщения собираются на запасном пути
   let gpu: boolean | 'не проверялось' = 'не проверялось'
   if (cfg.segmentation === 'rvm' || cfg.depth === 'sapiens') {
@@ -475,12 +491,10 @@ export function createApp(cfg: Config) {
     const ready = r.status === 'ready' && store.hasBundle(r.id)
     // одноразовое в беседе (docs/mobile/01): каждый получатель — один раз (час на перезагрузку), без аккаунта — нельзя
     if (ready && r.lifetime === 'once' && r.audience && !isAuthor(req, r)) {
-      const acc = accounts.byToken(bearer(req))
-      if (!acc || !r.audience.includes(acc.id)) return void res.status(403).set('Cache-Control', 'no-store').json({ error: 'одноразовое сообщение беседы — откройте в приложении', code: 'members_only' })
-      const seen = r.viewers?.[acc.id]
-      if (seen && Date.now() - Date.parse(seen) >= LIFE.onceAfterView) return void res.status(410).set('Cache-Control', 'no-store').json({ error: 'вы уже посмотрели это одноразовое сообщение', code: 'viewed' })
+      const acc = chatOnceViewer(req, res, r)
+      if (!acc) return
       const now = new Date().toISOString()
-      if (!seen) store.update(r.id, { views: (r.views ?? 0) + 1, viewers: { ...r.viewers, [acc.id]: now }, ...(r.first_viewed_at ? {} : { first_viewed_at: now }) })
+      if (!r.viewers?.[acc]) store.update(r.id, { views: (r.views ?? 0) + 1, viewers: { ...r.viewers, [acc]: now }, ...(r.first_viewed_at ? {} : { first_viewed_at: now }) })
       return sendManifest(res, store.read(r.id)!, files.urlFor(r.token, 'atlas.mp4'), publicCache(r))
     }
     // просмотр записывается до ответа: после него быстрая перезагрузка видела бы старый счёт
@@ -490,7 +504,15 @@ export function createApp(cfg: Config) {
 
   app.get('/api/v1/bundles/:token/atlas.mp4', (req, res) => {
     const r = byToken(req, res)
-    if (r) sendAtlas(res, r, publicCache(r))
+    if (!r) return
+    // одноразовое в беседе: атлас — только тому, кто сейчас смотрит (открыл манифест, час не прошёл), и автору.
+    // Иначе по токену из беседы видео скачивалось бы мимо «один раз» и без аккаунта
+    if (r.lifetime === 'once' && r.audience && !isAuthor(req, r)) {
+      const acc = chatOnceViewer(req, res, r)
+      if (!acc) return
+      if (!r.viewers?.[acc]) return void res.status(409).set('Cache-Control', 'no-store').json({ error: 'сначала манифест', code: 'not_opened' })
+    }
+    sendAtlas(res, r, publicCache(r))
   })
 
   // Черновик — по id, только отправителю (id знает только он), без кеша

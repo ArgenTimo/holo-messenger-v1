@@ -50,6 +50,8 @@ export interface MessageRecord {
   author_account?: string
   /** одноразовое, отправленное в беседу: кто его получатели — каждый смотрит один раз, без аккаунта — нельзя */
   audience?: string[]
+  /** беседа, куда отправлено одноразовое: вышедший из неё больше не смотрит */
+  audience_chat?: string
   /** первый просмотр каждым получателем из audience */
   viewers?: Record<string, string>
 }

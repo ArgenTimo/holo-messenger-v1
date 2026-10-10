@@ -130,12 +130,21 @@ describe('общение', () => {
     expect(m.json.holo).toMatchObject({ id: h.id, token: h.token, status: 'ready', once: true })
     expect((await api(s.base, 'POST', `/api/v2/conversations/${g}/messages`, { kind: 'holo', holo_id: h.id }, a)).json.code, 'одноразовое — один раз').toBe('used')
 
+    expect(m.json.holo.url, 'ссылку на одноразовое беседы не раздаём').toBeUndefined()
     const manifest = (t?: string) => api(s.base, 'GET', `/api/v1/bundles/${h.token}/manifest.json`, undefined, t)
+    const atlas = (t?: string) => api(s.base, 'GET', `/api/v1/bundles/${h.token}/atlas.mp4`, undefined, t)
     expect((await manifest()).json.code, 'по ссылке без аккаунта').toBe('members_only')
+    expect((await atlas()).json.code, 'атлас мимо манифеста без аккаунта').toBe('members_only')
     expect((await manifest(await account(s.base, nick('eve')))).json.code, 'не участник').toBe('members_only')
+    expect((await atlas(b)).json.code, 'атлас до просмотра').toBe('not_opened')
     expect((await manifest(b)).status).toBe(200)
+    expect((await atlas(b)).status, 'атлас смотрящему').toBe(200)
     expect((await manifest(b)).status, 'час на перезагрузку').toBe(200)
     expect((await manifest(c)).status, 'у каждого — свой просмотр').toBe(200)
+    // вышел из беседы — больше не смотрит, даже в свой час
+    expect((await api(s.base, 'DELETE', `/api/v2/conversations/${g}/members/${nc}`, undefined, c)).status).toBe(200)
+    expect((await manifest(c)).json.code, 'вышедший').toBe('members_only')
+    expect((await atlas(c)).json.code, 'вышедший — атлас').toBe('members_only')
     for (let i = 0; i < 3; i++) expect((await manifest(a)).status, 'автор').toBe(200)
     const seen = (await api(s.base, 'GET', `/api/v2/conversations/${g}/messages`, undefined, b)).json.messages[0].holo
     expect(seen.viewed_at).toBeTruthy()

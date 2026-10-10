@@ -60,8 +60,10 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   const holoView = (id: string, viewer?: string) => {
     const r: MessageRecord | undefined = store.read(id)
     if (!r) return { id, status: 'expired' }
+    // одноразовое в беседе по ссылке не открыть — ссылку не раздаём; токен нужен приложению, чтобы открыть просмотр
+    const link = r.lifetime === 'once' && r.audience ? {} : { url: d.publicUrl(r.token) }
     return {
-      id, token: r.token, url: d.publicUrl(r.token), status: r.deleted_at ? 'expired' : r.status, progress: r.progress,
+      id, token: r.token, ...link, status: r.deleted_at ? 'expired' : r.status, progress: r.progress,
       lifetime: r.lifetime, once: r.lifetime === 'once', mode: r.mode, effect: r.effect.id,
       ...(viewer && r.viewers?.[viewer] ? { viewed_at: r.viewers[viewer] } : {}),
     }
@@ -285,7 +287,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       if (r.lifetime === 'once' && r.audience) return err(res, 409, 'used', 'одноразовое уже отправлено')
       draft = { kind: 'holo', holo_id: r.id }
       // одноразовое — для этих получателей: каждый смотрит один раз, по ссылке без аккаунта — нельзя
-      if (r.lifetime === 'once') attach = () => store.update(r.id, { audience: others })
+      if (r.lifetime === 'once') attach = () => store.update(r.id, { audience: others, audience_chat: c.id })
     } else return err(res, 422, 'invalid', 'kind: text | voice | video_note | holo')
     const lim = msgLimit.take(a!.id)
     if (!lim.ok) return void res.status(429).set('Retry-After', String(lim.retryAfterS)).json({ error: 'слишком много сообщений', code: 'rate_limited', retry_after_s: lim.retryAfterS })
