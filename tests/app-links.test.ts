@@ -27,7 +27,7 @@ describe('ссылки в приложение и магазины', () => {
     expect((await get(`${s.base}/.well-known/assetlinks.json`)).status).toBe(404)
     const html = (await get(`${s.base}/m/${await send()}`)).body.toString()
     expect(html).not.toContain('apple-itunes-app')
-    expect(html).not.toContain('name="holo-app"')
+    expect(html).not.toContain('<meta name="holo-app"') // сам скрипт страницы ищет этот тег — проверяем тег, а не строку
   })
 
   it('магазины заданы — файлы привязки для /m/*, баннер iOS и данные для кнопок на странице', async () => {
