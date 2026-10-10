@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>holo — прототип приложения</title>
+  <meta name="theme-color" content="#07090d">
+  <link rel="stylesheet" href="./ui/base.css">
+  <link rel="stylesheet" href="./app/app.css">
+</head>
+<body>
+  <!-- Прототип экранов мобильного приложения для эмулятора (/emu.html, docs/mobile/08). Не само приложение:
+       аккаунт, ник, права, покупки, промо и голо-сообщения — настоящий API; друзья и чаты — макет в этом браузере. -->
+  <main id="app"></main>
+  <div id="sheet" class="sheet" hidden>
+    <header class="sheet-bar"><button id="sheet-close" class="icon" aria-label="Закрыть">✕</button><span id="sheet-title"></span></header>
+    <iframe id="sheet-frame" title="Экран" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking"></iframe>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="./app/main.ts"></script>
+</body>
+</html>

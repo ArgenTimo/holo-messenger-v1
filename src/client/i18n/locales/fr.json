@@ -167,6 +167,7 @@
   "reason.rate_limited": "Trop de messages depuis votre adresse — réessayez dans {min} min",
   "reason.busy": "Vos messages sont encore en cours de traitement — attendez qu'ils soient prêts et réessayez",
   "reason.ultra_busy": "Un « Ultra » est déjà en cours de traitement — réessayez plus tard ou choisissez « Maximale »",
+  "reason.locked": "Ceci est verrouillé pour votre compte — débloquez-le dans la boutique ou choisissez autre chose",
   "reason.http": "Erreur {status}",
   "view.loading": "Chargement…",
   "view.loadingMsg": "Chargement du message…",

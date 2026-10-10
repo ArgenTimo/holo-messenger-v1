@@ -3,11 +3,26 @@
 // к своему серверу несёт заголовок, с которым ngrok пропускает без куки. Импортируется первым в обеих страницах.
 export const NGROK_SKIP = { 'ngrok-skip-browser-warning': '1' }
 
+// Внутри эмулятора приложения (docs/mobile/08: /emu.html → /app.html → студия или просмотр с ?app=1) страница
+// ведёт себя как экран приложения: запросы к API — от аккаунта (права, автор), о событиях — сообщение «приложению».
+const appToken = (() => {
+  try {
+    if (new URLSearchParams(location.search).get('app') !== '1' || window.parent === window) return null
+    const v = JSON.parse(localStorage.getItem('holo.app.token') ?? 'null') // пишет src/client/app/main.ts
+    return typeof v === 'string' ? v : null
+  } catch { return null }
+})()
+export const inApp = appToken !== null
+export function toApp(msg: { type: string } & Record<string, unknown>) {
+  if (inApp) window.parent.postMessage(msg, location.origin)
+}
+
 const nativeFetch = window.fetch.bind(window)
 window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href)
   if (url.origin !== location.origin) return nativeFetch(input, init)
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
   for (const [k, v] of Object.entries(NGROK_SKIP)) headers.set(k, v)
+  if (appToken && url.pathname.startsWith('/api/') && !headers.has('authorization')) headers.set('authorization', `Bearer ${appToken}`)
   return nativeFetch(input, { ...init, headers })
 }

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "certs": "bash scripts/dev-cert.sh",
-    "build": "PAGE=index vite build && PAGE=m vite build",
+    "build": "PAGE=index vite build && PAGE=m vite build && PAGE=emu vite build && PAGE=app vite build",
+    "emu": "npm run build && HOLO_MONETIZATION=on HOLO_STORE_VERIFIER=fake tsx src/server/index.ts",
     "dev": "npm run build && tsx src/server/index.ts",
     "start": "tsx src/server/index.ts",
     "process": "tsx scripts/process.ts",

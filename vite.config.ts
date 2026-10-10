@@ -8,7 +8,8 @@ import { resolve } from 'node:path'
 // а её скрипты — нет (2026-10-09). Страницу с куки iPhone получает; всё остальное страница просит через fetch
 // с заголовком ngrok-skip-browser-warning (src/client/net.ts). Поэтому две сборки — по одной на страницу
 // (общих кусков между ними быть не должно), PAGE=index|m; первая чистит каталог.
-const PAGE = (process.env.PAGE ?? 'index') as 'index' | 'm'
+// emu и app — эмулятор мобильного приложения (docs/mobile/08): рамка телефона и прототип экранов.
+const PAGE = (process.env.PAGE ?? 'index') as 'index' | 'm' | 'emu' | 'app'
 
 /** Вставляет собранные скрипт и стили в HTML и убирает их из выдачи. */
 function singleFile(): Plugin {

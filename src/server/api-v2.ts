@@ -18,6 +18,10 @@ export interface V2Config {
   /** аккаунтов с одного адреса в час (своя сеть — без ограничения, как у сообщений) */
   accountsPerHour: number
   limitLan: boolean
+  /** права проверяются при отправке (HOLO_MONETIZATION=on) — приложение рисует замки только тогда */
+  enforced: boolean
+  /** тестовые чеки «fake:…» (HOLO_STORE_VERIFIER=fake): эмулятор и разработка */
+  testPurchases: boolean
 }
 
 export const bearer = (req: express.Request) => /^Bearer\s+(\S+)$/.exec(req.get('authorization') ?? '')?.[1]
@@ -78,7 +82,7 @@ export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: A
   })
 
   // ---- каталог и права ----
-  app.get('/api/v2/catalog', (_req, res) => { res.json({ free: FREE_FEATURES, products: CATALOG }) })
+  app.get('/api/v2/catalog', (_req, res) => { res.json({ free: FREE_FEATURES, products: CATALOG, enforced: cfg.enforced, test_purchases: cfg.testPurchases }) })
 
   app.get('/api/v2/me/entitlements', (req, res) => {
     const a = me(req, res)

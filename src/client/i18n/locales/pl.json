@@ -167,6 +167,7 @@
   "reason.rate_limited": "Za dużo wiadomości z twojego adresu — spróbuj ponownie za {min} min",
   "reason.busy": "Twoje wiadomości są jeszcze przetwarzane — poczekaj na nie i spróbuj ponownie",
   "reason.ultra_busy": "Trwa już przetwarzanie «Ultra» — spróbuj później albo wybierz «Maksymalna»",
+  "reason.locked": "To jest zablokowane dla Twojego konta — odblokuj w sklepie lub wybierz coś innego",
   "reason.http": "Błąd {status}",
   "view.loading": "Ładowanie…",
   "view.loadingMsg": "Ładujemy wiadomość…",

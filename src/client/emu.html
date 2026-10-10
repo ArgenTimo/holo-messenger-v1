@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Эмулятор приложения — holo</title>
+  <style>
+    :root { --bg: #0b0f16; --sans: system-ui, -apple-system, 'Segoe UI', sans-serif; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: #e9edf5; font: 14px/1.5 var(--sans); min-height: 100vh; display: flex; gap: 28px; align-items: center; justify-content: center; padding: 20px; overflow: hidden; }
+    .btn { font: 600 13px var(--sans); padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: inherit; cursor: pointer; text-decoration: none; }
+    .eyebrow { margin: 0; font: 600 11px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: #5ec8ff; }
+    .phone { flex: none; position: relative; border-radius: 44px; padding: 12px; background: #000; box-shadow: 0 0 0 2px #2a3140, 0 30px 80px rgba(0,0,0,.6); transform-origin: center; }
+    .phone iframe { display: block; border: 0; border-radius: 32px; background: #07090d; }
+    .panel { width: 320px; flex: none; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 40px); overflow-y: auto; }
+    .panel h1 { margin: 0; font-size: 20px; }
+    .panel p { margin: 0; opacity: .82; }
+    .panel label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
+    .panel select, .panel input { font: 14px var(--sans); padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: inherit; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+    dt { white-space: nowrap; font-weight: 600; }
+    dd { margin: 0; opacity: .82; }
+    code { font: 12px ui-monospace, monospace; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 5px; }
+    .on { color: #7ee2a8; } .off { color: #ffb86b; }
+    @media (max-width: 760px) { .panel { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="phone" id="phone"><iframe id="screen" title="Экран телефона" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
+
+  <aside class="panel">
+    <header>
+      <p class="eyebrow">dev · эмулятор</p>
+      <h1>holo — приложение в браузере</h1>
+    </header>
+    <p>Прототип экранов мобильного приложения поверх настоящего сервера. Само приложение пишется отдельно — см. <code>docs/mobile/</code>.</p>
+
+    <label>Устройство
+      <select id="device">
+        <option value="393x852" selected>iPhone 15 / 16 — 393×852</option>
+        <option value="412x915">Pixel 8 — 412×915</option>
+        <option value="360x800">Galaxy A — 360×800</option>
+        <option value="430x932">iPhone Pro Max — 430×932</option>
+      </select>
+    </label>
+    <div class="row">
+      <button class="btn" type="button" id="rotate">⟲ Повернуть</button>
+      <button class="btn" type="button" id="reload">Перезагрузить</button>
+      <a class="btn" id="open" target="_blank" rel="noopener">В отдельной вкладке</a>
+    </div>
+    <div class="row">
+      <button class="btn" type="button" id="reset" title="Забыть аккаунт этого браузера — как новая установка">Новое устройство</button>
+    </div>
+    <label>Реферальный код (для нового устройства)
+      <input id="ref" placeholder="код из ссылки «пригласить»" autocomplete="off">
+    </label>
+
+    <dl id="status"><dt>Сервер</dt><dd>…</dd></dl>
+
+    <dl>
+      <dt>Настоящее</dt><dd>аккаунт и ник, права и замки, магазин (тестовые чеки), промокоды, рефералы, запись голо (студия), просмотр, once</dd>
+      <dt>Макет</dt><dd>друзья, чаты, группы, текст, голос, видеокружки — в этом браузере (API спроектировано, <code>docs/mobile/04</code>)</dd>
+    </dl>
+    <p>Всё вместе: <code>npm run emu</code> — сервер с закрытыми правами (<code>HOLO_MONETIZATION=on</code>) и тестовыми покупками (<code>HOLO_STORE_VERIFIER=fake</code>).</p>
+  </aside>
+
+  <script>
+    (function () {
+      'use strict';
+      var params = new URLSearchParams(location.search);
+      var frame = document.getElementById('screen');
+      var phone = document.getElementById('phone');
+      var device = document.getElementById('device');
+      var ref = document.getElementById('ref');
+      var landscape = params.get('landscape') === '1';
+      if (params.get('device')) device.value = params.get('device');
+      if (params.get('ref')) ref.value = params.get('ref');
+
+      function target() {
+        var u = new URL('/app.html', location.href);
+        if (ref.value.trim()) u.searchParams.set('ref', ref.value.trim());
+        return u.href;
+      }
+      function load() { frame.src = target(); document.getElementById('open').href = target(); }
+
+      function layout() {
+        var wh = device.value.split('x').map(Number);
+        var w = landscape ? wh[1] : wh[0], h = landscape ? wh[0] : wh[1];
+        frame.style.width = w + 'px';
+        frame.style.height = h + 'px';
+        var panel = window.innerWidth > 760 ? 350 : 0;
+        var scale = Math.min(1, (window.innerHeight - 40) / (h + 24), (window.innerWidth - 40 - panel) / (w + 24));
+        phone.style.transform = 'scale(' + scale + ')';
+        phone.style.margin = (-(h + 24) * (1 - scale) / 2) + 'px ' + (-(w + 24) * (1 - scale) / 2) + 'px';
+      }
+      device.addEventListener('change', layout);
+      document.getElementById('rotate').addEventListener('click', function () { landscape = !landscape; layout(); });
+      document.getElementById('reload').addEventListener('click', function () { frame.contentWindow.location.reload(); });
+      // «новая установка»: аккаунт приложения живёт в хранилище этого адреса — забываем его
+      document.getElementById('reset').addEventListener('click', function () {
+        try {
+          for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('holo.app.') === 0) localStorage.removeItem(k); }
+        } catch (e) {}
+        load();
+      });
+      window.addEventListener('resize', layout);
+      layout();
+      load();
+
+      fetch('/api/v2/catalog', { headers: { 'ngrok-skip-browser-warning': '1' } }).then(function (r) { return r.json(); }).then(function (c) {
+        var s = document.getElementById('status');
+        s.innerHTML = '';
+        function row(k, ok, yes, no) {
+          var dt = document.createElement('dt'); dt.textContent = k;
+          var dd = document.createElement('dd'); dd.textContent = ok ? yes : no; dd.className = ok ? 'on' : 'off';
+          s.append(dt, dd);
+        }
+        row('Права', c.enforced, 'закрыто на сервере', 'всё открыто (HOLO_MONETIZATION не on)');
+        row('Покупки', c.test_purchases, 'тестовые чеки', 'магазины не настроены');
+      }).catch(function () {});
+    })();
+  </script>
+</body>
+</html>

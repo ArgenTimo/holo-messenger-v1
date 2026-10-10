@@ -79,7 +79,7 @@ export function createApp(cfg: Config) {
   // внешние воркеры на других машинах (арендованные GPU): только если заданы их токены
   if (cfg.workerTokens.length) registerInternal(app, { tokens: cfg.workerTokens, queue, store, leaseMs: cfg.leaseMs, tmpDir: join(cfg.storage, 'incoming'), maxBundleMb: 200 })
   const v2 = registerV2(app, {
-    cfg: { adminToken: cfg.adminToken, referralGrant: cfg.referralGrant, referralMax: cfg.referralMax, accountsPerHour: cfg.accountsPerHour, limitLan: cfg.limits.lan },
+    cfg: { adminToken: cfg.adminToken, referralGrant: cfg.referralGrant, referralMax: cfg.referralMax, accountsPerHour: cfg.accountsPerHour, limitLan: cfg.limits.lan, enforced: cfg.monetization === 'on', testPurchases: cfg.storeVerifier === 'fake' },
     accounts, ents, verifier: makeVerifier(cfg.storeVerifier),
   })
 

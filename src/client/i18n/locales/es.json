@@ -167,6 +167,7 @@
   "reason.rate_limited": "Demasiados mensajes desde tu dirección — inténtalo de nuevo en {min} min",
   "reason.busy": "Tus mensajes aún se están procesando — espera a que terminen e inténtalo de nuevo",
   "reason.ultra_busy": "Ya se está procesando un «Ultra»: inténtalo más tarde o elige «Máxima»",
+  "reason.locked": "Esto está bloqueado para tu cuenta: desbloquéalo en la tienda o elige otra opción",
   "reason.http": "Error {status}",
   "view.loading": "Cargando…",
   "view.loadingMsg": "Cargando el mensaje…",

@@ -1,4 +1,4 @@
-import '../net' // первым: заголовок для ngrok на всех запросах
+import { inApp, toApp } from '../net' // первым: заголовок для ngrok на всех запросах
 import { CircleRecorder, MIN_S, MAX_S, openCamera, NoAudioError, type Recording } from './recorder'
 import { DEFAULT_EFFECT, NEUTRAL_KNOBS, applyKnobs, isEffectId, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { setupStudio, type Studio } from './studio'
@@ -27,7 +27,7 @@ function reasonText(body: { reason_code?: string; reason?: string; code?: string
   if (code && Object.hasOwn(REASONS, `reason.${code}`)) return t(`reason.${code}` as I18nKey)
   return body.reason ?? body.errors?.join('; ') ?? body.error ?? t('reason.http', { status: status ?? '?' })
 }
-const REASONS: Record<string, true> = Object.fromEntries(['no_audio', 'not_video', 'unsupported', 'too_large', 'duration', 'failed', 'interrupted', 'source_lost', 'cancelled', 'rate_limited', 'busy', 'ultra_busy'].map((c) => [`reason.${c}`, true]))
+const REASONS: Record<string, true> = Object.fromEntries(['no_audio', 'not_video', 'unsupported', 'too_large', 'duration', 'failed', 'interrupted', 'source_lost', 'cancelled', 'rate_limited', 'busy', 'ultra_busy', 'locked'].map((c) => [`reason.${c}`, true]))
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -485,9 +485,12 @@ $('btn-send').onclick = async () => {
   try {
     const res = await fetch('/api/v1/messages', { method: 'POST', body: form })
     const body = await res.json().catch(() => ({}))
+    if (res.status === 402) toApp({ type: 'holo:locked', features: body.features ?? [], products: body.products ?? [] })
     if (res.status !== 202) throw new Error(reasonText(body, res.status))
+    toApp({ type: 'holo:sent', id: body.id, token: body.token, url: body.url, delete_key: body.delete_key, lifetime: $<HTMLSelectElement>('lifetime').value, mode: state.mode, effect: state.effectId })
     showLink(body.url, body.qr_url)
     await pollStatus(body.id)
+    toApp({ type: 'holo:ready', id: body.id })
   } catch (e) {
     setText($('sent-title'), 'sent.failed')
     if (isNetworkError(e)) setText($('sent-error'), 'reason.network')
@@ -533,7 +536,7 @@ async function pollStatus(id: string) {
       document.body.dataset.state = 'ready-sent'
       return
     }
-    if (s.status === 'failed') throw new Error(reasonText(s))
+    if (s.status === 'failed') { toApp({ type: 'holo:failed', id }); throw new Error(reasonText(s)) }
     setProgress(0.1 + 0.9 * (s.progress ?? 0), s.status === 'queued' ? 'sent.queued' : 'sent.progress', { p: Math.round((s.progress ?? 0) * 100) })
     if (Date.now() - t0 > 60_000) delay = Math.min(10_000, delay * 1.5)
     await new Promise((r) => setTimeout(r, delay))
@@ -564,6 +567,21 @@ $('btn-new').onclick = () => { location.href = '/' }
   const el = $<HTMLInputElement>('sender-name')
   try { el.value = localStorage.getItem('holo.name') ?? '' } catch { /* приватный режим */ }
   el.oninput = () => { try { localStorage.setItem('holo.name', el.value.trim()) } catch { /* не беда */ } }
+}
+
+// В эмуляторе приложения (docs/mobile/08): замок на том, чего у аккаунта нет. Только подсказка — закрывает сервер (402)
+if (inApp) {
+  void fetch('/api/v2/me/entitlements').then((r) => r.json()).then(async (mine: { features?: string[] }) => {
+    const cat = await (await fetch('/api/v2/catalog')).json() as { products: { features: string[] }[]; enforced?: boolean }
+    if (!cat.enforced) return
+    const have = new Set(mine.features ?? [])
+    const locked = [...new Set(cat.products.flatMap((p) => p.features))].filter((f) => !have.has(f))
+    const sel = locked.map((f) => { const [k, id] = f.split(':'); return `[data-${k === 'quality' ? 'quality' : 'effect'}="${CSS.escape(id)}"]` })
+    if (!sel.length) return
+    const style = document.createElement('style')
+    style.textContent = `${sel.map((x) => `${x}::after`).join(',')}{content:"🔒";margin-inline-start:4px;font-size:.85em}`
+    document.head.append(style)
+  }).catch(() => {})
 }
 
 document.body.dataset.state = 'ready'

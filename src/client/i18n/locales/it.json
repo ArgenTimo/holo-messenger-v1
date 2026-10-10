@@ -167,6 +167,7 @@
   "reason.rate_limited": "Troppi messaggi dal tuo indirizzo — riprova tra {min} min",
   "reason.busy": "I tuoi messaggi sono ancora in elaborazione — aspetta che siano pronti e riprova",
   "reason.ultra_busy": "È già in elaborazione un «Ultra» — riprova più tardi o scegli «Massima»",
+  "reason.locked": "Questo è bloccato per il tuo account: sbloccalo nello store o scegli altro",
   "reason.http": "Errore {status}",
   "view.loading": "Caricamento…",
   "view.loadingMsg": "Caricamento del messaggio…",
