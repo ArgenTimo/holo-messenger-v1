@@ -269,7 +269,9 @@ for (const q of QUALITIES) {
   b.setAttribute('role', 'radio')
   const label = document.createElement('span'), hint = document.createElement('small')
   setText(label, `quality.${q}` as I18nKey)
-  setText(hint, 'quality.minutes', { m: minutes(q) })
+  // «Ультра» — время зависит от длины ролика: «до 30 мин», а не «≈»
+  if (QUALITY[q].upToMinutes) setText(hint, 'quality.upTo', { m: num(QUALITY[q].upToMinutes!) })
+  else setText(hint, 'quality.minutes', { m: minutes(q) })
   b.append(label, hint)
   b.onclick = () => { if (state.quality !== q) { state.quality = q; renderQuality(); void showMode() } }
   $('quality-buttons').append(b)
@@ -287,6 +289,7 @@ async function renderQuality() {
   }
   if (!gpuOk) setText($('quality-hint'), 'quality.noGpu')
   else if (state.quality === 'standard') setText($('quality-hint'), 'quality.hintStandard')
+  else if (QUALITY[state.quality].ultra) setText($('quality-hint'), 'quality.hintUltra')
   else setText($('quality-hint'), 'quality.hintOther', { time: t('quality.minutes', { m: minutes(state.quality) }) })
 }
 void renderQuality()

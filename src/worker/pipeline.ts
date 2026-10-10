@@ -42,16 +42,17 @@ export interface Providers { segmentation: SegmentationProvider; depth: DepthPro
 export function defaultProviders(quality: Quality = 'standard'): Providers {
   const m = resolveModels()
   return {
-    segmentation: m.segmentation === 'rvm' ? new RvmSegmentation() : new BoxSegmentation(),
+    segmentation: m.segmentation === 'rvm' ? new RvmSegmentation(quality) : new BoxSegmentation(),
     depth: m.depth === 'sapiens' ? new SapiensDepth(quality) : m.depth === 'flat' ? new FlatDepth() : new InflateDepth(),
   }
 }
 
 // Параметры кодирования атласа — docs/03-bundle-format.md, таблица «Параметры кодирования».
 // pix_fmt yuv420p вместо «без субдискретизации» — см. журнал, противоречие №1.
-const ATLAS_VIDEO = [
-  '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
-  '-b:v', '2500k', '-maxrate', '3000k', '-bufsize', '5000k', '-r', String(ATLAS_FPS), '-g', String(ATLAS_FPS * 2),
+// Битрейт — по качеству: docs/03 — 2500 кбит/с; «Ультра» (эксперимент) — выше и медленнее пресет: меньше шума сжатия в глубине
+const atlasVideo = (kbps: number) => [
+  '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-preset', kbps > 2500 ? 'slow' : 'veryfast',
+  '-b:v', `${kbps}k`, '-maxrate', `${Math.round(kbps * 1.2)}k`, '-bufsize', `${kbps * 2}k`, '-r', String(ATLAS_FPS), '-g', String(ATLAS_FPS * 2),
   '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
 ]
 const ATLAS_AUDIO = ['-c:a', 'aac', '-b:a', '96k', '-ac', '1', '-ar', '48000']
@@ -154,7 +155,7 @@ export async function processMessage(job: JobInput, reportProgress: ProgressFn =
     const atlasTmp = join(work, 'atlas.mp4')
     await run('ffmpeg', ['-i', normalized, ...maskInput(mask), ...maskInput(depth.depth), ...STRIP,
       '-filter_complex', `[1:v]format=gray,scale=${TILE_WIDTH}:${TILE_HEIGHT}[a];[2:v]format=gray,scale=${TILE_WIDTH}:${TILE_HEIGHT}[d];[0:v][a][d]hstack=inputs=3:shortest=1,format=yuv420p[v]`,
-      '-map', '[v]', '-map', '0:a', '-t', String(clip.duration), ...ATLAS_VIDEO, ...ATLAS_AUDIO, '-movflags', '+faststart', atlasTmp],
+      '-map', '[v]', '-map', '0:a', '-t', String(clip.duration), ...atlasVideo(q.atlasKbps), ...ATLAS_AUDIO, '-movflags', '+faststart', atlasTmp],
     { ...opts, onProgress: (t) => onProgress(depthEnd + (0.98 - depthEnd) * Math.min(1, t / clip.duration)) })
 
     // 6. Манифест

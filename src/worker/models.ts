@@ -52,9 +52,16 @@ export const DEPTH_SCALE: Record<Framing, number> = { head: 0.08, torso: 0.09, f
 
 /** Модели отказались: CUDA недоступна. Воркер переходит на запасной путь (заглушки) */
 export class NoGpuError extends Error {
-  constructor() { super('нет GPU: CUDA недоступна') }
+  constructor(msg = 'нет GPU: CUDA недоступна') { super(msg) }
+}
+
+/** Видеокарта есть, но память занята другой программой: запасной путь тот же, что без GPU */
+export class GpuBusyError extends NoGpuError {
+  constructor() { super('видеокарта занята другой программой: не хватило памяти') }
 }
 const NO_GPU_EXIT = 3
+/** holo_models.py OOM_EXIT: не хватило видеопамяти */
+const GPU_BUSY_EXIT = 4
 
 /** Есть ли у моделей GPU — для /api/v1/health и предупреждения при старте */
 export function checkGpu(): Promise<boolean> {
@@ -82,6 +89,7 @@ function runModel(args: string[], clip: ClipInfo, extraEnv: Record<string, strin
     p.on('close', (code, sig) => {
       if (code === 0) ok()
       else if (code === NO_GPU_EXIT) fail(new NoGpuError())
+      else if (code === GPU_BUSY_EXIT) fail(new GpuBusyError())
       else fail(new Error(`модель ${args[0]} завершилась ${sig ? `сигналом ${sig}` : `с кодом ${code}`}: ${tail.trim().split('\n').slice(-2).join(' | ')}`))
     })
   })
@@ -89,13 +97,16 @@ function runModel(args: string[], clip: ClipInfo, extraEnv: Record<string, strin
 
 export class RvmSegmentation implements SegmentationProvider {
   readonly name = 'rvm'
+  constructor(readonly quality: Quality = 'standard') {}
   async segment(clip: ClipInfo): Promise<MaskSource> {
     const path = join(clip.workDir, 'mask.mkv')
-    await runModel(['segment', clip.path, path], clip).catch(async (e) => {
+    // «Ультра» — вырезка в полном разрешении (тоньше край)
+    const qEnv: Record<string, string> = QUALITY[this.quality].ultra ? { HOLO_DEPTH_ULTRA: '1' } : {}
+    await runModel(['segment', clip.path, path], clip, qEnv).catch(async (e) => {
       if (!(e instanceof NoGpuError)) throw e
       // RVM лёгкая: на процессоре ~3 с на секунду ролика — человек остаётся человеком и без видеокарты
-      console.warn('[models] нет GPU — вырезка на процессоре')
-      await runModel(['segment', clip.path, path], clip, { HOLO_ALLOW_CPU: '1' })
+      console.warn(`[models] ${(e as Error).message} — вырезка на процессоре`)
+      await runModel(['segment', clip.path, path], clip, { ...qEnv, HOLO_ALLOW_CPU: '1' })
     })
     const { coverage_mean } = JSON.parse(readFileSync(path + '.json', 'utf8')) as { coverage_mean: number }
     clip.onProgress?.(1)
@@ -108,7 +119,7 @@ export class SapiensDepth implements DepthProvider {
   constructor(readonly quality: Quality = 'standard') {}
   async estimate(clip: ClipInfo, mask?: MaskSource): Promise<DepthResult> {
     const q = QUALITY[this.quality]
-    const qEnv = { HOLO_DEPTH_WEIGHTS: q.weights, HOLO_DEPTH_BUDGET_PER_S: String(q.budgetPerSec), HOLO_DEPTH_FRAME_S: String(q.frameS) }
+    const qEnv: Record<string, string> = { HOLO_DEPTH_WEIGHTS: q.weights, HOLO_DEPTH_BUDGET_PER_S: String(q.budgetPerSec), HOLO_DEPTH_FRAME_S: String(q.frameS), ...(q.ultra ? { HOLO_DEPTH_ULTRA: '1' } : {}) }
     if (!mask || mask.kind !== 'video') throw new Error('SapiensDepth: нужна покадровая маска')
     const path = join(clip.workDir, 'depth.mkv')
     const info = join(clip.workDir, 'depth.json')
@@ -117,7 +128,7 @@ export class SapiensDepth implements DepthProvider {
     } catch (e) {
       if (!(e instanceof NoGpuError)) throw e
       // Sapiens на процессоре не успевает — объём «надувается» из силуэта человека (не шар)
-      console.warn('[models] нет GPU — объём из силуэта')
+      console.warn(`[models] ${(e as Error).message} — объём из силуэта`)
       return new InflateDepth({ sigmaFrac: 0.035, depthScale: 0.15 }).estimate(clip, mask)
     }
     const meta = JSON.parse(readFileSync(info, 'utf8')) as { framing: Framing }

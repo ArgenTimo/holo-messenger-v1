@@ -15,11 +15,56 @@ describe('качество объёма', () => {
   const start = async (env: Record<string, string> = {}) => { const s = await startServer(env); servers.push(s); return s }
   afterEach(async () => { await Promise.all(servers.splice(0).map((s) => s.stop())) })
 
-  it('три уровня, от обычного к максимуму: сетка плотнее, бюджет больше', () => {
-    expect(QUALITIES).toEqual(['standard', 'high', 'max'])
+  it('четыре уровня, от обычного к «Ультра»: сетка плотнее; «Ультра» — до 30 минут', () => {
+    expect(QUALITIES).toEqual(['standard', 'high', 'max', 'ultra'])
     const g = QUALITIES.map((q) => QUALITY[q].grid[0] * QUALITY[q].grid[1])
-    expect(g[0]).toBeLessThan(g[1]); expect(g[1]).toBeLessThan(g[2])
+    for (let i = 1; i < g.length; i++) expect(g[i - 1]).toBeLessThan(g[i])
     expect(QUALITY.standard.grid).toEqual([128, 228]) // по умолчанию — как было
+    expect(QUALITY.ultra.ultra).toBe(true)
+    expect(QUALITY.ultra.timeoutMs).toBeGreaterThanOrEqual(30 * 60_000)
+    expect(QUALITY.ultra.timeoutMs).toBeLessThanOrEqual(35 * 60_000)
+    expect(QUALITY.ultra.atlasKbps).toBeGreaterThan(QUALITY.max.atlasKbps)
+    // 30-секундный ролик укладывается в таймаут: каждый кадр × время кадра (с отражением) + запас
+    expect(30 * 30 * QUALITY.ultra.frameS * 1000 * 1.25).toBeLessThan(QUALITY.ultra.timeoutMs)
+  })
+
+  it('«Ультра» передаёт моделям свой флаг (глубина и вырезка); остальные — нет', async () => {
+    const { RvmSegmentation } = await import('../src/worker/models')
+    const dir = mkdtempSync(join('tests/.tmp', 'q-'))
+    const log = resolve(dir, 'env.log')
+    writeFileSync(log, '')
+    process.env.HOLO_PYTHON = resolve('tests/helpers/python-record-env.sh')
+    process.env.RECORD_ENV_TO = log
+    const clip = { path: 'fixtures/short.webm', width: 512, height: 910, duration: 6, workDir: dir }
+    try {
+      for (const q of ['ultra', 'max'] as const) {
+        await new SapiensDepth(q).estimate(clip, { kind: 'video', path: join(dir, 'none.mkv') }).catch(() => {})
+        await new RvmSegmentation(q).segment(clip).catch(() => {})
+      }
+    } finally { delete process.env.HOLO_PYTHON; delete process.env.RECORD_ENV_TO }
+    const lines = readFileSync(log, 'utf8').trim().split('\n').filter((l) => !l.includes('HOLO_ALLOW_CPU=1'))
+    const [ud, us, md, ms] = lines
+    expect(ud).toMatch(/^depth .*HOLO_DEPTH_ULTRA=1/)
+    expect(ud).toContain(`HOLO_DEPTH_WEIGHTS=${QUALITY.ultra.weights}`)
+    expect(us).toMatch(/^segment .*HOLO_DEPTH_ULTRA=1/)
+    expect(md).not.toContain('HOLO_DEPTH_ULTRA=1')
+    expect(ms).not.toContain('HOLO_DEPTH_ULTRA=1')
+  })
+
+  it('видеокарта занята другой программой (не хватило памяти) — запасной путь, а не провал', async () => {
+    const dir = mkdtempSync(join('tests/.tmp', 'q-'))
+    // кадр и маска в размере тайла, как их отдаёт конвейер
+    const { execFileSync } = await import('node:child_process')
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=512x910:rate=30', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:size=512x910:rate=30', '-t', '1', '-vf', 'format=gray', '-c:v', 'ffv1', join(dir, 'mask.mkv')])
+    process.env.HOLO_PYTHON = resolve('tests/helpers/python-gpu-busy.sh')
+    try {
+      const r = await new SapiensDepth('ultra').estimate(
+        { path: join(dir, 'clip.mp4'), width: 512, height: 910, duration: 1, workDir: dir },
+        { kind: 'video', path: join(dir, 'mask.mkv') },
+      )
+      expect(r.depth_scale).toBe(0.15) // объём из силуэта, как без GPU
+    } finally { delete process.env.HOLO_PYTHON }
   })
 
   it('quality уходит в манифест плотностью сетки; без поля — обычное', async () => {

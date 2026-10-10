@@ -65,6 +65,7 @@ describe('качество объёма в студии', () => {
     const m = (await getJson(`${s.base}/api/v1/bundles/${token}/manifest.json`)).json
     expect([m.geometry.grid_w, m.geometry.grid_h]).toEqual(QUALITY.high.grid)
     expect(errors).toEqual([])
+    await page.context().close() // открытые студии с объёмом рисуют программно и душат следующие тесты
   }, 180000)
 
   // Жалоба 2026-10-09: включил объём — пошло «обычное», нажал «Максимум» — ждёшь, пока достроится ненужное
@@ -91,6 +92,29 @@ describe('качество объёма в студии', () => {
     const std = recs.filter((r) => (r.quality ?? 'standard') === 'standard' && Date.parse(r.created_at) > Date.now() - 120000)
     expect(std.at(-1)?.status).toBe('failed')
     expect(std.at(-1)?.reason).toBe('черновик отменён')
+    await page.context().close()
     } finally { await slow.stop() }
+  }, 180000)
+
+  // «Ультра» (2026-10-10): эксперимент, до 30 минут — кнопка говорит «до 30 мин», подсказка — что даёт и что ссылку можно сразу
+  it('«Ультра»: кнопка «до 30 мин», подсказка про эксперимент; результат — самая плотная сетка', async () => {
+    const ru = JSON.parse(readFileSync('src/client/i18n/locales/ru.json', 'utf8')) as Record<string, string>
+    const page = await (await phoneContext(browser)).newPage()
+    await page.goto(s.base + '/')
+    await page.click('#btn-record'); await sleep(6200); await page.click('#btn-record')
+    await page.waitForFunction(() => document.body.dataset.state === 'recorded')
+    await page.click('#btn-next')
+    await page.click('#mode-volumetric')
+    const btn = '[data-quality="ultra"]'
+    await page.waitForSelector(btn)
+    expect(await page.$eval(btn, (b) => b.querySelector('span')!.textContent)).toBe(ru['quality.ultra'])
+    expect(await page.$eval(btn, (b) => b.querySelector('small')!.textContent)).toBe(ru['quality.upTo'].replace('{m}', '30'))
+    expect(await page.isEnabled(btn)).toBe(true)
+    await page.click(btn)
+    expect(await page.textContent('#quality-hint')).toBe(ru['quality.hintUltra'])
+    await page.waitForFunction(() => (window as any).__holo.volume?.manifest?.geometry?.grid_w === 384, null, { timeout: 90000 })
+    const grid = await page.evaluate(() => { const m = (window as any).__holo.volume.manifest; return [m.geometry.grid_w, m.geometry.grid_h] })
+    expect(grid).toEqual(QUALITY.ultra.grid)
+    await page.context().close()
   }, 180000)
 })
