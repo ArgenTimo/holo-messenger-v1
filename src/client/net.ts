@@ -7,8 +7,11 @@ export const NGROK_SKIP = { 'ngrok-skip-browser-warning': '1' }
 // ведёт себя как экран приложения: запросы к API — от аккаунта (права, автор), о событиях — сообщение «приложению».
 const appToken = (() => {
   try {
-    if (new URLSearchParams(location.search).get('app') !== '1' || window.parent === window) return null
-    const v = JSON.parse(localStorage.getItem('holo.app.token') ?? 'null') // пишет src/client/app/main.ts
+    const q = new URLSearchParams(location.search)
+    if (q.get('app') !== '1' || window.parent === window) return null
+    // профиль — «телефон» эмулятора (у каждого свой аккаунт); пишет src/client/app/main.ts
+    const profile = (q.get('profile') ?? 'a').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'a'
+    const v = JSON.parse(localStorage.getItem(`holo.app.${profile}.token`) ?? 'null')
     return typeof v === 'string' ? v : null
   } catch { return null }
 })()

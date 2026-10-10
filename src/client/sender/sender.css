@@ -43,6 +43,9 @@
 .quality-title { margin: 0; color: var(--muted); font-size: 13px; }
 .quality button { display: grid; gap: 2px; padding: 8px 10px; border-radius: 14px; }
 .quality button small { color: var(--muted); font-size: 11px; }
+/* что вырезать: пять коротких кнопок — в два ряда на узком экране */
+.subject { width: 100%; display: grid; gap: 8px; }
+.subject .row > button { flex: 1 1 28%; min-height: 40px; padding: 8px 10px; font-size: 14px; }
 .knobs-title { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .knob-value { color: var(--text); font-variant-numeric: tabular-nums; }
 .studio-fit .wide { grid-column: 1 / -1; }

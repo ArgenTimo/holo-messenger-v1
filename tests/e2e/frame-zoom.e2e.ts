@@ -48,6 +48,8 @@ describe('регулятор «Кадр» в студии', () => {
 
     // объём: черновик строится с выбранным кадром
     await page.click('#mode-volumetric')
+    // превью рисуется, только когда на экране: возвращаемся к нему, как человек, который хочет посмотреть
+    await page.evaluate(() => document.getElementById('volume-preview')!.scrollIntoView())
     await page.waitForFunction(() => (window as any).__holo.volume?.frames > 5, null, { timeout: 60000 })
     const drafts = () => readdirSync(join(s.storage, 'messages')).map((f) => JSON.parse(readFileSync(join(s.storage, 'messages', f), 'utf8'))).filter((r) => r.published === false && r.mode === 'volumetric')
     expect(drafts().map((r) => r.frame_zoom)).toEqual([1])

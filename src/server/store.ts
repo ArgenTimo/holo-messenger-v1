@@ -28,6 +28,8 @@ export interface MessageRecord {
   frame_zoom?: number
   /** качество объёма */
   quality?: import('../shared/quality').Quality
+  /** что вырезается: голова, по пояс, целиком, предмет (shared/subject.ts); нет — auto */
+  subject?: import('../shared/subject').Subject
   created_at: string
   views: number
   /** false — черновик отправителя: обрабатывается, но по ссылке не открывается. Нет поля — опубликовано. */
@@ -46,6 +48,10 @@ export interface MessageRecord {
   sender_name?: string
   /** аккаунт автора (отправлял с токеном): права и «once только для получателя» (docs/mobile) */
   author_account?: string
+  /** одноразовое, отправленное в беседу: кто его получатели — каждый смотрит один раз, без аккаунта — нельзя */
+  audience?: string[]
+  /** первый просмотр каждым получателем из audience */
+  viewers?: Record<string, string>
 }
 
 export class Store {

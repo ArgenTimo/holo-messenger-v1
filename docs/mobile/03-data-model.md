@@ -45,10 +45,12 @@ promo ─< promo_redemption >─ account        account.referred_by ─> account
 `lifetime`, `views`, `first_viewed_at`, `deleted_at`, `quality`, `effect`, `author_account`, `sender_name`, `lang`.
 В приложении она же становится вложением сообщения чата (`message.kind = holo` → `holo_message_id`).
 
-**План:** `holo_view (holo_message_id, viewer_account_id, first_viewed_at)` — для групп и once «на каждого получателя»;
-сейчас `views` — общий счётчик (веб: получатель один).
+Одноразовое, отправленное в беседу: `audience` (получатели — участники беседы, кроме автора) и `viewers` (кто когда
+посмотрел впервые) — каждый смотрит свой раз; живёт, пока не посмотрели все, и час после последнего. **Есть.**
+По ссылке (веб) — как раньше: общий `views` и `first_viewed_at`.
+`subject` — что вырезать (`head`, `torso`, `full`, `object`; нет — `auto`). **Есть.**
 
-## Друзья, чаты, сообщения — **план**
+## Друзья, беседы, сообщения — **есть** (`src/server/social.ts`: JSON-файлы `social/…`; Postgres — план)
 
 | Сущность | Поля | Правила |
 |---|---|---|
@@ -58,4 +60,5 @@ promo ─< promo_redemption >─ account        account.referred_by ─> account
 | `message` | `id, conversation_id, author_id, kind (text \| voice \| video_note \| holo), body?, media_id?, holo_message_id?, created_at, edited_at?, deleted_at?` | текст ≤ 4000 символов; голос ≤ 5 мин; видео-кружок ≤ 60 с |
 | `media` | `id, owner_id, kind, url, duration_ms, size, created_at` | хранилище — как бандлы (`02`) |
 
-Порядок в ленте — по `id` (монотонный, ULID/snowflake), не по `created_at`.
+Порядок в ленте — по `id` (монотонный: время + счётчик), не по `created_at`. Лента беседы — журнал `messages/<беседа>.jsonl`
+(сообщения и пометки «удалено»); друзья — `friends/<аккаунт>.json` (связь хранится у обоих); медиа — `media/<id>.bin|json`.

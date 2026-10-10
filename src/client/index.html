@@ -85,6 +85,12 @@
       <button id="mode-volumetric" data-mode="volumetric" role="radio" aria-checked="false" data-i18n="studio.volumetric">Объёмный</button>
     </div>
     <p class="hint" data-i18n="studio.modeHint">Объёмный интереснее, если друг будет ходить вокруг</p>
+    <!-- Что вырезать: голова, по пояс, целиком или предмет — для плоского и объёмного (обработка на сервере) -->
+    <div class="subject" id="subject">
+      <p class="quality-title" data-i18n="studio.subject">Что вырезать</p>
+      <div class="row" id="subject-buttons" role="radiogroup" aria-label="Что вырезать" data-i18n-aria="studio.subject"></div>
+      <p class="hint" id="subject-hint" hidden></p>
+    </div>
     <!-- Качество объёма (эксперимент): пересчёт на сервере, дольше — точнее -->
     <div class="quality" id="quality" hidden>
       <p class="quality-title" data-i18n="studio.quality">Качество объёма · эксперимент</p>

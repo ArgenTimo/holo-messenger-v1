@@ -12,6 +12,11 @@ export function expiresAt(r: MessageRecord): number {
   const created = Date.parse(r.created_at)
   if (r.published === false) return created + LIFE.draft
   const sent = Date.parse(r.published_at ?? r.created_at)
+  if (r.lifetime === 'once' && r.audience?.length) {
+    // в беседе: живёт, пока не посмотрели все получатели, и ещё час после последнего
+    const seen = Object.entries(r.viewers ?? {}).filter(([a]) => r.audience!.includes(a)).map(([, t]) => Date.parse(t))
+    return seen.length >= r.audience.length ? Math.max(...seen) + LIFE.onceAfterView : sent + LIFE.onceUnviewed
+  }
   if (r.lifetime === 'once') return r.first_viewed_at ? Date.parse(r.first_viewed_at) + LIFE.onceAfterView : sent + LIFE.onceUnviewed
   return sent + LIFE[r.lifetime]
 }

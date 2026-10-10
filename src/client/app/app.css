@@ -57,3 +57,10 @@
 .toast button { min-height: 36px; padding: 6px 12px; }
 .pick { display: flex; flex-direction: column; gap: 6px; }
 .pick label { display: flex; gap: 8px; align-items: center; }
+h3.section { margin: 8px 4px 0; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.item > button { min-height: 36px; padding: 6px 12px; font-size: 14px; flex: none; }
+.msg .meta { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.msg .del { min-height: 0; padding: 0 4px; border: 0; background: none; font-size: 12px; opacity: .45; }
+.msg .del:hover { opacity: 1; }
+.msg.deleted { opacity: .6; }
+.msg.holo .meta { padding: 0 12px 6px; }

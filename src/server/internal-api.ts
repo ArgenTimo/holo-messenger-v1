@@ -66,7 +66,7 @@ export function registerInternal(app: express.Express, d: { tokens: string[]; qu
     const r = store.read(l.id)!
     res.json({
       id: l.id, lease: l.lease, lease_ms: d.leaseMs,
-      job: { mode: r.mode, quality: r.quality ?? 'standard', frame_zoom: r.frame_zoom ?? 0, height_m: r.height_m, effect: r.effect },
+      job: { mode: r.mode, quality: r.quality ?? 'standard', frame_zoom: r.frame_zoom ?? 0, subject: r.subject ?? 'auto', height_m: r.height_m, effect: r.effect },
       source: `/api/internal/jobs/${l.id}/source?lease=${l.lease}`,
     })
   })

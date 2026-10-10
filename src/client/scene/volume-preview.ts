@@ -33,8 +33,11 @@ export class VolumePreview {
     this.controls.maxDistance = 3
     new ResizeObserver(() => this.resize()).observe(container)
     this.resize()
+    // не на экране — не рисуем (как превью студии)
+    let onScreen = true
+    new IntersectionObserver(([e]) => { onScreen = e.isIntersecting }).observe(container)
     this.renderer.setAnimationLoop(() => {
-      if (!this.running || !this.holo) return
+      if (!this.running || !this.holo || !onScreen) return
       this.controls.update()
       this.holo.update(performance.now() / 1000)
       this.renderer.render(this.scene, this.camera)

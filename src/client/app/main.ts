@@ -1,38 +1,31 @@
 import '../net' // первым: заголовок для ngrok на всех запросах
 // Прототип экранов мобильного приложения для эмулятора в браузере (docs/mobile/08). Не само приложение — его пишут
-// отдельно (docs/mobile/02). Здесь видно, как экраны ложатся на API:
-//   настоящее — аккаунт и ник (/api/v2/accounts, /me), права и замки, магазин (тестовые чеки), промокоды, рефералы,
-//               запись голо (студия /?app=1) и просмотр (/m/<токен>?app=1), once и «автор не считается»;
-//   макет     — друзья, чаты, текст, голосовые и видеокружки: API спроектировано (docs/mobile/04), не сделано;
-//               хранится в этом браузере (localStorage), медиа — до перезагрузки.
+// отдельно (docs/mobile/02). Всё на настоящем API: аккаунт и ник, друзья, беседы и группы, текст, голосовые,
+// видеокружки, голо-сообщения (запись — студия /?app=1, просмотр — /m/<токен>?app=1), once на каждого получателя,
+// события долгим опросом, права, магазин (тестовые чеки), промокоды, рефералы.
+// Профиль (?profile=a|b) — «телефон»: у каждого свой аккаунт, эмулятор показывает два рядом.
 import { initTheme } from '../ui/prefs'
 import { t, type I18nKey } from '../i18n'
 
 initTheme()
 
 // ---------------- хранилище устройства ----------------
-const K = { token: 'holo.app.token', account: 'holo.app.account' }
+const PROFILE = (new URLSearchParams(location.search).get('profile') ?? 'a').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'a'
+const K = { token: `holo.app.${PROFILE}.token`, account: `holo.app.${PROFILE}.account`, receipts: `holo.app.${PROFILE}.receipts` }
 const get = <T>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v) as T } catch { return d } }
 const put = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* приватный режим */ } }
 
 interface Account { account_id: string; nick: string | null; referral_code: string }
-interface Holo { id: string; token: string; url: string; delete_key: string; lifetime: string; status: 'processing' | 'ready' | 'failed'; effect?: string; mode?: string }
-interface Msg { id: string; from: string; at: number; kind: 'text' | 'voice' | 'video_note' | 'holo'; body?: string; media?: string; holo?: Holo }
-interface Chat { id: string; kind: 'direct' | 'group'; title: string; members: string[]; msgs: Msg[] }
-interface Mock { friends: { nick: string; since: number }[]; chats: Chat[] }
+interface HoloView { id: string; token?: string; url?: string; status: string; progress?: number; lifetime?: string; once?: boolean; viewed_at?: string }
+interface Message { id: string; conversation_id: string; author: string | null; kind: 'text' | 'voice' | 'video_note' | 'holo'; body?: string; media?: { id: string; duration_ms: number; url: string }; holo?: HoloView; created_at: string; deleted?: boolean }
+interface Conv { id: string; kind: 'direct' | 'group'; title?: string; peer?: string; members: { nick: string | null; role: string }[]; last_message: Message | null; unread: number }
+interface Friends { friends: { nick: string }[]; incoming: { nick: string }[]; outgoing: { nick: string }[]; blocked: { nick: string }[] }
 interface Product { sku: string; features: string[]; kind: 'non_consumable' | 'subscription' }
 interface Catalog { free: string[]; products: Product[]; enforced?: boolean; test_purchases?: boolean }
 interface Ent { sku: string; source: string; granted_at: string; expires_at?: string }
 
 let token: string | null = get<string | null>(K.token, null)
-let account: Account | null = get<Account | null>(K.account, null)
-const mockKey = () => `holo.app.mock.${account?.account_id}`
-const receiptsKey = () => `holo.app.receipts.${account?.account_id}`
-let mock: Mock = { friends: [], chats: [] }
-const saveMock = () => {
-  // медиа (blob:) живут до перезагрузки — в хранилище не пишем
-  put(mockKey(), { ...mock, chats: mock.chats.map((c) => ({ ...c, msgs: c.msgs.map((m) => (m.media ? { ...m, media: undefined } : m)) })) })
-}
+let account: Account | null = null
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 // ---------------- запросы ----------------
@@ -51,6 +44,12 @@ async function loadRights() {
   if (c.status === 200) catalog = c.body
   if (e.status === 200) { features = new Set(e.body.features); ents = e.body.entitlements }
 }
+/** Медиа — только с токеном (видят участники беседы): в <audio>/<video> — через blob */
+const mediaCache = new Map<string, Promise<string>>()
+const mediaUrl = (url: string) => {
+  if (!mediaCache.has(url)) mediaCache.set(url, fetch(url, { headers: { authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => URL.createObjectURL(b)))
+  return mediaCache.get(url)!
+}
 
 // ---------------- разметка ----------------
 type Child = Node | string | null | undefined | false
@@ -66,10 +65,12 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
   return el
 }
 const root = document.getElementById('app')!
-const mount = (...kids: Child[]) => { stopRecording(); root.replaceChildren(...kids.filter(Boolean) as Node[]) }
+type Screen = 'chats' | 'chat' | 'friends' | 'profile' | 'store' | 'other'
+let screen: Screen = 'other'
+let openChat: string | null = null
+const mount = (s: Screen, ...kids: Child[]) => { stopRecording(); screen = s; if (s !== 'chat') openChat = null; root.replaceChildren(...kids.filter(Boolean) as Node[]) }
 const top = (title: string, back?: () => void, ...right: Child[]) =>
   h('header', { class: 'top' }, back && h('button', { class: 'icon', ariaLabel: 'Назад', onClick: back }, '‹'), h('h2', {}, title), ...right)
-const mockNote = (what: string) => h('p', { class: 'mock' }, h('b', {}, 'Макет: '), what)
 
 let toastTimer = 0
 function toast(text: string, action?: { label: string; run: () => void }) {
@@ -79,7 +80,7 @@ function toast(text: string, action?: { label: string; run: () => void }) {
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => { el.hidden = true }, 6000)
 }
-const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const featureName = (f: string) => {
   const [k, id] = f.split(':')
   return k === 'quality' ? `${t(`quality.${id}` as I18nKey)} (качество)` : t(`effect.${id}` as I18nKey)
@@ -88,16 +89,19 @@ const SKU_NAME: Record<string, string> = {
   'quality.high': 'Качество «Высокое»', 'quality.max': 'Качество «Максимум»', 'pack.fire': 'Пакет «Огонь»',
   'pack.elements': 'Пакет «Стихии»', 'pack.digital': 'Пакет «Цифра»', pro: 'Pro — всё, включая «Ультру»',
 }
+const convTitle = (c: Conv) => (c.kind === 'group' ? c.title ?? 'Группа' : `@${c.peer}`)
+async function copy(text: string) { try { await navigator.clipboard.writeText(text); toast('Скопировано') } catch { toast(text) } }
+const referralLink = () => `${location.origin}/emu.html?ref=${account?.referral_code ?? ''}`
 
 // ---------------- первый запуск: аккаунт без вопросов, потом ник ----------------
 async function boot() {
   if (!token) {
-    mount(top('holo'), h('div', { class: 'body' }, h('p', { class: 'empty' }, 'Создаём аккаунт на этом устройстве…')))
+    mount('other', top('holo'), h('div', { class: 'body' }, h('p', { class: 'empty' }, 'Создаём аккаунт на этом устройстве…')))
     const ref = new URLSearchParams(location.search).get('ref') ?? undefined
-    let r = await api<{ account_id: string; token: string; referral_code: string; error?: string }>('/api/v2/accounts', { method: 'POST', json: ref ? { referral_code: ref } : {} })
+    let r = await api<{ token: string; error?: string }>('/api/v2/accounts', { method: 'POST', json: ref ? { referral_code: ref } : {} })
     if (r.status === 422 && ref) { toast('Реферальный код не найден — аккаунт создан без него'); r = await api('/api/v2/accounts', { method: 'POST', json: {} }) }
     if (r.status !== 201) {
-      mount(top('holo'), h('div', { class: 'body' }, h('p', { class: 'error' }, r.body.error ?? `ошибка ${r.status}`), h('button', { onClick: () => void boot() }, 'Повторить')))
+      mount('other', top('holo'), h('div', { class: 'body' }, h('p', { class: 'error' }, r.body.error ?? `ошибка ${r.status}`), h('button', { onClick: () => void boot() }, 'Повторить')))
       return
     }
     token = r.body.token
@@ -107,10 +111,10 @@ async function boot() {
   if (me.status === 401) { localStorage.removeItem(K.token); token = null; return void boot() } // сервер забыл аккаунт (другое хранилище)
   account = me.body
   put(K.account, account)
-  mock = get<Mock>(mockKey(), { friends: [], chats: [] })
   await loadRights()
   if (!account.nick) return nickScreen()
-  chats()
+  void listen()
+  void chats()
 }
 
 function nickScreen() {
@@ -121,137 +125,267 @@ function nickScreen() {
     if (r.status !== 200) { err.textContent = r.body.error ?? `ошибка ${r.status}`; return }
     account!.nick = r.body.nick!
     put(K.account, account)
-    chats()
+    void listen()
+    void chats()
   }
   input.onkeydown = (e) => { if (e.key === 'Enter') void save() }
-  mount(top('Ваш ник'), h('div', { class: 'body' },
+  mount('other', top('Ваш ник'), h('div', { class: 'body' },
     h('p', { class: 'hint' }, 'По нику вас находят друзья. Больше ничего не спрашиваем: аккаунт уже создан на этом устройстве.'),
     h('div', { class: 'field' }, input, h('button', { class: 'primary', onClick: () => void save() }, 'Готово')), err))
   input.focus()
 }
 
+// ---------------- события: долгий опрос ----------------
+let listening = false
+let incomingCount = 0
+async function listen() {
+  if (listening) return
+  listening = true
+  let cursor = (await api<{ cursor: string }>('/api/v2/events')).body.cursor
+  for (;;) {
+    const r = await api<{ cursor: string; events: { type: string; data: any }[]; reset: boolean }>(`/api/v2/events?after=${encodeURIComponent(cursor)}`).catch(() => undefined)
+    if (!r || r.status !== 200) { await new Promise((res) => setTimeout(res, 3000)); continue }
+    cursor = r.body.cursor
+    if (r.body.reset) { refresh(); continue }
+    for (const e of r.body.events) onEvent(e.type, e.data)
+  }
+}
+function onEvent(type: string, d: any) {
+  if (type === 'message.new') {
+    const m = d.message as Message
+    if ((screen === 'chat' && openChat === d.conversation_id) || loading?.id === d.conversation_id) { appendMessage(m); return }
+    if (m.author !== account?.nick) toast(`${m.author}: ${preview(m)}`, { label: 'Открыть', run: () => void chat(d.conversation_id) })
+    if (screen === 'chats') void chats()
+  } else if (type === 'message.deleted') {
+    if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
+    else if (screen === 'chats') void chats()
+  } else if (type === 'read') {
+    if (screen === 'chats') void chats() // в открытой беседе «прочитано» ничего не меняет на экране
+  } else if (type === 'conversation.updated') {
+    if (screen === 'chats') void chats()
+    else if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
+  } else if (type === 'friend.request') {
+    toast(`@${d.nick} хочет дружить`, { label: 'Друзья', run: () => void friends() })
+    if (screen === 'friends') void friends(); else updateBadge()
+  } else if (type === 'friend.accepted' || type === 'friend.removed') {
+    if (screen === 'friends') void friends(); else updateBadge()
+  }
+}
+function refresh() {
+  if (screen === 'chats') void chats()
+  else if (screen === 'chat' && openChat) void chat(openChat, true)
+  else if (screen === 'friends') void friends()
+}
+async function updateBadge() {
+  const f = await api<Friends>('/api/v2/friends')
+  incomingCount = f.body.incoming?.length ?? 0
+  const b = document.querySelector<HTMLElement>('.tabs [data-tab=friends]')
+  if (b) b.textContent = incomingCount ? `Друзья · ${incomingCount}` : 'Друзья'
+}
+
 // ---------------- вкладки ----------------
 type Tab = 'chats' | 'friends' | 'profile'
-const tabs = (on: Tab) => h('nav', { class: 'tabs' },
-  ...([['chats', 'Чаты', chats], ['friends', 'Друзья', friends], ['profile', 'Профиль', profile]] as const)
-    .map(([id, label, go]) => h('button', { class: id === on ? 'on' : '', onClick: () => go() }, label)))
+const tabsEl = (on: Tab) => h('nav', { class: 'tabs' },
+  ...([['chats', 'Чаты', chats], ['friends', incomingCount ? `Друзья · ${incomingCount}` : 'Друзья', friends], ['profile', 'Профиль', profile]] as const)
+    .map(([id, label, go]) => { const b = h('button', { class: id === on ? 'on' : '', onClick: () => void go() }, label); b.dataset.tab = id; return b }))
 
-function chats() {
-  const list = mock.chats.length
-    ? mock.chats.map((c) => {
-      const last = c.msgs[c.msgs.length - 1]
-      const unseen = c.msgs.filter((m) => m.kind === 'holo' && m.from !== 'me').length
-      return h('button', { class: 'item', onClick: () => chat(c.id) },
-        h('span', { class: 'ava' }, c.kind === 'group' ? '👥' : c.title[0]?.toUpperCase()),
-        h('span', { class: 'main' }, h('div', { class: 'name' }, c.title), h('div', { class: 'sub' }, last ? preview(last) : 'нет сообщений')),
-        unseen ? h('span', { class: 'badge' }, `◉ ${unseen}`) : null)
-    })
+const preview = (m: Message) => m.deleted ? 'сообщение удалено' : m.kind === 'text' ? m.body! : m.kind === 'voice' ? '🎤 голосовое' : m.kind === 'video_note' ? '⏺ видеосообщение' : '◉ голограмма'
+
+async function chats() {
+  const r = await api<{ conversations: Conv[] }>('/api/v2/conversations')
+  const list = r.body.conversations ?? []
+  const items = list.length
+    ? list.map((c) => h('button', { class: 'item', onClick: () => void chat(c.id) },
+      h('span', { class: 'ava' }, c.kind === 'group' ? '👥' : (c.peer ?? '?')[0].toUpperCase()),
+      h('span', { class: 'main' }, h('div', { class: 'name' }, convTitle(c)),
+        h('div', { class: 'sub' }, c.last_message ? `${c.last_message.author === account?.nick ? 'Вы' : c.last_message.author}: ${preview(c.last_message)}` : 'нет сообщений')),
+      c.unread ? h('span', { class: 'badge' }, String(c.unread)) : null))
     : [h('p', { class: 'empty' }, 'Чатов пока нет. Добавьте друга по нику во вкладке «Друзья» — или запишите голограмму кнопкой ◉ и выберите, кому.')]
-  mount(
-    top('Чаты', undefined, h('button', { class: 'icon', ariaLabel: 'Новая группа', onClick: newGroup }, '👥+')),
+  mount('chats',
+    top('Чаты', undefined, h('button', { class: 'icon', ariaLabel: 'Новая группа', onClick: () => void newGroup() }, '👥+')),
     h('div', { class: 'screen-wrap' },
-      h('div', { class: 'body' }, mockNote('чаты и сообщения хранятся в этом браузере — API общения спроектировано (docs/mobile/04)'), ...list),
+      h('div', { class: 'body' }, ...items),
       h('button', { class: 'fab', ariaLabel: 'Записать голограмму', onClick: () => recordHolo() }, '◉')),
-    tabs('chats'))
+    tabsEl('chats'))
+  void updateBadge()
 }
-const preview = (m: Msg) => (m.from === 'me' ? 'Вы: ' : `${m.from}: `) + (m.kind === 'text' ? m.body : m.kind === 'voice' ? '🎤 голосовое' : m.kind === 'video_note' ? '⏺ видеосообщение' : '◉ голограмма')
 
-function friends() {
+async function friends() {
+  const r = await api<Friends>('/api/v2/friends')
+  const f = r.body
+  incomingCount = f.incoming?.length ?? 0
   const input = h('input', { placeholder: 'ник друга', autocapitalize: 'off', autocomplete: 'off' })
   const err = h('p', { class: 'error' })
   const add = async () => {
     const nick = input.value.trim().toLowerCase()
     if (!nick) return
-    if (nick === account?.nick) { err.textContent = 'Это вы'; return }
-    const r = await api<{ nick?: string }>(`/api/v2/users/${encodeURIComponent(nick)}`) // настоящее: есть ли такой ник
-    if (r.status !== 200) { err.textContent = 'Такого ника нет'; return }
-    if (!mock.friends.some((f) => f.nick === nick)) mock.friends.push({ nick, since: Date.now() })
-    saveMock()
-    friends()
+    const x = await api<{ state?: string; error?: string; code?: string }>('/api/v2/friends', { method: 'POST', json: { nick } })
+    if (x.status >= 400) { err.textContent = x.body.code === 'self' ? 'Это вы' : x.body.code === 'not_found' ? 'Такого ника нет' : x.body.error ?? `ошибка ${x.status}`; return }
+    toast(x.body.state === 'friends' ? `@${nick} теперь друг` : `Заявка отправлена @${nick}`)
+    void friends()
   }
   input.onkeydown = (e) => { if (e.key === 'Enter') void add() }
-  mount(top('Друзья'), h('div', { class: 'body' },
+  const act = (label: string, run: () => Promise<unknown>) => h('button', { onClick: async (e: Event) => { e.stopPropagation(); await run(); void friends() } }, label)
+  const person = (nick: string, sub: string, ...actions: Child[]) => h('div', { class: 'item' },
+    h('span', { class: 'ava' }, nick[0].toUpperCase()), h('span', { class: 'main' }, h('div', { class: 'name' }, `@${nick}`), h('div', { class: 'sub' }, sub)), ...actions)
+  const section = (title: string, list: HTMLElement[]) => list.length ? [h('h3', { class: 'section' }, title), ...list] : []
+  mount('friends', top('Друзья'), h('div', { class: 'body' },
     h('div', { class: 'field' }, input, h('button', { class: 'primary', onClick: () => void add() }, 'Добавить')), err,
-    mockNote('ник проверяется на сервере (GET /api/v2/users/:nick); заявка и принятие — макет: друг добавляется сразу'),
-    ...(mock.friends.length ? mock.friends.map((f) => h('button', { class: 'item', onClick: () => chat(directWith(f.nick).id) },
-      h('span', { class: 'ava' }, f.nick[0].toUpperCase()), h('span', { class: 'main' }, h('div', { class: 'name' }, `@${f.nick}`), h('div', { class: 'sub' }, 'написать')))) : [h('p', { class: 'empty' }, 'Пока никого')]),
-    h('div', { class: 'card' }, h('h3', {}, 'Пригласить'), h('p', { class: 'sub' }, 'Когда приглашённый отправит первое сообщение, вы оба получите бонус (по умолчанию — Pro на 7 дней).'),
+    ...section('Хотят дружить', f.incoming.map((x) => person(x.nick, 'заявка',
+      act('Принять', () => api(`/api/v2/friends/${x.nick}/accept`, { method: 'POST' })),
+      act('✕', () => api(`/api/v2/friends/${x.nick}/decline`, { method: 'POST' }))))),
+    ...section('Друзья', f.friends.map((x) => {
+      const el = person(x.nick, 'написать', act('…', async () => {
+        if (confirmInline(el, `Убрать @${x.nick} из друзей?`)) await api(`/api/v2/friends/${x.nick}`, { method: 'DELETE' })
+      }))
+      el.onclick = () => void openDirect(x.nick)
+      el.style.cursor = 'pointer'
+      return el
+    })),
+    ...section('Ждут ответа', f.outgoing.map((x) => person(x.nick, 'заявка отправлена', act('Отменить', () => api(`/api/v2/friends/${x.nick}`, { method: 'DELETE' }))))),
+    ...section('Заблокированы', f.blocked.map((x) => person(x.nick, 'не видит вас и не пишет', act('Разблокировать', () => api(`/api/v2/friends/${x.nick}/block`, { method: 'DELETE' }))))),
+    !f.friends.length && !f.incoming.length && !f.outgoing.length ? h('p', { class: 'empty' }, 'Пока никого') : null,
+    h('div', { class: 'card' }, h('h3', {}, 'Пригласить'), h('p', { class: 'sub' }, 'Когда приглашённый отправит первое голо-сообщение, вы оба получите бонус (по умолчанию — Pro на 7 дней).'),
       h('div', { class: 'field' }, h('input', { readOnly: true, value: referralLink() }), h('button', { onClick: () => void copy(referralLink()) }, 'Копировать')))),
-  tabs('friends'))
+  tabsEl('friends'))
 }
-const referralLink = () => `${location.origin}/emu.html?ref=${account?.referral_code ?? ''}`
-async function copy(text: string) { try { await navigator.clipboard.writeText(text); toast('Скопировано') } catch { toast(text) } }
-
-function directWith(nick: string): Chat {
-  let c = mock.chats.find((x) => x.kind === 'direct' && x.members.includes(nick))
-  if (!c) { c = { id: uid(), kind: 'direct', title: `@${nick}`, members: [nick], msgs: [] }; mock.chats.unshift(c); saveMock() }
-  return c
+/** Подтверждение без системного окна (оно блокирует автоматизацию браузера): второе касание — да */
+const armed = new WeakSet<HTMLElement>()
+function confirmInline(el: HTMLElement, text: string) {
+  if (armed.has(el)) return true
+  armed.add(el)
+  toast(`${text} Нажмите ещё раз`)
+  setTimeout(() => armed.delete(el), 4000)
+  return false
 }
 
-function newGroup() {
-  if (!mock.friends.length) return toast('Сначала добавьте друзей', { label: 'Друзья', run: friends })
-  const title = h('input', { placeholder: 'название группы', maxLength: 40 })
-  const boxes = mock.friends.map((f) => h('input', { type: 'checkbox', value: f.nick }))
-  mount(top('Новая группа', chats), h('div', { class: 'body' }, h('div', { class: 'field' }, title),
+async function openDirect(nick: string) {
+  const r = await api<Conv & { error?: string }>('/api/v2/conversations', { method: 'POST', json: { kind: 'direct', nick } })
+  if (r.status !== 200) return toast(r.body.error ?? `ошибка ${r.status}`)
+  void chat(r.body.id)
+}
+
+async function newGroup() {
+  const f = (await api<Friends>('/api/v2/friends')).body
+  if (!f.friends.length) return toast('Сначала добавьте друзей', { label: 'Друзья', run: () => void friends() })
+  const title = h('input', { placeholder: 'название группы', maxLength: 64 })
+  const boxes = f.friends.map((x) => h('input', { type: 'checkbox', value: x.nick }))
+  mount('other', top('Новая группа', () => void chats()), h('div', { class: 'body' }, h('div', { class: 'field' }, title),
     h('div', { class: 'pick' }, ...boxes.map((b) => h('label', {}, b, `@${b.value}`))),
-    h('button', { class: 'primary', onClick: () => {
-      const members = boxes.filter((b) => b.checked).map((b) => b.value)
-      if (!members.length) return toast('Выберите участников')
-      const c: Chat = { id: uid(), kind: 'group', title: title.value.trim() || members.map((m) => `@${m}`).join(', '), members, msgs: [] }
-      mock.chats.unshift(c); saveMock(); chat(c.id)
+    h('button', { class: 'primary', onClick: async () => {
+      const nicks = boxes.filter((b) => b.checked).map((b) => b.value)
+      if (!nicks.length) return toast('Выберите участников')
+      const r = await api<Conv & { error?: string }>('/api/v2/conversations', { method: 'POST', json: { kind: 'group', title: title.value.trim() || nicks.map((m) => `@${m}`).join(', ').slice(0, 64), nicks } })
+      if (r.status !== 201) return toast(r.body.error ?? `ошибка ${r.status}`)
+      void chat(r.body.id)
     } }, 'Создать'),
-    mockNote('группы — макет; в группе once — один просмотр на каждого участника (docs/mobile/01)')))
+    h('p', { class: 'hint' }, 'В группе одноразовая голограмма — один просмотр на каждого участника.')))
 }
 
-// ---------------- чат ----------------
-let openChat: string | null = null
-function chat(id: string) {
-  const c = mock.chats.find((x) => x.id === id)
-  if (!c) return chats()
+// ---------------- беседа ----------------
+let feedEl: HTMLElement | null = null
+let lastSeen: string | null = null
+/** Пока лента беседы грузится, новые сообщения из событий копятся здесь — иначе попали бы в старую ленту и пропали */
+let loading: { id: string; msgs: Message[] } | null = null
+async function chat(id: string, keepScroll = false) {
+  const pending = { id, msgs: [] as Message[] }
+  loading = pending
+  const [c, m] = await Promise.all([api<Conv>(`/api/v2/conversations/${id}`), api<{ messages: Message[] }>(`/api/v2/conversations/${id}/messages?limit=100`)])
+  if (loading === pending) loading = null
+  else return // пока грузилось, открыли другое (или эту же заново) — рисует последний вызов
+  if (c.status !== 200) return void chats()
+  const conv = c.body
+  const prevScroll = keepScroll && feedEl && openChat === id ? feedEl.scrollTop : null
+  const feed = h('div', { class: 'feed' }, ...m.body.messages.map(bubble))
+  const input = h('input', { placeholder: 'Сообщение', enterKeyHint: 'send', maxLength: 4000 })
+  const send = async () => {
+    const body = input.value.trim()
+    if (!body) return
+    input.value = ''
+    const r = await api<Message & { error?: string }>(`/api/v2/conversations/${id}/messages`, { method: 'POST', json: { kind: 'text', body }, headers: { 'Idempotency-Key': uid() } })
+    if (r.status !== 201) { input.value = body; toast(r.body.error ?? `ошибка ${r.status}`) } // ответ придёт и событием — дубль отсечётся по id
+    else appendMessage(r.body)
+  }
+  input.onkeydown = (e) => { if (e.key === 'Enter') void send() }
+  const voice = h('button', { ariaLabel: 'Голосовое', onClick: () => void toggleRecording(id, 'voice', voice) }, '🎤')
+  const note = h('button', { ariaLabel: 'Видеосообщение', onClick: () => void toggleRecording(id, 'video_note', note) }, '⏺')
+  const members = conv.kind === 'group' ? h('button', { class: 'icon', ariaLabel: 'Участники', onClick: () => void groupInfo(conv) }, '👥') : null
+  mount('chat', top(convTitle(conv), () => void chats(), members), feed,
+    h('div', { class: 'compose' }, input, voice, note, h('button', { class: 'holo-btn', ariaLabel: 'Голограмма', onClick: () => recordHolo(id) }, '◉')))
   openChat = id
-  const feed = h('div', { class: 'feed' }, mockNote('лента и текст/голос/видео — макет; голо-сообщения — настоящие (сервер)'), ...c.msgs.map(bubble))
-  const input = h('input', { placeholder: 'Сообщение', enterKeyHint: 'send' })
-  const send = () => { const body = input.value.trim(); if (!body) return; input.value = ''; push(c, { kind: 'text', body }) }
-  input.onkeydown = (e) => { if (e.key === 'Enter') send() }
-  const voice = h('button', { ariaLabel: 'Голосовое', onClick: () => void toggleRecording(c, 'voice', voice) }, '🎤')
-  const note = h('button', { ariaLabel: 'Видеосообщение', onClick: () => void toggleRecording(c, 'video_note', note) }, '⏺')
-  mount(top(c.title, () => { openChat = null; chats() }), feed,
-    h('div', { class: 'compose' }, input, voice, note, h('button', { class: 'holo-btn', ariaLabel: 'Голограмма', onClick: () => recordHolo(c.id) }, '◉')))
-  feed.scrollTop = feed.scrollHeight
-  // недоготовые голо — догоняем статус у сервера (после перезагрузки)
-  for (const m of c.msgs) if (m.holo?.status === 'processing') void pollHolo(m.holo)
+  feedEl = feed
+  feed.scrollTop = prevScroll ?? feed.scrollHeight
+  markRead(id, m.body.messages)
+  for (const x of pending.msgs) appendMessage(x)
 }
-function push(c: Chat, m: Omit<Msg, 'id' | 'from' | 'at'>) {
-  c.msgs.push({ id: uid(), from: 'me', at: Date.now(), ...m })
-  mock.chats = [c, ...mock.chats.filter((x) => x !== c)]
-  saveMock()
-  if (openChat === c.id) chat(c.id)
+function markRead(cid: string, list: Message[]) {
+  const last = list[list.length - 1]
+  if (!last || last.id === lastSeen) return
+  lastSeen = last.id
+  void api(`/api/v2/conversations/${cid}/read`, { method: 'POST', json: { message_id: last.id } })
+}
+function appendMessage(m: Message) {
+  if (loading?.id === m.conversation_id) { loading.msgs.push(m); return }
+  if (!feedEl || openChat !== m.conversation_id || feedEl.querySelector(`[data-id="${m.id}"]`)) return
+  const near = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80
+  feedEl.append(bubble(m))
+  if (near || m.author === account?.nick) feedEl.scrollTop = feedEl.scrollHeight
+  markRead(m.conversation_id, [m])
 }
 
-function bubble(m: Msg): HTMLElement {
-  const mine = m.from === 'me'
-  const who = !mine ? h('div', { class: 'who' }, m.from) : null
-  const at = h('div', { class: 'at' }, fmtTime(m.at))
-  if (m.kind === 'text') return h('div', { class: `msg${mine ? ' me' : ''}` }, who, m.body, at)
+async function groupInfo(c: Conv) {
+  const f = (await api<Friends>('/api/v2/friends')).body
+  const inGroup = new Set(c.members.map((m) => m.nick))
+  const pick = h('select', {}, ...f.friends.filter((x) => !inGroup.has(x.nick)).map((x) => h('option', { value: x.nick }, `@${x.nick}`)))
+  mount('other', top(c.title ?? 'Группа', () => void chat(c.id)), h('div', { class: 'body' },
+    ...c.members.map((m) => h('div', { class: 'item' }, h('span', { class: 'ava' }, (m.nick ?? '?')[0].toUpperCase()),
+      h('span', { class: 'main' }, h('div', { class: 'name' }, `@${m.nick}${m.nick === account?.nick ? ' (вы)' : ''}`), h('div', { class: 'sub' }, m.role === 'owner' ? 'владелец' : m.role === 'admin' ? 'админ' : 'участник')))),
+    pick.options.length ? h('div', { class: 'field' }, pick, h('button', { onClick: async () => {
+      const r = await api<{ error?: string }>(`/api/v2/conversations/${c.id}/members`, { method: 'POST', json: { nick: pick.value } })
+      if (r.status !== 200) return toast(r.body.error ?? `ошибка ${r.status}`)
+      void chat(c.id)
+    } }, 'Добавить')) : h('p', { class: 'hint' }, 'Добавить можно только своих друзей'),
+    h('button', { onClick: async (e: Event) => {
+      if (!confirmInline(e.currentTarget as HTMLElement, 'Выйти из группы?')) return
+      await api(`/api/v2/conversations/${c.id}/members/${account!.nick}`, { method: 'DELETE' })
+      void chats()
+    } }, 'Выйти из группы')))
+}
+
+function bubble(m: Message): HTMLElement {
+  const mine = m.author === account?.nick
+  const who = !mine ? h('div', { class: 'who' }, m.author ?? '—') : null
+  const at = h('div', { class: 'at' }, fmtTime(m.created_at))
+  const del = mine && !m.deleted ? h('button', { class: 'del', ariaLabel: 'Удалить', onClick: async (e: Event) => {
+    e.stopPropagation()
+    if (!confirmInline(e.currentTarget as HTMLElement, 'Удалить у всех?')) return
+    await api(`/api/v2/conversations/${m.conversation_id}/messages/${m.id}`, { method: 'DELETE' })
+    void chat(m.conversation_id, true)
+  } }, '🗑') : null
+  const wrap = (cls: string, ...kids: Child[]) => { const el = h('div', { class: `msg${mine ? ' me' : ''}${cls}` }, who, ...kids, h('div', { class: 'meta' }, at, del)); el.dataset.id = m.id; return el }
+  if (m.deleted) return wrap(' deleted', h('i', {}, 'сообщение удалено'))
+  if (m.kind === 'text') return wrap('', m.body)
   if (m.kind === 'voice' || m.kind === 'video_note') {
-    const media = !m.media ? h('span', { class: 'hint' }, '(медиа макета живёт до перезагрузки)')
-      : m.kind === 'voice' ? h('audio', { controls: true, src: m.media }) : h('video', { class: 'note', src: m.media, playsInline: true, onClick: (e: Event) => { const v = e.target as HTMLVideoElement; v.paused ? void v.play() : v.pause() } })
-    return h('div', { class: `msg${mine ? ' me' : ''}` }, who, media, at)
+    const media = m.kind === 'voice' ? h('audio', { controls: true }) : h('video', { class: 'note', playsInline: true, onClick: (e: Event) => { const v = e.target as HTMLVideoElement; v.paused ? void v.play() : v.pause() } })
+    if (m.media) void mediaUrl(m.media.url).then((u) => { media.src = u }).catch(() => media.replaceWith(h('span', { class: 'hint' }, 'медиа недоступно')))
+    return wrap('', media)
   }
   const hl = m.holo!
   const img = h('img', { alt: '' })
-  if (hl.status === 'ready') void fetch(`/api/v1/bundles/${hl.token}/card.png`).then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => { img.src = URL.createObjectURL(b) }).catch(() => {})
-  const state = hl.status === 'ready' ? 'Голограмма' : hl.status === 'failed' ? 'Не удалось обработать' : 'Готовится…'
-  return h('div', { class: `msg holo${mine ? ' me' : ''}`, onClick: () => hl.status === 'ready' && view(hl, true) },
-    img,
-    h('div', { class: 'cap' }, h('b', {}, `◉ ${state}`), hl.lifetime === 'once' ? h('span', { class: 'hint' }, 'одноразовое') : null,
-      hl.status === 'ready' ? h('button', { onClick: (e: Event) => { e.stopPropagation(); view(hl, false) } }, 'как получатель') : null,
-      h('button', { onClick: (e: Event) => { e.stopPropagation(); void copy(hl.url) } }, 'ссылка')),
-    h('div', { class: 'at', style: 'padding: 0 12px 6px' }, fmtTime(m.at)))
+  const ready = hl.status === 'ready'
+  const used = !mine && hl.once && hl.viewed_at && Date.now() - Date.parse(hl.viewed_at) > 3600_000
+  if (ready && hl.token && !hl.once) void fetch(`/api/v1/bundles/${hl.token}/card.png`).then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => { img.src = URL.createObjectURL(b) }).catch(() => {})
+  const state = used ? 'Просмотрено' : ready ? 'Голограмма' : hl.status === 'failed' ? 'Не удалось обработать' : hl.status === 'expired' ? 'Истекло' : `Готовится… ${Math.round((hl.progress ?? 0) * 100)}%`
+  const el = wrap(' holo', img,
+    h('div', { class: 'cap' }, h('b', {}, `◉ ${state}`), hl.once ? h('span', { class: 'hint' }, mine ? 'одноразовое' : 'одноразовое — смотрите один раз') : null,
+      hl.url && mine && !hl.once ? h('button', { onClick: (e: Event) => { e.stopPropagation(); void copy(hl.url!) } }, 'ссылка') : null))
+  if (ready && !used) el.onclick = () => view(hl)
+  if (hl.status === 'queued' || hl.status === 'processing') void pollHolo(m)
+  return el
 }
 
-// ---------------- голос и видеокружок (макет: запись настоящая, отправка — в этот браузер) ----------------
-let rec: { mr: MediaRecorder; stream: MediaStream; chunks: Blob[]; kind: 'voice' | 'video_note'; chat: Chat; preview?: HTMLVideoElement } | null = null
+// ---------------- голос и видеокружок: запись → POST /api/v2/media → сообщение ----------------
+let rec: { mr: MediaRecorder; stream: MediaStream; chunks: Blob[]; kind: 'voice' | 'video_note'; cid: string; preview?: HTMLVideoElement } | null = null
 function stopRecording(save = false) {
   if (!rec) return
   const r = rec
@@ -259,18 +393,28 @@ function stopRecording(save = false) {
   r.mr.onstop = () => {
     r.stream.getTracks().forEach((tr) => tr.stop())
     r.preview?.remove()
-    if (save && r.chunks.length) push(r.chat, { kind: r.kind, media: URL.createObjectURL(new Blob(r.chunks, { type: r.mr.mimeType })) })
-    else if (save && openChat) chat(openChat) // кнопка записи — снова обычная
+    if (save && r.chunks.length) void sendMedia(r.cid, r.kind, new Blob(r.chunks, { type: r.mr.mimeType }))
+    else if (save && openChat) void chat(openChat, true) // кнопка записи — снова обычная
   }
   if (r.mr.state !== 'inactive') r.mr.stop(); else r.mr.onstop(new Event('stop'))
 }
-async function toggleRecording(c: Chat, kind: 'voice' | 'video_note', btn: HTMLButtonElement) {
+async function sendMedia(cid: string, kind: 'voice' | 'video_note', blob: Blob) {
+  const form = new FormData()
+  form.append('kind', kind)
+  form.append('file', blob, `${kind}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`)
+  const up = await api<{ media_id?: string; error?: string }>('/api/v2/media', { method: 'POST', body: form })
+  if (up.status !== 201) { toast(up.body.error ?? `ошибка ${up.status}`); if (openChat) void chat(openChat, true); return }
+  const r = await api<Message & { error?: string }>(`/api/v2/conversations/${cid}/messages`, { method: 'POST', json: { kind, media_id: up.body.media_id }, headers: { 'Idempotency-Key': uid() } })
+  if (r.status !== 201) toast(r.body.error ?? `ошибка ${r.status}`)
+  if (openChat === cid) void chat(cid)
+}
+async function toggleRecording(cid: string, kind: 'voice' | 'video_note', btn: HTMLButtonElement) {
   if (rec) { const same = rec.kind === kind; stopRecording(true); if (same) return }
   let stream: MediaStream
   try { stream = await navigator.mediaDevices.getUserMedia(kind === 'voice' ? { audio: true } : { audio: true, video: { facingMode: 'user', width: 480, height: 480 } }) }
   catch { return toast('Нет доступа к микрофону или камере') }
   const mr = new MediaRecorder(stream)
-  rec = { mr, stream, chunks: [], kind, chat: c }
+  rec = { mr, stream, chunks: [], kind, cid }
   mr.ondataavailable = (e) => { if (e.data.size) rec?.chunks.push(e.data) }
   mr.start(250)
   btn.classList.add('rec')
@@ -280,10 +424,9 @@ async function toggleRecording(c: Chat, kind: 'voice' | 'video_note', btn: HTMLB
     document.body.append(v)
     rec.preview = v
   }
-  // предел — как в docs/mobile/03: голос 5 мин, кружок 60 с
-  const limit = kind === 'voice' ? 300_000 : 60_000
+  // пределы — как на сервере (social.ts LIMITS): голос 5 мин, кружок 60 с
   const mine = rec
-  setTimeout(() => { if (rec === mine) { stopRecording(true) } }, limit)
+  setTimeout(() => { if (rec === mine) stopRecording(true) }, kind === 'voice' ? 299_000 : 59_000)
 }
 
 // ---------------- голо: запись — настоящая студия, просмотр — настоящий просмотрщик ----------------
@@ -295,101 +438,118 @@ function openSheet(title: string, src: string) {
   frame.src = src
   sheet.hidden = false
 }
-function closeSheet() { sheet.hidden = true; frame.src = 'about:blank'; if (openChat) chat(openChat) }
+function closeSheet() { sheet.hidden = true; frame.src = 'about:blank'; if (openChat) void chat(openChat, true) }
 document.getElementById('sheet-close')!.onclick = closeSheet
 
 let holoTarget: string | null = null
-function recordHolo(chatId?: string) {
-  holoTarget = chatId ?? null
-  openSheet('Голограмма', '/?app=1')
+function recordHolo(cid?: string) {
+  holoTarget = cid ?? null
+  openSheet('Голограмма', `/?app=1&profile=${PROFILE}`)
 }
-/** Автор смотрит — просмотр не считается (Bearer автора). «Как получатель» — без аккаунта: once сработает. */
-function view(hl: Holo, asAuthor: boolean) {
-  openSheet(asAuthor ? 'Просмотр' : 'Просмотр как получатель', `/m/${hl.token}${asAuthor ? '?app=1' : ''}`)
+/** С токеном аккаунта: автор смотрит сколько угодно, получатель одноразового — свой один раз */
+function view(hl: HoloView) { openSheet('Просмотр', `/m/${hl.token}?app=1&profile=${PROFILE}`) }
+
+async function attachHolo(cid: string, holoId: string) {
+  const r = await api<Message & { error?: string }>(`/api/v2/conversations/${cid}/messages`, { method: 'POST', json: { kind: 'holo', holo_id: holoId }, headers: { 'Idempotency-Key': `holo-${holoId}` } })
+  if (r.status !== 201) toast(r.body.error ?? `ошибка ${r.status}`)
+  return r.status === 201
 }
 
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== frame.contentWindow) return
   const d = e.data as { type?: string } & Record<string, any>
   if (d.type === 'holo:sent') {
-    const hl: Holo = { id: d.id, token: d.token, url: d.url, delete_key: d.delete_key, lifetime: d.lifetime, status: 'processing', effect: d.effect, mode: d.mode }
-    const target = holoTarget ? mock.chats.find((c) => c.id === holoTarget) : undefined
-    if (target) {
-      push(target, { kind: 'holo', holo: hl })
-      // в приложении сообщение в чате появляется сразу, «готовится…» — экран записи можно закрыть
-      setTimeout(() => { if (!sheet.hidden) { closeSheet(); toast('Голограмма отправлена — готовится в чате') } }, 1200)
-    } else pickRecipient(hl)
-    void pollHolo(hl)
+    // в приложении сообщение в чате появляется сразу — «готовится…»; экран записи можно закрыть
+    if (holoTarget) {
+      const cid = holoTarget
+      void attachHolo(cid, d.id).then((ok) => { if (ok) setTimeout(() => { if (!sheet.hidden) { closeSheet(); toast('Голограмма отправлена — готовится в чате') } }, 1200) })
+    } else void pickRecipient(d.id, d.url)
   } else if (d.type === 'holo:locked') {
-    toast(`Закрыто: ${(d.features as string[]).map(featureName).join(', ')}`, { label: 'Магазин', run: () => { closeSheet(); store() } })
+    toast(`Закрыто: ${(d.features as string[]).map(featureName).join(', ')}`, { label: 'Магазин', run: () => { closeSheet(); void store() } })
   }
 })
 
-function pickRecipient(hl: Holo) {
+async function pickRecipient(holoId: string, url: string) {
   closeSheet()
-  const targets = [...mock.chats.map((c) => ({ label: c.title, chat: () => c })), ...mock.friends.filter((f) => !mock.chats.some((c) => c.kind === 'direct' && c.members.includes(f.nick))).map((f) => ({ label: `@${f.nick}`, chat: () => directWith(f.nick) }))]
-  mount(top('Кому отправить?'), h('div', { class: 'body' },
-    ...(targets.length ? targets.map((x) => h('button', { class: 'item', onClick: () => { const c = x.chat(); push(c, { kind: 'holo', holo: hl }); chat(c.id) } }, h('span', { class: 'main' }, h('div', { class: 'name' }, x.label)))) : [h('p', { class: 'empty' }, 'Некому — добавьте друга. Ссылка на голограмму работает и без приложения:')]),
-    h('div', { class: 'field' }, h('input', { readOnly: true, value: hl.url }), h('button', { onClick: () => void copy(hl.url) }, 'Копировать')),
-    h('button', { onClick: chats }, 'Позже')))
+  const [c, f] = await Promise.all([api<{ conversations: Conv[] }>('/api/v2/conversations'), api<Friends>('/api/v2/friends')])
+  const convs = c.body.conversations ?? []
+  const withDirect = new Set(convs.filter((x) => x.kind === 'direct').map((x) => x.peer))
+  const send = async (cid: string) => { if (await attachHolo(cid, holoId)) void chat(cid) }
+  const targets = [
+    ...convs.map((x) => ({ label: convTitle(x), go: () => send(x.id) })),
+    ...f.body.friends.filter((x) => !withDirect.has(x.nick)).map((x) => ({ label: `@${x.nick}`, go: async () => {
+      const r = await api<Conv>('/api/v2/conversations', { method: 'POST', json: { kind: 'direct', nick: x.nick } })
+      if (r.status === 200) await send(r.body.id)
+    } })),
+  ]
+  mount('other', top('Кому отправить?'), h('div', { class: 'body' },
+    ...(targets.length ? targets.map((x) => h('button', { class: 'item', onClick: () => void x.go() }, h('span', { class: 'main' }, h('div', { class: 'name' }, x.label))))
+      : [h('p', { class: 'empty' }, 'Некому — добавьте друга. Ссылка на голограмму работает и без приложения:')]),
+    h('div', { class: 'field' }, h('input', { readOnly: true, value: url }), h('button', { onClick: () => void copy(url) }, 'Копировать')),
+    h('button', { onClick: () => void chats() }, 'Позже')))
 }
 
 const polling = new Set<string>()
-async function pollHolo(hl: Holo) {
+async function pollHolo(m: Message) {
+  const hl = m.holo!
   if (polling.has(hl.id)) return
   polling.add(hl.id)
   try {
-    for (let delay = 2000; ; delay = Math.min(10_000, delay * 1.3)) {
-      const r = await api<{ status: string }>(`/api/v1/messages/${hl.id}/status`)
+    for (let delay = 1500; ; delay = Math.min(8000, delay * 1.3)) {
+      await new Promise((res) => setTimeout(res, delay))
+      if (openChat !== m.conversation_id) return
+      const r = await api<{ status: string; progress?: number }>(`/api/v1/messages/${hl.id}/status`)
       const s = r.status === 404 ? 'failed' : r.body.status
+      const el = feedEl?.querySelector<HTMLElement>(`[data-id="${m.id}"]`)
       if (s === 'ready' || s === 'failed') {
-        for (const c of mock.chats) for (const m of c.msgs) if (m.holo?.id === hl.id) m.holo.status = s
-        hl.status = s
-        saveMock()
-        if (openChat && sheet.hidden) chat(openChat)
+        if (el) el.replaceWith(bubble({ ...m, holo: { ...hl, status: s, progress: 1 } }))
         return
       }
-      await new Promise((res) => setTimeout(res, delay))
+      const b = el?.querySelector('.cap b')
+      if (b) b.textContent = `◉ Готовится… ${Math.round((r.body.progress ?? 0) * 100)}%`
     }
   } finally { polling.delete(hl.id) }
 }
 
 // ---------------- профиль, права, магазин ----------------
-function profile() {
+async function profile() {
+  await loadRights()
   const promo = h('input', { placeholder: 'промокод', autocapitalize: 'characters' })
   const redeem = async () => {
     const r = await api<{ error?: string }>('/api/v2/promo/redeem', { method: 'POST', json: { code: promo.value.trim() } })
     if (r.status !== 200) return toast(r.body.error ?? `ошибка ${r.status}`)
-    await loadRights(); toast('Промокод применён'); profile()
+    toast('Промокод применён'); void profile()
   }
-  mount(top('Профиль'), h('div', { class: 'body' },
+  mount('profile', top('Профиль'), h('div', { class: 'body' },
     h('div', { class: 'card' }, h('h3', {}, `@${account?.nick}`), h('p', { class: 'sub' }, `аккаунт ${account?.account_id} · только на этом устройстве (docs/mobile/09)`)),
     h('div', { class: 'card' }, h('h3', {}, 'Мои права'),
       h('p', { class: 'sub' }, catalog.enforced ? 'Сервер проверяет права при отправке (402 locked).' : 'Сервер сейчас ничего не закрывает (HOLO_MONETIZATION не on) — замков не будет.'),
       ...(ents.length ? ents.map((e) => h('p', { class: 'sub' }, `${SKU_NAME[e.sku] ?? e.sku} — ${({ purchase: 'покупка', grant: 'выдача', promo: 'промокод', referral: 'за приглашение' } as Record<string, string>)[e.source] ?? e.source}${e.expires_at ? `, до ${new Date(e.expires_at).toLocaleDateString()}` : ', навсегда'}`)) : [h('p', { class: 'sub' }, 'Только бесплатное')]),
-      h('div', { class: 'row' }, h('button', { class: 'primary', onClick: store }, 'Магазин'))),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onClick: () => void store() }, 'Магазин'))),
     h('div', { class: 'card' }, h('h3', {}, 'Промокод'), h('div', { class: 'field' }, promo, h('button', { onClick: () => void redeem() }, 'Применить'))),
     h('div', { class: 'card' }, h('h3', {}, 'Пригласить друга'), h('div', { class: 'field' }, h('input', { readOnly: true, value: referralLink() }), h('button', { onClick: () => void copy(referralLink()) }, 'Копировать')))),
-  tabs('profile'))
+  tabsEl('profile'))
 }
 
-function store() {
+async function store() {
+  await loadRights()
   const owned = (p: Product) => p.features.every((f) => features.has(f))
   const buy = async (p: Product) => {
     // в приложении — StoreKit 2 / Play Billing; здесь — тестовый чек, проверку делает сервер (docs/mobile/06)
     const receipt = `fake:${uid()}${uid()}:${p.sku}`
     const r = await api<{ error?: string; code?: string }>('/api/v2/purchases', { method: 'POST', json: { store: 'apple', product_id: p.sku, receipt } })
     if (r.status !== 200) return toast(r.body.code === 'not_configured' ? 'Магазины не настроены. Для теста — сервер с HOLO_STORE_VERIFIER=fake (npm run emu)' : r.body.error ?? `ошибка ${r.status}`)
-    put(receiptsKey(), [...get<{ sku: string; receipt: string }[]>(receiptsKey(), []), { sku: p.sku, receipt }])
-    await loadRights(); toast('Куплено'); store()
+    put(K.receipts, [...get<{ sku: string; receipt: string }[]>(K.receipts, []), { sku: p.sku, receipt }])
+    toast('Куплено'); void store()
   }
   const restore = async () => {
-    const list = get<{ sku: string; receipt: string }[]>(receiptsKey(), [])
+    const list = get<{ sku: string; receipt: string }[]>(K.receipts, [])
     for (const x of list) await api('/api/v2/purchases', { method: 'POST', json: { store: 'apple', product_id: x.sku, receipt: x.receipt } })
-    await loadRights(); toast(list.length ? `Восстановлено: ${list.length}` : 'Покупок нет'); store()
+    toast(list.length ? `Восстановлено: ${list.length}` : 'Покупок нет'); void store()
   }
-  mount(top('Магазин', profile), h('div', { class: 'body' },
-    !catalog.test_purchases ? mockNote('сервер без тестовых покупок: «Купить» ответит not_configured. Запуск для теста — npm run emu') : mockNote('покупки — тестовые чеки fake:…; в приложении здесь системное окно App Store / Google Play'),
+  mount('store', top('Магазин', () => void profile()), h('div', { class: 'body' },
+    h('p', { class: 'mock' }, h('b', {}, catalog.test_purchases ? 'Тест: ' : 'Магазины не настроены: '),
+      catalog.test_purchases ? 'покупки — тестовые чеки fake:…; в приложении здесь системное окно App Store / Google Play' : '«Купить» ответит not_configured. Запуск для теста — npm run emu'),
     h('div', { class: 'card' }, h('h3', {}, 'Бесплатно'), h('p', { class: 'sub' }, catalog.free.map(featureName).join(', '))),
     ...catalog.products.map((p) => h('div', { class: 'card' },
       h('h3', {}, `${owned(p) ? '' : '🔒 '}${SKU_NAME[p.sku] ?? p.sku}`),

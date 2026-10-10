@@ -114,12 +114,33 @@ export class RvmSegmentation implements SegmentationProvider {
   }
 }
 
+/** Голова или по пояс: маска человека режется по лицу (YuNet) или по шее силуэта; процессор */
+export async function regionMask(clip: ClipInfo, mask: MaskSource, subject: 'head' | 'torso'): Promise<MaskSource & { by: 'face' | 'neck' | 'none' }> {
+  const path = join(clip.workDir, `mask-${subject}.mkv`)
+  await runModel(['region', clip.path, mask.path, path, subject], clip)
+  const info = JSON.parse(readFileSync(path + '.json', 'utf8')) as { coverage_mean: number; by: 'face' | 'neck' | 'none' }
+  return { kind: 'video', path, coverage: info.coverage_mean, by: info.by }
+}
+
+/** Не человек: предмет в центре кадра (GrabCut, процессор). RVM — модель людей, предмет она не вырежет */
+export class ObjectSegmentation implements SegmentationProvider {
+  readonly name = 'object'
+  async segment(clip: ClipInfo): Promise<MaskSource> {
+    const path = join(clip.workDir, 'mask-object.mkv')
+    await runModel(['object', clip.path, path], clip)
+    const { coverage_mean } = JSON.parse(readFileSync(path + '.json', 'utf8')) as { coverage_mean: number }
+    clip.onProgress?.(1)
+    return { kind: 'video', path, coverage: coverage_mean }
+  }
+}
+
 export class SapiensDepth implements DepthProvider {
   readonly name = 'sapiens'
-  constructor(readonly quality: Quality = 'standard') {}
+  /** framing — задано отправителем (голова, по пояс, целиком); нет — угадывается по силуэту */
+  constructor(readonly quality: Quality = 'standard', readonly framing?: Framing) {}
   async estimate(clip: ClipInfo, mask?: MaskSource): Promise<DepthResult> {
     const q = QUALITY[this.quality]
-    const qEnv: Record<string, string> = { HOLO_DEPTH_WEIGHTS: q.weights, HOLO_DEPTH_BUDGET_PER_S: String(q.budgetPerSec), HOLO_DEPTH_FRAME_S: String(q.frameS), ...(q.ultra ? { HOLO_DEPTH_ULTRA: '1' } : {}) }
+    const qEnv: Record<string, string> = { HOLO_DEPTH_WEIGHTS: q.weights, HOLO_DEPTH_BUDGET_PER_S: String(q.budgetPerSec), HOLO_DEPTH_FRAME_S: String(q.frameS), ...(q.ultra ? { HOLO_DEPTH_ULTRA: '1' } : {}), ...(this.framing ? { HOLO_FRAMING: this.framing } : {}) }
     if (!mask || mask.kind !== 'video') throw new Error('SapiensDepth: нужна покадровая маска')
     const path = join(clip.workDir, 'depth.mkv')
     const info = join(clip.workDir, 'depth.json')

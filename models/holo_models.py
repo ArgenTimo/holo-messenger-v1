@@ -4,6 +4,9 @@
   segment <clip.mp4> <mask.mkv>                   RobustVideoMatting → серая маска, тот же размер и fps
   depth   <clip.mp4> <mask.mkv> <depth.mkv> <info.json>
                                                   Sapiens-depth 0.3B → глубина [0..255], 0 — ближе к зрителю
+  region  <clip.mp4> <mask.mkv> <out.mkv> <head|torso>
+                                                  только голова / по пояс: по лицу (YuNet) или по шее силуэта, без GPU
+  object  <clip.mp4> <mask.mkv>                   не человек: предмет в центре кадра (GrabCut, без GPU и весов)
 
 Клип уже нормализован воркером (30 fps, 512×910). Видео читается и пишется через ffmpeg (сырые кадры по трубе).
 Лицензии: RVM — GPL-3.0, Sapiens — CC-BY-NC-4.0. Только для демо, к запуску — заменить (см. журнал).
@@ -170,9 +173,11 @@ def depth(clip, mask_path, out, info_path):
     # Обычно — весь кадр 9:16, дополненный по ширине до 3:4 модели: человек занимает часть её поля.
     # «Ультра» — рамка по человеку на весь ролик: лицо и руки получают всё разрешение модели.
     pad_w = int(round(h * W / H))
-    box = (person_box(masks, w, h, W / H) if ULTRA else None) or (-((pad_w - w) // 2), 0, w + (pad_w - w) - (pad_w - w) // 2, h)
+    # голова / по пояс (HOLO_FRAMING): маска уже обрезана — рамка по ней, лицо получает всё разрешение модели
+    FORCED = os.environ.get('HOLO_FRAMING') or None
+    box = (person_box(masks, w, h, W / H) if ULTRA or FORCED in ('head', 'torso') else None) or (-((pad_w - w) // 2), 0, w + (pad_w - w) - (pad_w - w) // 2, h)
     bx0, by0, bx1, by1 = box
-    log(f'depth: область модели {box}' + (' (по человеку)' if ULTRA else ''))
+    log(f'depth: область модели {box}' + (' (по человеку)' if ULTRA or FORCED in ('head', 'torso') else ''))
 
     def infer(x):
         y = model((x - mean) / std)
@@ -272,11 +277,184 @@ def depth(clip, mask_path, out, info_path):
     occ = np.mean([m.any(axis=1).mean() for m in masks]) if masks else 0
     widths = [m.any(axis=0).mean() for m in masks]
     touches_bottom = np.mean([m[-max(1, h // 40):].any() for m in masks]) > 0.5
-    framing = 'full' if (not touches_bottom and occ > 0.5) else ('head' if np.mean(widths) > 0.55 else 'torso')
+    framing = FORCED or ('full' if (not touches_bottom and occ > 0.5) else ('head' if np.mean(widths) > 0.55 else 'torso'))
     info = {'framing': framing, 'raw_range': [float(lo), float(hi)], 'temporal_resets': resets, 'frames': len(masks), 'depth_keyframes': len(ks), 'stride': stride,
             'ultra': ULTRA, 'box': [int(v) for v in box]}
     json.dump(info, open(info_path, 'w'))
     log(f'depth info: {info}')
+
+
+# ---------------------------------------------------------------- что в объёме: голова, по пояс, предмет
+
+def head_geometry(m):
+    """Голова по форме силуэта (работает и затылком к камере, где лица нет): макушка → шея → плечи.
+    Ширина строки — отрезок силуэта, содержащий ось головы (поднятые рядом руки не считаются).
+    → (cx, top, neck, hw) или None — силуэта нет. neck = None — плеч в кадре нет (крупный план головы)."""
+    rows = np.flatnonzero(m.any(axis=1))
+    if not rows.size:
+        return None
+    top = int(rows[0])
+    h, w = m.shape
+    probe_rows = m[top:top + max(4, h // 60)]
+    cols = np.flatnonzero(probe_rows.any(axis=0))
+    cx = int(np.median(cols))
+    widths = []
+    for y in range(top, min(h, top + int(h * 0.6))):
+        row = m[y]
+        if not row[cx]:
+            widths.append(0)
+            continue
+        gaps_l = np.flatnonzero(~row[:cx])
+        gaps_r = np.flatnonzero(~row[cx:])
+        left = gaps_l[-1] + 1 if gaps_l.size else 0
+        right = cx + gaps_r[0] if gaps_r.size else w
+        widths.append(right - left)
+    wd = np.convolve(np.array(widths, np.float32), np.ones(7) / 7, mode='same')
+    hw = 0.0
+    for i, v in enumerate(wd):
+        # ниже шеи: заметно шире головы (плечи, руки) — шея = самое узкое место между ними
+        if hw > 8 and i > 0.6 * hw and v > 1.2 * hw:
+            lo, hi = int(0.6 * hw), min(len(wd), i + int(0.3 * hw))
+            return cx, top, top + lo + int(np.argmin(wd[lo:hi])), hw
+        if i <= 1.4 * max(hw, 8):  # пока в пределах головы — запоминаем её ширину
+            hw = max(hw, float(v))
+    return cx, top, None, hw
+
+
+def smooth_track(vals, win=9):
+    """Медиана по времени: голова не дрожит от кадра к кадру; пропуски (None) — от соседей"""
+    arr = np.array([np.nan if v is None else v for v in vals], np.float32)
+    ok = ~np.isnan(arr)
+    if not ok.any():
+        return None
+    arr = np.interp(np.arange(len(arr)), np.flatnonzero(ok), arr[ok])
+    return np.array([np.median(arr[max(0, i - win // 2):i + win // 2 + 1]) for i in range(len(arr))])
+
+
+# Детектор лица YuNet (OpenCV, MIT; 230 КБ): huggingface.co/opencv/face_detection_yunet → weights/.
+# Нет файла — голова ищется только по форме силуэта (хуже: руки у головы путают).
+YUNET = 'face_detection_yunet_2023mar.onnx'
+
+
+def track_faces(clip, w, h, masks, step=2):
+    """Лицо каждые step кадров: самое крупное, центр — на силуэте. → {кадр: (cx, cy, fw, fh)} или None без весов"""
+    import cv2
+    path = os.path.join(WEIGHTS, YUNET)
+    if not os.path.exists(path):
+        return None
+    det = cv2.FaceDetectorYN.create(path, '', (w, h), 0.7, 0.3, 50)
+    found = {}
+    for i, rgb in enumerate(read_frames(clip, w, h)):
+        if i % step or i >= len(masks):
+            continue
+        _, faces = det.detect(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+        best = None
+        for f in (faces if faces is not None else []):
+            x, y, fw, fh = f[:4]
+            cx, cy = x + fw / 2, y + fh / 2
+            if 0 <= int(cy) < h and 0 <= int(cx) < w and masks[i][int(cy), int(cx)] and (best is None or fw * fh > best[2] * best[3]):
+                best = (cx, cy, fw, fh)
+        if best:
+            found[i] = best
+        if i % 30 == 0:
+            log(f'region {i}/{len(masks)}')
+    return found
+
+
+def region(clip, mask_path, out, subject):
+    """Голова (с волосами и шеей, без плеч) или по пояс. Опора — лицо (YuNet), между находками — плавно;
+    лица нет во всём ролике (затылок, нет весов) — по форме силуэта: самое узкое место между головой и плечами."""
+    w, h, n = probe(clip)
+    masks = [m for m in read_frames(mask_path, w, h, gray=True)]
+    binary = [m > 127 for m in masks]
+    faces = track_faces(clip, w, h, binary) or {}
+    by_face = len(faces) > 0
+    if by_face:
+        ks = sorted(faces)
+        raw = np.array([faces[k] for k in ks], np.float32)
+        # центр — медиана по 5 находкам (случайные «лица» прочь); размер — по 31: лицо не растёт рывками,
+        # а скачок размера (руки у лица) иначе уводил бы линию пояса к коленям
+        med = np.array([np.concatenate([np.median(raw[max(0, j - 2):j + 3, :2], axis=0), np.median(raw[max(0, j - 15):j + 16, 2:], axis=0)]) for j in range(len(ks))])
+        track = np.stack([np.interp(np.arange(len(masks)), ks, med[:, c]) for c in range(4)], axis=1)
+    else:
+        geo = [head_geometry(m) for m in binary]
+        ok = [g if g and g[2] is not None else None for g in geo]
+        cx = smooth_track([g[0] if g else None for g in ok])
+        top = smooth_track([g[1] if g else None for g in ok])
+        neck = smooth_track([g[2] if g else None for g in ok])
+        hw = smooth_track([g[3] if g else None for g in ok])
+    writer = GrayWriter(out, w, h)
+    coverage = []
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    feather = max(4.0, w / 100)
+    for i, m in enumerate(masks):
+        if by_face:
+            fx, fy, fw, fh = track[i]
+            chin = fy + 0.6 * fh
+            bottom = chin + (0.25 * fh if subject == 'head' else 2.9 * fh)  # пояс ≈ три головы от макушки
+            cx_i, half = fx, 0.95 * fw
+        elif neck is not None and cx is not None and hw is not None:
+            head_h = max(8.0, neck[i] - top[i])
+            bottom = neck[i] + (0.15 * head_h if subject == 'head' else 2.7 * head_h)
+            cx_i, half = cx[i], 0.65 * hw[i]
+        else:  # ни лица, ни шеи (крупный план) — резать нечего
+            bottom = None
+        if bottom is None:
+            keep = 1.0
+        else:
+            keep = np.clip((bottom - yy) / feather + 0.5, 0, 1)
+            if subject == 'head':  # без плеч: по ширине — голова с запасом на волосы
+                keep = keep * np.clip((half - np.abs(xx - cx_i)) / feather + 0.5, 0, 1)
+        a = (m.astype(np.float32) * keep).round().astype(np.uint8)
+        writer.write(a)
+        coverage.append(float((a > 127).mean()))
+    writer.close()
+    info = {'coverage_mean': float(np.mean(coverage)) if coverage else 0.0, 'frames': len(coverage), 'subject': subject,
+            'face_frames': len(faces), 'by': 'face' if by_face else ('neck' if neck is not None else 'none')}
+    json.dump(info, open(out + '.json', 'w'))
+    log(f'region: {info}')
+
+
+def segment_object(clip, out):
+    """Не человек: предмет в центре кадра. GrabCut с рамкой по центру на первом кадре, дальше — от прошлой маски.
+    Без весов и GPU; держит предмет, контрастный к фону. Человеческая модель (RVM) предмет не вырежет."""
+    import cv2
+    w, h, n = probe(clip)
+    sw, sh = w // 2, h // 2
+    writer = GrayWriter(out, w, h)
+    prev = None
+    hist, coverage = [], []
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    for i, rgb in enumerate(read_frames(clip, w, h)):
+        img = cv2.resize(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), (sw, sh), interpolation=cv2.INTER_AREA)
+        gc = np.full((sh, sw), cv2.GC_PR_BGD, np.uint8)
+        bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+        if prev is None or prev.sum() < 50:
+            rect = (int(sw * 0.15), int(sh * 0.12), int(sw * 0.7), int(sh * 0.76))
+            cv2.grabCut(img, gc, rect, bgd, fgd, 4, cv2.GC_INIT_WITH_RECT)
+        else:
+            gc[cv2.dilate(prev, k, iterations=2) > 0] = cv2.GC_PR_FGD
+            gc[cv2.erode(prev, k, iterations=2) > 0] = cv2.GC_FGD
+            b = max(2, sw // 50)  # край кадра — фон
+            gc[:b], gc[-b:], gc[:, :b], gc[:, -b:] = cv2.GC_BGD, cv2.GC_BGD, cv2.GC_BGD, cv2.GC_BGD
+            cv2.grabCut(img, gc, None, bgd, fgd, 1, cv2.GC_INIT_WITH_MASK)
+        fg = ((gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD)).astype(np.uint8)
+        # самый крупный кусок — предмет; мелочь фона прочь
+        cnt, lab, stats, _ = cv2.connectedComponentsWithStats(fg)
+        if cnt > 1:
+            fg = (lab == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+        fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, k)
+        prev = fg
+        a = cv2.GaussianBlur(cv2.resize(fg.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR), (0, 0), 1.5)
+        hist = (hist + [a])[-3:]
+        m = np.median(np.stack(hist), axis=0) if len(hist) == 3 else a
+        writer.write((m.clip(0, 1) * 255).round())
+        coverage.append(float((m > 0.5).mean()))
+        if i % 10 == 0:
+            log(f'object {i}/{n}')
+    writer.close()
+    json.dump({'coverage_mean': float(np.mean(coverage)) if coverage else 0.0, 'frames': len(coverage)}, open(out + '.json', 'w'))
+    log(f'object: доля {np.mean(coverage) if coverage else 0:.3f}')
 
 
 NO_GPU_EXIT = 3
@@ -286,6 +464,9 @@ if __name__ == '__main__':
     cmd, *args = sys.argv[1:]
     if cmd == 'gpu':
         print('yes' if torch.cuda.is_available() else 'no')
+        sys.exit(0)
+    if cmd in ('region', 'object'):  # OpenCV на процессоре: видеокарта не нужна
+        {'region': region, 'object': segment_object}[cmd](*args)
         sys.exit(0)
     # Без CUDA модели считают на процессоре в десятки раз медленнее и не укладываются в таймаут воркера.
     # Так бывает после автообновления драйвера NVIDIA без перезагрузки. Отказываемся сразу и громко.

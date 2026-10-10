@@ -161,8 +161,11 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   new ResizeObserver(resize).observe(preview)
   resize()
   let running = false
+  // превью ушло с экрана (пролистали к эффектам) — не рисуем: зря грузит телефон (и браузер тестов — до зависания соседних страниц)
+  let onScreen = true
+  new IntersectionObserver(([e]) => { onScreen = e.isIntersecting }).observe(preview)
   renderer.setAnimationLoop(() => {
-    if (!running) return
+    if (!running || !onScreen) return
     material.uniforms.uTime.value = performance.now() / 1000
     renderer.render(scene, camera)
   })

@@ -8,6 +8,7 @@ import { VolumePreview } from '../scene/volume-preview'
 import { parseManifest, SHAPES, DEFAULT_SHAPE_VIEW, isShape, type Manifest, type Shape, type ShapeView } from '../../shared/manifest'
 import { clampShapeView } from '../../shared/shape-view'
 import { QUALITIES, QUALITY, isQuality, type Quality } from '../../shared/quality'
+import { SUBJECTS, DEFAULT_SUBJECT, isSubject, type Subject } from '../../shared/subject'
 import { t, num, lang, setText, setAria, setRaw, applyDom, onLang, type I18nKey } from '../i18n'
 import { initTheme, mountPrefs } from '../ui/prefs'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../../shared/limits'
@@ -34,7 +35,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 // Студия помнит выбор между заходами (на этом устройстве): эффект, форма, срок ссылки, качество.
 // Режим не помнится — «объёмный» запускал бы пересчёт на GPU на каждую новую запись; «Ультра» — тоже (до получаса).
 const STUDIO_PREFS = 'holo.studio'
-const saved: { effect?: string; shape?: string; lifetime?: string; quality?: string } = (() => {
+const saved: { effect?: string; shape?: string; lifetime?: string; quality?: string; subject?: string } = (() => {
   try { return JSON.parse(localStorage.getItem(STUDIO_PREFS) ?? '{}') ?? {} } catch { return {} }
 })()
 const remember = (patch: typeof saved) => {
@@ -58,6 +59,8 @@ const state = {
   /** ключ — режим, у объёмного ещё и качество: каждый пересчёт помнится */
   drafts: {} as Record<string, Draft>,
   quality: (isQuality(saved.quality) && !QUALITY[saved.quality].ultra ? saved.quality : 'standard') as Quality,
+  /** что вырезать (shared/subject.ts): помнится — «голова» для калибровки, «предмет» для товаров */
+  subject: (isSubject(saved.subject) ? saved.subject : DEFAULT_SUBJECT) as Subject,
 }
 type Mode = 'flat' | 'volumetric'
 interface Draft { mode: Mode; quality: Quality; blob: Blob; id?: string; status: 'uploading' | 'processing' | 'ready' | 'failed'; reason?: string; atlasUrl?: string; manifest?: Manifest }
@@ -65,7 +68,7 @@ let studio: Studio | undefined
 // Настоящая сегментация на сервере → плоский результат — силуэт, а не круг. Превью тогда тоже с сервера.
 const health = fetch('/api/v1/health').then((r) => r.json()).catch(() => ({})) as Promise<{ segmentation?: string; gpu?: boolean | string; qualities?: Quality[] }>
 const serverSegments = health.then((h) => !!h.segmentation && h.segmentation !== 'box')
-const draftKey = (mode: Mode, quality: Quality = state.quality, zoom = state.frameZoom) => `${mode === 'volumetric' ? `volumetric:${quality}` : 'flat'}:${zoom}`
+const draftKey = (mode: Mode, quality: Quality = state.quality, zoom = state.frameZoom, subject = state.subject) => `${mode === 'volumetric' ? `volumetric:${quality}` : 'flat'}:${zoom}:${subject}`
 let volume: VolumePreview | undefined
 const currentEffect = () => ({ id: state.effectId, params: applyKnobs(state.effectId, state.knobs) })
 
@@ -277,6 +280,27 @@ for (const s of SHAPES) {
 }
 selectShape(isShape(saved.shape) ? saved.shape : 'silhouette')
 
+// ---------------- что вырезать ----------------
+for (const sub of SUBJECTS) {
+  const b = document.createElement('button')
+  b.dataset.subject = sub
+  b.setAttribute('role', 'radio')
+  setText(b, `subject.${sub}` as I18nKey)
+  b.onclick = () => { if (state.subject !== sub) { state.subject = sub; remember({ subject: sub }); renderSubject(); if (state.recording) void showMode() } }
+  $('subject-buttons').append(b)
+}
+function renderSubject() {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#subject-buttons [data-subject]')) {
+    const on = b.dataset.subject === state.subject
+    b.classList.toggle('selected', on)
+    b.setAttribute('aria-checked', String(on))
+  }
+  const hint = state.subject === 'head' ? 'subject.hintHead' : state.subject === 'object' ? 'subject.hintObject' : undefined
+  $('subject-hint').hidden = !hint
+  if (hint) setText($('subject-hint'), hint)
+}
+renderSubject()
+
 // ---------------- качество объёма (эксперимент) ----------------
 const minutes = (q: Quality) => num(QUALITY[q].minutes, Number.isInteger(QUALITY[q].minutes) ? 0 : 1)
 for (const q of QUALITIES) {
@@ -365,7 +389,8 @@ function cancelDraft(id: string) {
 async function buildDraft(rec: Recording, mode: Mode) {
   const quality = mode === 'volumetric' ? state.quality : 'standard'
   const zoom = state.frameZoom
-  const key = draftKey(mode, quality, zoom)
+  const subject = state.subject
+  const key = draftKey(mode, quality, zoom, subject)
   const draft: Draft = { mode, quality, blob: rec.blob, status: 'uploading' }
   // Очередь на сервере одна: недостроенные черновики, которые уже не смотрят, отменяем — выбранный не ждёт их.
   // Готовые остаются: назад к ним — без пересчёта.
@@ -386,6 +411,7 @@ async function buildDraft(rec: Recording, mode: Mode) {
     form.append('height_m', $<HTMLInputElement>('height').value)
     if (quality !== 'standard') form.append('quality', quality)
     form.append('frame_zoom', String(zoom))
+    if (subject !== 'auto') form.append('subject', subject)
     const res = await fetch('/api/v1/previews', { method: 'POST', body: form })
     const body = await res.json().catch(() => ({}))
     if (res.status !== 202) throw new Error(reasonText(body, res.status))
@@ -463,6 +489,7 @@ $('btn-send').onclick = async () => {
   else {
     if (state.mode === 'volumetric' && state.quality !== 'standard') form.append('quality', state.quality)
     form.append('frame_zoom', String(state.frameZoom))
+    if (state.subject !== 'auto') form.append('subject', state.subject)
     form.append('video', rec.blob, `circle.${rec.mime.includes('mp4') ? 'mp4' : 'webm'}`)
   }
   form.append('mode', state.mode)

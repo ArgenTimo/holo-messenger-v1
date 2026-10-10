@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { run, probe, probeArgs, measureDuration } from './ffmpeg'
 import { sniffContainer, untrustedInput, untrustedDecodeInput } from './sniff'
 import { BoxSegmentation, FlatDepth, InflateDepth } from './stubs'
-import { NoGpuError, RvmSegmentation, SapiensDepth, resolveModels } from './models'
+import { NoGpuError, ObjectSegmentation, RvmSegmentation, SapiensDepth, regionMask, resolveModels } from './models'
+import type { Subject } from '../shared/subject'
 import type { DepthProvider, DepthResult, MaskSource, SegmentationProvider, ClipInfo } from './providers'
 import {
   ATLAS_FPS, ATLAS_LAYOUT, DEFAULT_AUDIO, DEFAULT_GEOMETRY, DEFAULT_PROJECTOR, MANIFEST_VERSION, TILE_HEIGHT, TILE_WIDTH,
@@ -23,6 +24,8 @@ export interface JobInput {
   quality?: Quality
   /** кадр: 0 — весь (ничего не обрезается, поля), 1 — заполнение (края срезаются). По умолчанию 0 */
   frameZoom?: number
+  /** что вырезать: голова, по пояс, целиком, предмет; по умолчанию auto (shared/subject.ts) */
+  subject?: Subject
   signal?: AbortSignal
 }
 
@@ -39,11 +42,15 @@ export const PIPELINE_TIMEOUT_MS = Number(process.env.HOLO_PIPELINE_TIMEOUT_MS |
 
 export interface Providers { segmentation: SegmentationProvider; depth: DepthProvider }
 /** Провайдеры по окружению: HOLO_SEGMENTATION / HOLO_DEPTH, по умолчанию — модели, если есть веса (models.ts). */
-export function defaultProviders(quality: Quality = 'standard'): Providers {
+export function defaultProviders(quality: Quality = 'standard', subject: Subject = 'auto'): Providers {
   const m = resolveModels()
+  // предмет: модели людей (RVM, Sapiens) тут не помогут — вырезка по цвету и объём из силуэта, покруглее человеческого
+  if (subject === 'object') {
+    return { segmentation: m.segmentation === 'rvm' ? new ObjectSegmentation() : new BoxSegmentation(), depth: new InflateDepth({ sigmaFrac: 0.08, depthScale: 0.2 }) }
+  }
   return {
     segmentation: m.segmentation === 'rvm' ? new RvmSegmentation(quality) : new BoxSegmentation(),
-    depth: m.depth === 'sapiens' ? new SapiensDepth(quality) : m.depth === 'flat' ? new FlatDepth() : new InflateDepth(),
+    depth: m.depth === 'sapiens' ? new SapiensDepth(quality, subject === 'auto' ? undefined : subject) : m.depth === 'flat' ? new FlatDepth() : new InflateDepth(),
   }
 }
 
@@ -87,7 +94,7 @@ export function frameFilter(v: { width: number; height: number; rotation?: numbe
  * Успех: в outDir лежат atlas.mp4 и manifest.json, исходник удалён.
  * Ошибка: outDir не существует, исходник удалён, полуфабрикатов нет.
  */
-export async function processMessage(job: JobInput, reportProgress: ProgressFn = () => {}, providers: Providers = defaultProviders(job.quality)): Promise<Manifest> {
+export async function processMessage(job: JobInput, reportProgress: ProgressFn = () => {}, providers: Providers = defaultProviders(job.quality, job.subject)): Promise<Manifest> {
   // полоса у отправителя не должна откатываться: только вперёд, без мусорных значений
   let shown = 0
   const onProgress: ProgressFn = (p) => {
@@ -143,6 +150,13 @@ export async function processMessage(job: JobInput, reportProgress: ProgressFn =
       console.warn(`[worker] ${job.id}: человек в кадре не найден (доля ${mask.coverage.toFixed(3)}), запасной круг`)
       mask = await new BoxSegmentation().segment(clip)
       depthProvider = new InflateDepth()
+    } else if ((job.subject === 'head' || job.subject === 'torso') && providers.segmentation.name === 'rvm') {
+      // только голова / по пояс: режем маску человека по шее. Не вышло — остаётся весь человек, а не пустота
+      const whole = mask
+      mask = await regionMask({ ...clip, signal: opts.signal }, whole, job.subject).then((r) => {
+        if (r.by === 'none') console.warn(`[worker] ${job.id}: ни лица, ни шеи (крупный план?) — маска целиком`)
+        return r
+      }).catch((e) => { console.warn(`[worker] ${job.id}: вырезка «${job.subject}» не удалась: ${(e as Error).message}`); return whole })
     }
     onProgress(segEnd)
     const depth: DepthResult = vol

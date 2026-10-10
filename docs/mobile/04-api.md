@@ -14,7 +14,7 @@
 | Метод | Путь | Смысл |
 |---|---|---|
 | GET | `/api/v1/health` | `{ok, gpu, qualities[], …}` — живой ли сервер, какие качества сейчас доступны |
-| POST | `/api/v1/messages` | multipart: `video` + `mode`, `effect_id`, `effect` (JSON параметров), `shape`, `quality`, `height_m`, `lift_m`, `frame_zoom`, `lifetime` (`once` \| `days_7` \| `days_30`), `sender_name`, `lang`; или `preview_id` вместо видео (публикация черновика) → 202 `{id, token, url, delete_key}`. С `Bearer` запись помечается автором-аккаунтом (`author_account`) — нужно для прав и once |
+| POST | `/api/v1/messages` | multipart: `video` + `mode`, `effect_id`, `effect` (JSON параметров), `shape`, `quality`, `height_m`, `lift_m`, `frame_zoom`, `lifetime` (`once` \| `days_7` \| `days_30`), `subject` (`auto` \| `head` \| `torso` \| `full` \| `object` — что вырезать), `sender_name`, `lang`; или `preview_id` вместо видео (публикация черновика) → 202 `{id, token, url, delete_key}`. С `Bearer` запись помечается автором-аккаунтом (`author_account`) — нужно для прав и once |
 | POST / DELETE | `/api/v1/previews`, `/api/v1/previews/:id` | черновик для студии (выбор эффекта до отправки); отмена черновика |
 | GET | `/api/v1/messages/:id/status` | `{status, progress, reason_code?}` — опрашивать раз в 1–2 с (📐 в приложении — событие WS `holo.ready`) |
 | GET | `/api/v1/bundles/:token/manifest.json`, `atlas.mp4` | бандл; запрос манифеста = просмотр (кроме автора: `X-Holo-Author: <delete_key>` или `Bearer` автора) |
@@ -47,37 +47,49 @@
 
 ---
 
-## v2 — общение 📐
+## v2 — общение ✅ (`src/server/api-social.ts`, `social.ts`, тесты — `tests/social.test.ts`)
+
+Всё — с `Bearer`. Для заявок и бесед нужен ник (иначе 409 `no_nick`). Ответы о людях — только ники.
 
 | Метод | Путь | Смысл |
 |---|---|---|
-| POST | `/api/v2/friends` | `{nick}` → заявка (или сразу дружба, если встречная заявка уже есть) |
-| GET | `/api/v2/friends` | `{friends[], incoming[], outgoing[]}` |
-| POST | `/api/v2/friends/:nick/accept` · `/decline` · `/block` | |
-| DELETE | `/api/v2/friends/:nick` | удалить из друзей |
-| POST | `/api/v2/conversations` | `{kind: direct, nick}` (идемпотентно — вернёт существующий) или `{kind: group, title, nicks[]}` |
-| GET | `/api/v2/conversations` | список с последним сообщением и непрочитанными; `?after=<cursor>` |
-| PATCH | `/api/v2/conversations/:id` | название, аватар (группа, owner/admin) |
-| POST / DELETE | `/api/v2/conversations/:id/members[/:nick]` | добавить / удалить участника; выйти — DELETE себя |
-| GET | `/api/v2/conversations/:id/messages` | `?before=<id>&limit=50` — лента назад |
-| POST | `/api/v2/conversations/:id/messages` | `{kind: text, body}` · `{kind: voice\|video_note, media_id}` · `{kind: holo, holo_id}`; заголовок `Idempotency-Key` |
-| POST | `/api/v2/conversations/:id/read` | `{message_id}` — прочитано до |
-| DELETE | `/api/v2/messages/:id` | удалить своё (у всех) |
-| POST | `/api/v2/media` | multipart: голос / видео-кружок → `{media_id, url, duration_ms}` |
-| POST | `/api/v2/devices` | `{platform: ios\|android, push_token}` — для push |
+| GET | `/api/v2/friends` | `{friends[], incoming[], outgoing[], blocked[]}`, элементы `{nick, since}` |
+| POST | `/api/v2/friends` | `{nick}` → 201 `{state: outgoing}` (заявка) или 200 `{state: friends}` (встречная уже была); нет / скрыт блокировкой — 404; лимит заявок — 429 |
+| POST | `/api/v2/friends/:nick/accept` | принять входящую |
+| POST | `/api/v2/friends/:nick/decline`, DELETE `/api/v2/friends/:nick` | отклонить / отменить свою / удалить из друзей — связь пропадает у обоих |
+| POST · DELETE | `/api/v2/friends/:nick/block` | заблокировать (он не находит ваш ник, не пишет, ничего не узнаёт) / разблокировать |
+| POST | `/api/v2/conversations` | `{kind: direct, nick}` → 200, одна беседа на пару (только друзья, иначе 403 `not_friends`); `{kind: group, title, nicks[]}` → 201 (только свои друзья, до 50 человек) |
+| GET | `/api/v2/conversations` | `{conversations: [{id, kind, title \| peer, members[{nick, role}], last_message, unread, last_read}]}` — по последней активности |
+| GET · PATCH | `/api/v2/conversations/:id` | беседа; `{title}` — переименовать (владелец/админ группы) |
+| POST | `/api/v2/conversations/:id/members` | `{nick}` — добавить в группу своего друга (любой участник) |
+| DELETE | `/api/v2/conversations/:id/members/:nick` | себя — выйти; другого — владелец/админ. Ушёл владелец — владеет самый давний участник |
+| GET | `/api/v2/conversations/:id/messages` | `?before=<id>&limit=50` (до 100) — страница назад, по возрастанию id |
+| POST | `/api/v2/conversations/:id/messages` | `{kind: text, body ≤ 4000}` · `{kind: voice\|video_note, media_id}` · `{kind: holo, holo_id}` → 201; `Idempotency-Key` — повтор вернёт то же сообщение; лимит 600/ч |
+| DELETE | `/api/v2/conversations/:id/messages/:mid` | удалить своё у всех (остаётся «удалено») |
+| POST | `/api/v2/conversations/:id/read` | `{message_id}` → `{unread}` |
+| POST | `/api/v2/media` | multipart `file` + `kind: voice\|video_note` → 201 `{media_id, duration_ms}`; тип по содержимому (webm/mp4), голос ≤ 5 мин, кружок ≤ 60 с, ≤ 25 МБ |
+| GET | `/api/v2/media/:id` | файл — владельцу и участникам беседы, куда отправлен; остальным 404 |
+| POST | `/api/v2/devices` | 📐 `{platform: ios\|android, push_token}` — для push |
 
-Голо-сообщение в чат: сначала `POST /api/v1/messages` (с `Bearer`), потом `POST …/messages {kind: holo, holo_id}` сразу —
-не дожидаясь готовности; собеседник видит «готовится…», потом сообщение само становится готовым (WS `holo.ready`).
+Сообщение: `{id, conversation_id, author: nick, kind, created_at, body? | media{id, duration_ms, url}? | holo{id, token, url, status, progress, lifetime, once, viewed_at?}?, deleted?}`.
+id монотонные (`g` + время + счётчик) — порядок ленты по id.
 
-Правила, которые проверяет сервер (не приложение): писать можно только участникам беседы; в direct — только другу
-(или первое сообщение = заявка, решение в `09`); заблокированный не пишет и не находится по нику.
+**Голо в беседу:** сначала `POST /api/v1/messages` (с `Bearer`), сразу — `POST …/messages {kind: holo, holo_id}`, не дожидаясь
+готовности: у собеседников «готовится…» (статус — `GET /api/v1/messages/:id/status`; 📐 событие `holo.ready`).
+Отправить можно только своё. **Одноразовое в беседе** — для её участников: каждый смотрит один раз (час на перезагрузку,
+потом 410 `viewed`), по ссылке без аккаунта или чужим — 403 `members_only`; автор — сколько угодно; файлы удаляются,
+когда посмотрели все получатели (+ час) или через 30 дней. Отправить одноразовое можно один раз (409 `used`).
 
-## Реалтайм 📐
+Правила — на сервере: писать можно только участникам; в личной — только другу; заблокированный не пишет и не находит.
 
-`GET /api/v2/ws` (WebSocket, токен в первом сообщении `{type: auth, token}` — не в URL).
-События сервера: `message.new`, `message.deleted`, `holo.progress {holo_id, progress}`, `holo.ready {holo_id}`,
-`read {conversation_id, account, message_id}`, `typing`, `friend.request`, `friend.accepted`, `entitlements.changed`.
-Связь пропала — клиент переподключается и дочитывает ленты по курсорам; WS — ускоритель, не единственный источник.
+## Реалтайм ✅ долгий опрос · 📐 WebSocket
+
+`GET /api/v2/events` → `{cursor}`; потом `GET /api/v2/events?after=<cursor>` — сразу, если есть новое, иначе ждёт до 25 с
+(`&wait=0..25`). Ответ `{cursor, events: [{seq, type, data}], reset}`; `reset` — сервер перезапускался или пропущено
+много: перечитать беседы. Работает через любой прокси и ngrok.
+События: `message.new {conversation_id, message}`, `message.deleted`, `read {conversation_id, nick, message_id}`,
+`conversation.updated`, `friend.request {nick}`, `friend.accepted`, `friend.removed`.
+📐 WebSocket — та же лента событий; 📐 `holo.progress`, `holo.ready`, `typing`, `entitlements.changed`.
 
 Push (APNs/FCM) — когда приложение не на экране: новое сообщение, голо готово, заявка в друзья. В push — только
 «от кого» и тип, без текста (до решения о шифровании, `09`).

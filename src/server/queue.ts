@@ -167,7 +167,7 @@ export class Queue {
       })
       let last = 0
       await processMessage(
-        { id, sourcePath: this.store.sourcePath(id), outDir: this.store.bundleDir(id), mode: rec.mode, effect: rec.effect, heightM: rec.height_m, quality: rec.quality, frameZoom: rec.frame_zoom, signal: abort.signal },
+        { id, sourcePath: this.store.sourcePath(id), outDir: this.store.bundleDir(id), mode: rec.mode, effect: rec.effect, heightM: rec.height_m, quality: rec.quality, frameZoom: rec.frame_zoom, subject: rec.subject, signal: abort.signal },
         (p) => { if (p - last >= 0.05 || p === 1) { last = p; this.store.update(id, { progress: Math.round(p * 100) / 100 }) } },
       )
       this.store.update(id, { status: 'ready', progress: 1 })

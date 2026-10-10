@@ -14,6 +14,9 @@
     .eyebrow { margin: 0; font: 600 11px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: #5ec8ff; }
     .phone { flex: none; position: relative; border-radius: 44px; padding: 12px; background: #000; box-shadow: 0 0 0 2px #2a3140, 0 30px 80px rgba(0,0,0,.6); transform-origin: center; }
     .phone iframe { display: block; border: 0; border-radius: 32px; background: #07090d; }
+    .phones { flex: none; display: flex; gap: 28px; transform-origin: center; }
+    .phone .who { position: absolute; top: -26px; left: 0; right: 0; text-align: center; font: 600 12px var(--sans); opacity: .7; }
+    .phone[hidden] { display: none; }
     .panel { width: 320px; flex: none; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 40px); overflow-y: auto; }
     .panel h1 { margin: 0; font-size: 20px; }
     .panel p { margin: 0; opacity: .82; }
@@ -29,7 +32,10 @@
   </style>
 </head>
 <body>
-  <div class="phone" id="phone"><iframe id="screen" title="Экран телефона" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
+  <div class="phones" id="phones">
+    <div class="phone" data-profile="a"><span class="who">Телефон A</span><iframe title="Телефон A" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
+    <div class="phone" data-profile="b" hidden><span class="who">Телефон B</span><iframe title="Телефон B" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
+  </div>
 
   <aside class="panel">
     <header>
@@ -38,6 +44,12 @@
     </header>
     <p>Прототип экранов мобильного приложения поверх настоящего сервера. Само приложение пишется отдельно — см. <code>docs/mobile/</code>.</p>
 
+    <label>Телефоны
+      <select id="count">
+        <option value="1">Один</option>
+        <option value="2" selected>Два — переписка между ними</option>
+      </select>
+    </label>
     <label>Устройство
       <select id="device">
         <option value="393x852" selected>iPhone 15 / 16 — 393×852</option>
@@ -52,7 +64,7 @@
       <a class="btn" id="open" target="_blank" rel="noopener">В отдельной вкладке</a>
     </div>
     <div class="row">
-      <button class="btn" type="button" id="reset" title="Забыть аккаунт этого браузера — как новая установка">Новое устройство</button>
+      <button class="btn" type="button" id="reset" title="Забыть аккаунты телефонов — как новая установка">Новые устройства</button>
     </div>
     <label>Реферальный код (для нового устройства)
       <input id="ref" placeholder="код из ссылки «пригласить»" autocomplete="off">
@@ -61,8 +73,8 @@
     <dl id="status"><dt>Сервер</dt><dd>…</dd></dl>
 
     <dl>
-      <dt>Настоящее</dt><dd>аккаунт и ник, права и замки, магазин (тестовые чеки), промокоды, рефералы, запись голо (студия), просмотр, once</dd>
-      <dt>Макет</dt><dd>друзья, чаты, группы, текст, голос, видеокружки — в этом браузере (API спроектировано, <code>docs/mobile/04</code>)</dd>
+      <dt>Всё настоящее</dt><dd>аккаунт и ник, друзья, чаты и группы, текст, голос, видеокружки, голо (студия и просмотр), once на каждого, события, права, магазин (тестовые чеки), промокоды, рефералы</dd>
+      <dt>Как в жизни</dt><dd>у каждого телефона свой аккаунт: добавьте друг друга по нику и пишите</dd>
     </dl>
     <p>Всё вместе: <code>npm run emu</code> — сервер с закрытыми правами (<code>HOLO_MONETIZATION=on</code>) и тестовыми покупками (<code>HOLO_STORE_VERIFIER=fake</code>).</p>
   </aside>
@@ -71,35 +83,45 @@
     (function () {
       'use strict';
       var params = new URLSearchParams(location.search);
-      var frame = document.getElementById('screen');
-      var phone = document.getElementById('phone');
+      var wrap = document.getElementById('phones');
+      var phones = [].slice.call(document.querySelectorAll('.phone'));
       var device = document.getElementById('device');
+      var count = document.getElementById('count');
       var ref = document.getElementById('ref');
       var landscape = params.get('landscape') === '1';
       if (params.get('device')) device.value = params.get('device');
       if (params.get('ref')) ref.value = params.get('ref');
+      if (params.get('phones')) count.value = params.get('phones');
 
-      function target() {
+      // «телефон» = профиль: у каждого свой аккаунт в хранилище этого адреса (holo.app.<профиль>.*)
+      function target(profile) {
         var u = new URL('/app.html', location.href);
+        u.searchParams.set('profile', profile);
         if (ref.value.trim()) u.searchParams.set('ref', ref.value.trim());
         return u.href;
       }
-      function load() { frame.src = target(); document.getElementById('open').href = target(); }
+      function load() {
+        phones.forEach(function (p) { p.querySelector('iframe').src = target(p.dataset.profile); });
+        document.getElementById('open').href = target('a');
+      }
 
       function layout() {
+        var two = count.value === '2';
+        phones[1].hidden = !two;
         var wh = device.value.split('x').map(Number);
         var w = landscape ? wh[1] : wh[0], h = landscape ? wh[0] : wh[1];
-        frame.style.width = w + 'px';
-        frame.style.height = h + 'px';
+        phones.forEach(function (p) { var f = p.querySelector('iframe'); f.style.width = w + 'px'; f.style.height = h + 'px'; });
+        var n = two ? 2 : 1, W = n * (w + 24) + (n - 1) * 28, H = h + 24 + 26;
         var panel = window.innerWidth > 760 ? 350 : 0;
-        var scale = Math.min(1, (window.innerHeight - 40) / (h + 24), (window.innerWidth - 40 - panel) / (w + 24));
-        phone.style.transform = 'scale(' + scale + ')';
-        phone.style.margin = (-(h + 24) * (1 - scale) / 2) + 'px ' + (-(w + 24) * (1 - scale) / 2) + 'px';
+        var scale = Math.min(1, (window.innerHeight - 40) / H, (window.innerWidth - 40 - panel) / W);
+        wrap.style.transform = 'scale(' + scale + ')';
+        wrap.style.margin = (-H * (1 - scale) / 2 + 13) + 'px ' + (-W * (1 - scale) / 2) + 'px';
       }
       device.addEventListener('change', layout);
+      count.addEventListener('change', layout);
       document.getElementById('rotate').addEventListener('click', function () { landscape = !landscape; layout(); });
-      document.getElementById('reload').addEventListener('click', function () { frame.contentWindow.location.reload(); });
-      // «новая установка»: аккаунт приложения живёт в хранилище этого адреса — забываем его
+      document.getElementById('reload').addEventListener('click', function () { phones.forEach(function (p) { p.querySelector('iframe').contentWindow.location.reload(); }); });
+      // «новая установка»: аккаунты приложения живут в хранилище этого адреса — забываем их
       document.getElementById('reset').addEventListener('click', function () {
         try {
           for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('holo.app.') === 0) localStorage.removeItem(k); }

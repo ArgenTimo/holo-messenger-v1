@@ -11,6 +11,7 @@ import { tmpdir, hostname } from 'node:os'
 import { processMessage } from '../src/worker/pipeline'
 import { availableQualities } from '../src/worker/models'
 import { isQuality, type Quality } from '../src/shared/quality'
+import { isSubject, type Subject } from '../src/shared/subject'
 
 const SERVER = (process.env.HOLO_SERVER_URL ?? '').replace(/\/$/, '')
 const TOKEN = process.env.HOLO_WORKER_TOKEN ?? ''
@@ -29,7 +30,7 @@ const auth = { authorization: `Bearer ${TOKEN}` }
 const post = (path: string, body: unknown) =>
   fetch(SERVER + path, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
-interface Claim { id: string; lease: string; lease_ms: number; job: { mode: 'flat' | 'volumetric'; quality: Quality; frame_zoom: number; height_m: number; effect: never }; source: string }
+interface Claim { id: string; lease: string; lease_ms: number; job: { mode: 'flat' | 'volumetric'; quality: Quality; frame_zoom: number; subject?: Subject; height_m: number; effect: never }; source: string }
 
 async function runOne(c: Claim) {
   const dir = mkdtempSync(join(tmpdir(), 'holo-worker-'))
@@ -48,7 +49,7 @@ async function runOne(c: Claim) {
     writeFileSync(sourcePath, Buffer.from(await src.arrayBuffer()))
     const outDir = join(dir, 'bundle')
     await processMessage(
-      { id: c.id, sourcePath, outDir, mode: c.job.mode, effect: c.job.effect, heightM: c.job.height_m, quality: c.job.quality, frameZoom: c.job.frame_zoom, signal: abort.signal },
+      { id: c.id, sourcePath, outDir, mode: c.job.mode, effect: c.job.effect, heightM: c.job.height_m, quality: c.job.quality, frameZoom: c.job.frame_zoom, subject: isSubject(c.job.subject) ? c.job.subject : undefined, signal: abort.signal },
       (p) => { progress = p },
     )
     const form = new FormData()

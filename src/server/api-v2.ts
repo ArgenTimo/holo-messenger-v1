@@ -26,7 +26,7 @@ export interface V2Config {
 
 export const bearer = (req: express.Request) => /^Bearer\s+(\S+)$/.exec(req.get('authorization') ?? '')?.[1]
 
-export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: Accounts; ents: Entitlements; verifier: StoreVerifier }) {
+export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: Accounts; ents: Entitlements; verifier: StoreVerifier; hidden?: (viewer: string, target: string) => boolean }) {
   const { cfg, accounts, ents, verifier } = d
   const json = express.json({ limit: '4kb' })
   const accountLimit = new RateLimiter({ hour: cfg.accountsPerHour, day: cfg.accountsPerHour * 5 })
@@ -77,7 +77,9 @@ export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: A
   // профиль по нику — только ник: добавить в друзья (docs/mobile/01); больше о человеке ничего не отдаём
   app.get('/api/v2/users/:nick', (req, res) => {
     const a = accounts.byNick(String(req.params.nick))
-    if (!a?.nick) return void res.status(404).json({ error: 'не найдено', code: 'not_found' })
+    const viewer = accounts.byToken(bearer(req))
+    // заблокировавший тебя (или заблокированный тобой) — «не найден», как будто его нет
+    if (!a?.nick || (viewer && d.hidden?.(viewer.id, a.id))) return void res.status(404).json({ error: 'не найдено', code: 'not_found' })
     res.json({ nick: a.nick })
   })
 

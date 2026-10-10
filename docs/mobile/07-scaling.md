@@ -35,7 +35,7 @@ HOLO_WORKER_QUALITIES=standard,high,max,ultra  npx tsx scripts/worker.ts
 
 | Шаг | Запрос | Ответ |
 |---|---|---|
-| Взять | `POST /api/internal/jobs/claim {worker, qualities[]}` | 204 — нет задач; 200 `{id, lease, lease_ms, job: {mode, quality, frame_zoom, height_m, effect}, source}` |
+| Взять | `POST /api/internal/jobs/claim {worker, qualities[]}` | 204 — нет задач; 200 `{id, lease, lease_ms, job: {mode, quality, frame_zoom, subject, height_m, effect}, source}` |
 | Исходник | `GET /api/internal/jobs/:id/source?lease=` | видео кружка |
 | Пульс | `POST …/:id/progress {lease, progress}` каждые `lease_ms/4` | 200; 410 — задачу отменили; 409 — аренда ушла другому → бросить работу |
 | Готово | `PUT …/:id/bundle?lease=` multipart `atlas` + `manifest` | 200; 422 — не прошло проверку; 409 — аренда истекла |
@@ -47,6 +47,15 @@ HOLO_WORKER_QUALITIES=standard,high,max,ultra  npx tsx scripts/worker.ts
   манифест пересобирается из известных полей, эффект и «от кого» — из записи сервера. Воркеру доверяем вычисления,
   но не данные сообщения.
 - Тесты: `tests/remote-worker.test.ts`.
+
+## Что вырезать — пример «нового подхода» без обновления приложения ✅
+
+`subject` (`src/shared/subject.ts`): `auto` — как было; `head` / `torso` — маска человека режется по лицу (детектор
+YuNet, OpenCV, `models/weights/face_detection_yunet_2023mar.onnx` — huggingface.co/opencv/face_detection_yunet, MIT),
+без лица — по шее из формы силуэта; модель глубины получает рамку по голове и заданное кадрирование. `full` — человек
+целиком с кадрированием «в рост». `object` — не человек: вырезка GrabCut от центра кадра (без весов и GPU) и объём из
+силуэта. Всё — на процессоре, кроме глубины человека. Лучше модель для предметов (например, Depth Anything + SAM) —
+замена внутри `ObjectSegmentation`, приложение не меняется.
 
 ## Новая модель или подход
 

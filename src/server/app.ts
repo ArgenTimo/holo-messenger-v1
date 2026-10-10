@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import type { Config } from './config'
 import { Store, type MessageRecord } from './store'
 import { Queue, CANCELLED } from './queue'
-import { sweep, isExpired, expire } from './lifecycle'
+import { sweep, isExpired, expire, LIFE } from './lifecycle'
 import { RateLimiter, clientAddress, isPrivateAddress, limitKey } from './limits'
 import { CARD, silhouetteCard, genericCard } from './card'
 import { Accounts } from './accounts'
@@ -16,6 +16,9 @@ import { Entitlements } from './entitlements'
 import { makeVerifier } from './store-verify'
 import { registerV2, bearer } from './api-v2'
 import { registerInternal } from './internal-api'
+import { Social } from './social'
+import { EventBus } from './events'
+import { registerSocial } from './api-social'
 import { productsFor, type Feature } from '../shared/catalog'
 import { timingSafeEqual } from 'node:crypto'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
@@ -26,6 +29,7 @@ import { sniffContainer, untrustedInput } from '../worker/sniff'
 import { probeArgs, measureDuration } from '../worker/ffmpeg'
 import { checkGpu, availableQualities } from '../worker/models'
 import { QUALITIES, isQuality, type Quality } from '../shared/quality'
+import { SUBJECTS, isSubject, type Subject } from '../shared/subject'
 import { pickLang, parseAcceptLanguage, isRtl, isLang, type Lang } from '../shared/locales'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
@@ -81,7 +85,12 @@ export function createApp(cfg: Config) {
   const v2 = registerV2(app, {
     cfg: { adminToken: cfg.adminToken, referralGrant: cfg.referralGrant, referralMax: cfg.referralMax, accountsPerHour: cfg.accountsPerHour, limitLan: cfg.limits.lan, enforced: cfg.monetization === 'on', testPurchases: cfg.storeVerifier === 'fake' },
     accounts, ents, verifier: makeVerifier(cfg.storeVerifier),
+    hidden: (viewer, target) => social.blockedBetween(viewer, target),
   })
+  // общение: друзья, беседы, сообщения, события (docs/mobile/04)
+  const social = new Social(cfg.storage)
+  const events = new EventBus()
+  registerSocial(app, { accounts, social, events, store, publicUrl: (t) => `${cfg.publicBaseUrl}/m/${t}`, maxMediaMb: 25 })
 
   /** Права: при включённой монетизации закрытое — 402 locked с тем, что открывает (docs/mobile/06). Проверка — здесь, не в интерфейсе */
   function lockedOrNull(req: express.Request, want: Feature[]): Feature[] {
@@ -244,6 +253,13 @@ export function createApp(cfg: Config) {
     return b.quality
   }
 
+  /** что вырезать: по умолчанию auto (не пишется в запись) */
+  const parseSubject = (b: Record<string, string>, errors: string[]): Subject | undefined => {
+    if (b.subject === undefined || b.subject === '' || b.subject === 'auto') return undefined
+    if (!isSubject(b.subject)) { errors.push(`subject: ${SUBJECTS.join(' | ')}`); return undefined }
+    return b.subject
+  }
+
   const parseFrameZoom = (b: Record<string, string>, errors: string[]) => {
     const z = b.frame_zoom === undefined || b.frame_zoom === '' ? 0 : Number(b.frame_zoom)
     if (!Number.isFinite(z) || z < 0 || z > 1) { errors.push('frame_zoom: 0–1 (0 — весь кадр, 1 — заполнение)'); return 0 }
@@ -276,7 +292,7 @@ export function createApp(cfg: Config) {
     return true
   }
 
-  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; published: boolean; lang?: Lang; sender_name?: string; author_account?: string }): MessageRecord {
+  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; subject?: Subject; published: boolean; lang?: Lang; sender_name?: string; author_account?: string }): MessageRecord {
     let token = newToken()
     while (store.tokenTaken(token)) token = newToken()
     return { id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0, created_at: new Date().toISOString(), views: 0, ...fields }
@@ -312,6 +328,7 @@ export function createApp(cfg: Config) {
     // качество считается при обработке: у публикации черновика оно уже выбрано при его создании
     const quality = b.preview_id === undefined ? parseQuality(b, errors) : undefined
     const frame_zoom = b.preview_id === undefined ? parseFrameZoom(b, errors) : undefined
+    const subject = b.preview_id === undefined ? parseSubject(b, errors) : undefined
     if (!errors.length) {
       const locked = lockedOrNull(req, [`effect:${b.effect_id}` as Feature, ...(quality ? [`quality:${quality}` as Feature] : [])])
       if (locked.length) return failLocked(fail, locked)
@@ -335,7 +352,7 @@ export function createApp(cfg: Config) {
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, published: true, ...(lang ? { lang } : {}), ...named, ...authored })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, ...(subject ? { subject } : {}), published: true, ...(lang ? { lang } : {}), ...named, ...authored })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
@@ -361,10 +378,11 @@ export function createApp(cfg: Config) {
       if (locked.length) return failLocked(fail, locked)
     }
     const frame_zoom = parseFrameZoom(b, errors)
+    const subject = parseSubject(b, errors)
     if (!tmp) errors.push('video: обязательно')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: DEFAULT_EFFECT, params: PRESETS[DEFAULT_EFFECT] }, lifetime: 'days_7', height_m: height, quality, frame_zoom, published: false })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: DEFAULT_EFFECT, params: PRESETS[DEFAULT_EFFECT] }, lifetime: 'days_7', height_m: height, quality, frame_zoom, ...(subject ? { subject } : {}), published: false })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
@@ -454,8 +472,19 @@ export function createApp(cfg: Config) {
   app.get('/api/v1/bundles/:token/manifest.json', (req, res) => {
     const r = byToken(req, res)
     if (!r) return
+    const ready = r.status === 'ready' && store.hasBundle(r.id)
+    // одноразовое в беседе (docs/mobile/01): каждый получатель — один раз (час на перезагрузку), без аккаунта — нельзя
+    if (ready && r.lifetime === 'once' && r.audience && !isAuthor(req, r)) {
+      const acc = accounts.byToken(bearer(req))
+      if (!acc || !r.audience.includes(acc.id)) return void res.status(403).set('Cache-Control', 'no-store').json({ error: 'одноразовое сообщение беседы — откройте в приложении', code: 'members_only' })
+      const seen = r.viewers?.[acc.id]
+      if (seen && Date.now() - Date.parse(seen) >= LIFE.onceAfterView) return void res.status(410).set('Cache-Control', 'no-store').json({ error: 'вы уже посмотрели это одноразовое сообщение', code: 'viewed' })
+      const now = new Date().toISOString()
+      if (!seen) store.update(r.id, { views: (r.views ?? 0) + 1, viewers: { ...r.viewers, [acc.id]: now }, ...(r.first_viewed_at ? {} : { first_viewed_at: now }) })
+      return sendManifest(res, store.read(r.id)!, files.urlFor(r.token, 'atlas.mp4'), publicCache(r))
+    }
     // просмотр записывается до ответа: после него быстрая перезагрузка видела бы старый счёт
-    if (r.status === 'ready' && store.hasBundle(r.id) && !isAuthor(req, r)) store.update(r.id, { views: (r.views ?? 0) + 1, ...(r.first_viewed_at ? {} : { first_viewed_at: new Date().toISOString() }) })
+    if (ready && !isAuthor(req, r)) store.update(r.id, { views: (r.views ?? 0) + 1, ...(r.first_viewed_at ? {} : { first_viewed_at: new Date().toISOString() }) })
     sendManifest(res, r, files.urlFor(r.token, 'atlas.mp4'), publicCache(r))
   })
 
