@@ -90,8 +90,8 @@ describe('"Ultra" does not take over the service', () => {
     const q = new Queue(store) as unknown as { pending: string[]; next(): string | undefined }
     const mk = (id: string, quality?: 'ultra' | 'max') => store.write({ id, token: id.slice(2, 14), delete_key: 'k', status: 'queued', progress: 0, mode: 'volumetric',
       effect: { id: 'clean', params: PRESETS.clean }, lifetime: 'days_7', height_m: 0.42, created_at: new Date().toISOString(), views: 0, ...(quality ? { quality } : {}) })
-    mk('m_00000000000000u1', 'ultra'); mk('m_00000000000000n1'); mk('m_00000000000000n2', 'max')
-    q.pending.push('m_00000000000000u1', 'm_00000000000000n1', 'm_00000000000000n2')
-    expect([q.next(), q.next(), q.next()]).toEqual(['m_00000000000000n1', 'm_00000000000000n2', 'm_00000000000000u1'])
+    mk('m_00000000000000a1', 'ultra'); mk('m_00000000000000b1'); mk('m_00000000000000b2', 'max')
+    q.pending.push('m_00000000000000a1', 'm_00000000000000b1', 'm_00000000000000b2')
+    expect([q.next(), q.next(), q.next()]).toEqual(['m_00000000000000b1', 'm_00000000000000b2', 'm_00000000000000a1'])
   })
 })

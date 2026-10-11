@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, exists
 import { join } from 'node:path'
 import type { Mode, Lifetime } from '../shared/manifest'
 import type { Effect } from '../shared/effects'
+import { ID_RE } from './tokens'
 
 export type Status = 'queued' | 'processing' | 'ready' | 'failed'
 
@@ -79,6 +80,8 @@ export class Store {
   private path(id: string) { return join(this.messagesDir, `${id}.json`) }
 
   read(id: string): MessageRecord | undefined {
+    // the id comes from requests (/holo/:id/poster.jpg, holo_id in a chat message): only the record format reaches the disk
+    if (typeof id !== 'string' || !ID_RE.test(id)) return undefined
     try { return JSON.parse(readFileSync(this.path(id), 'utf8')) } catch { return undefined }
   }
 

@@ -632,6 +632,16 @@ export function createApp(cfg: Config) {
   })
 
   // ---------- client static files ----------
+  // The studio page learns about the app in the stores too (a locked effect offers "Open in the HOLO app"):
+  // only when HOLO_APP_* is set — otherwise the static file is served as is
+  app.get(['/', '/index.html'], (req, res, next) => {
+    if (!A.iosUrl && !A.androidUrl) return next()
+    const file = join(CLIENT_DIR, 'index.html')
+    if (!existsSync(file)) return next()
+    const esc = (x: string) => x.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!)
+    const meta = `<meta name="holo-app" content="${esc(JSON.stringify({ ios: A.iosUrl, android: A.androidUrl, androidPackage: A.androidPackage }))}">`
+    res.set('Referrer-Policy', 'no-referrer').type('html').send(readFileSync(file, 'utf8').replace('</head>', () => `${meta}</head>`))
+  })
   app.use(express.static(CLIENT_DIR, { index: 'index.html', setHeaders: (res) => res.set('Referrer-Policy', 'no-referrer') }))
 
   app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

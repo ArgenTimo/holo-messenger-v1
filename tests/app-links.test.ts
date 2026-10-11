@@ -28,6 +28,7 @@ describe('links into the app and stores', () => {
     const html = (await get(`${s.base}/m/${await send()}`)).body.toString()
     expect(html).not.toContain('apple-itunes-app')
     expect(html).not.toContain('<meta name="holo-app"') // the page script itself looks for this tag — check the tag, not the string
+    expect((await get(`${s.base}/`)).body.toString(), 'the studio page as built').not.toContain('<meta name="holo-app"')
   })
 
   it('stores configured — association files for /m/*, the iOS banner and data for the page buttons', async () => {
@@ -43,5 +44,12 @@ describe('links into the app and stores', () => {
     expect(html).toMatch(/<meta name="apple-itunes-app" content="app-id=1234567890, app-argument=[^"]*\/m\/[^"]*">/)
     const app = JSON.parse(html.match(/<meta name="holo-app" content="([^"]*)">/)![1].replace(/&#34;/g, '"').replace(/&#38;/g, '&'))
     expect(app).toEqual({ ios: APP.HOLO_APP_IOS_URL, android: APP.HOLO_APP_ANDROID_URL, androidPackage: 'app.holo.messenger' })
+    // the studio page too: a locked effect offers "Open in the HOLO app"
+    for (const path of ['/', '/index.html']) {
+      const studio = (await get(`${s.base}${path}`)).body.toString()
+      const m = studio.match(/<meta name="holo-app" content="([^"]*)">/)
+      expect(m, path).toBeTruthy()
+      expect(JSON.parse(m![1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'))).toEqual({ ios: APP.HOLO_APP_IOS_URL, android: APP.HOLO_APP_ANDROID_URL, androidPackage: 'app.holo.messenger' })
+    }
   })
 })

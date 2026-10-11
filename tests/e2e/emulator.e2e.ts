@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import type { Browser, Frame, Page } from 'playwright-core'
 import { startServer, getJson, type RunningServer } from '../helpers/server'
-import { upload, api } from '../helpers/api'
+import { upload, api, account } from '../helpers/api'
 import { PRESETS } from '../../src/shared/effects'
 import { launch, phoneContext } from './browser'
 
@@ -214,6 +214,29 @@ describe('app emulator', () => {
       await del.click()
       await B.waitForSelector('text=Get started')
       expect((await getJson(`${s.base}/api/v2/users/${n}`)).status).toBe(404)
+    } finally { await ctx.close() }
+  }, 120000)
+
+  it('invite link: the app shows who invites and asks first — nothing is sent until "Add friend"', async () => {
+    const stamp = Date.now().toString(36).slice(-5)
+    const [na, nb] = [`inv_a_${stamp}`, `inv_b_${stamp}`]
+    const host = await account(s.base, na)
+    const code = (await api(s.base, 'GET', '/api/v2/me', undefined, host)).json.referral_code
+    const ctx = await phoneContext(browser)
+    const page = await ctx.newPage()
+    try {
+      // a new phone opened from the invitation (the account is created from it — a real invite)
+      await page.goto(`${s.base}/app.html?profile=inv${stamp}&ref=${code}`)
+      const start = page.locator('button:has-text("Get started")')
+      if (await start.count()) await start.click()
+      await page.fill('input', nb)
+      await page.locator('button:has-text("Continue"), button:has-text("Done")').first().click()
+      const dialog = page.locator('.dialog', { hasText: `@${na} invites you` })
+      await dialog.waitFor()
+      expect((await api(s.base, 'GET', '/api/v2/friends', undefined, host)).json.friends, 'nothing is sent before the tap').toEqual([])
+      await dialog.locator('[data-confirm]').click()
+      await page.waitForSelector(`text=You and @${na} are friends now`)
+      expect((await api(s.base, 'GET', '/api/v2/friends', undefined, host)).json.friends.map((x: any) => x.nick)).toContain(nb)
     } finally { await ctx.close() }
   }, 120000)
 

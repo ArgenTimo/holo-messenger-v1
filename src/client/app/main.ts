@@ -233,10 +233,13 @@ function mount(s: Screen, ...kids: Child[]) {
   stopRecording(false)
   leaveScreen?.()
   leaveScreen = null
-  closeOverlay()
-  // a notice belongs to the screen it was about — not carried over to the next one (an error never is); but a re-render
-  // right after news appeared (an event refreshes the list and shows the news) keeps it
-  if (bannerKind === 'error' || Date.now() - bannerAt > 1500) hideBanner()
+  // An event re-renders the screen the person is on (a new message, a friend accepted): that must not close the dialog
+  // or menu they are looking at, nor wipe the notice that just appeared. Only going to ANOTHER screen clears them —
+  // a notice belongs to the screen it was about (an error is never carried over)
+  if (s !== screen) {
+    closeOverlay()
+    if (bannerKind === 'error' || Date.now() - bannerAt > 1500) hideBanner()
+  }
   screen = s
   if (s !== 'chat') openChat = null
   root.replaceChildren(...kids.filter(Boolean) as Node[])
@@ -346,16 +349,23 @@ async function boot() {
 }
 
 /**
- * An invite link (?ref=<code>): opening it is the reason the person is here — they become friends with whoever shared it
- * at once (the server treats holding the code as that person's consent). New accounts also get the referral bonus.
+ * An invite link (?ref=<code>). It must not act on its own — any page can link here with someone's code — so the app
+ * shows who invites and asks first. On "Add": an account created from this very invitation becomes friends at once;
+ * an existing one sends a request (the server decides, api-social.ts). New accounts also get the referral bonus.
  */
 async function followInvite() {
   const code = Q.get('ref')
   if (!code || code === account?.referral_code) return
+  const who = await api<{ nick?: string; friends?: boolean }>(`/api/v2/invites/${encodeURIComponent(code)}`)
+  if (who.status !== 200 || !who.body.nick) return
+  const nick = who.body.nick
+  if (who.body.friends) return banner(`You and @${nick} are already friends`, { action: { label: 'Message', run: () => void openDirect(nick) } })
+  const ok = await confirmDialog({ title: `@${nick} invites you`, text: 'Add them as a friend? You can message each other and send holograms.', ok: 'Add friend' })
+  if (!ok) return
   const r = await api<{ nick?: string; state?: string }>('/api/v2/friends', { method: 'POST', json: { code } })
   if (r.status === 200 && r.body.nick) banner(`You and @${r.body.nick} are friends now`, { action: { label: 'Say hi', run: () => void openDirect(r.body.nick!) } })
-  // an existing account with someone's public link: the link lets you ask, they decide
   else if (r.status === 201 && r.body.nick) banner(`Friend request sent to @${r.body.nick}`)
+  else banner(human(r), { kind: 'error' })
 }
 
 /** A public demo hologram (HOLO_DEMO_TOKEN on the server) — the real thing on the welcome screen, before any signup */
@@ -566,8 +576,11 @@ function onEvent(type: string, d: any) {
     const other = (d.nicks as string[]).find((n) => n !== account?.nick)
     updateBadge()
     if (screen === 'contacts') void contacts()
-    // the one who sent the request learns it was accepted; the one who accepted already knows
-    if (other && !justAccepted.delete(other)) banner(`@${other} accepted your request — you are friends now`, { action: { label: 'Message', run: () => void openDirect(other) } })
+    // the one who sent the request learns it was accepted; whoever made the friendship (accepted a request, followed an
+    // invite) already knows — the server says who did it
+    const mine = d.by === account?.nick
+    if (other) justAccepted.delete(other)
+    if (other && !mine) banner(`@${other} accepted your request — you are friends now`, { action: { label: 'Message', run: () => void openDirect(other) } })
   } else if (type === 'friend.removed') {
     updateBadge()
     if (screen === 'contacts') void contacts()

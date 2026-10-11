@@ -82,6 +82,7 @@
 | POST · DELETE | `/api/v2/conversations/:id/messages/:mid/reactions` | `{emoji}` из шести; одна реакция на человека; в сообщении — `reactions: [{emoji, count, mine}]`; событие `message.reaction` |
 | POST | `/api/v2/conversations/:id/messages/:mid/opened` | получатель открыл голо (обычное) — автору «Открыто»; событие `holo.opened` только автору. У одноразового — из записи сервера |
 | GET | `/api/v2/holo/:id/poster.jpg` | постер голо для пузыря: человек из первого кадра на тёмном фоне; только автору и участникам бесед, куда отправлено; одноразовое — 404 `once` (лица не показываем) |
+| GET | `/api/v2/invites/:code` | кто приглашает: `{nick, friends}` — приложение спрашивает «добавить?» до любого действия (ссылка с `?ref=` не должна действовать сама); своё, заблокированные, неизвестные — 404 |
 | GET | `/api/v2/nicks/:nick` | всегда 200: `{valid, available, found, invite_only?}` — проверка ника при наборе |
 | GET | `/api/v1/demo` | `{token}` — демо-голограмма для приветствия (`HOLO_DEMO_TOKEN`; нет — `null`) |
 | PUT | `/api/v2/conversations/:id/mute` | `{for: 1h \| 8h \| 1w \| forever \| off}` → `{muted_until}` — без push из этой беседы (события приходят); `muted_until` — в ответе беседы, только для себя |
@@ -104,7 +105,7 @@ id монотонные (`g` + время + счётчик) — порядок �
 (`&wait=0..25`). Ответ `{cursor, events: [{seq, type, data}], reset}`; `reset` — сервер перезапускался или пропущено
 много: перечитать беседы. Работает через любой прокси и ngrok.
 События: `message.new {conversation_id, message}`, `message.deleted`, `read {conversation_id, nick, message_id}`,
-`conversation.updated`, `friend.request {nick}`, `friend.accepted`, `friend.removed`,
+`conversation.updated`, `friend.request {nick}`, `friend.accepted {nicks, by}` (by — кто сделал дружбу: ему баннер «приняли заявку» не нужен), `friend.removed`,
 `holo.ready` / `holo.failed {conversation_id, holo_id}` — обработка голо, отправленного в беседу, закончилась (своя или внешний воркер).
 📐 WebSocket — та же лента событий; 📐 `holo.progress`, `typing`, `entitlements.changed`.
 

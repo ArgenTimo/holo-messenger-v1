@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import de from '../src/client/i18n/locales/de.json'
 import { startServer, waitStatus, type RunningServer } from './helpers/server'
@@ -59,9 +59,9 @@ describe('social', () => {
     const [a, b] = [await account(s.base, na), await account(s.base, nb)]
     await friends(a, b, nb, na)
     const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
-    const m1 = await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: '  hello‮ ' }, a, { 'idempotency-key': 'k1' })
+    const m1 = await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: '  he\u200bl\u200elo\u202e\ufeff ' }, a, { 'idempotency-key': 'k1' })
     expect(m1.status).toBe(201)
-    expect(m1.json.body, 'control characters and surrounding spaces removed').toBe('hello')
+    expect(m1.json.body, 'control, zero-width and direction characters and surrounding spaces removed').toBe('hello')
     const again = await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'hello' }, a, { 'idempotency-key': 'k1' })
     expect(again.json.id, 'a repeat returns the same message').toBe(m1.json.id)
     const m2 = await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'how are you?' }, b)
@@ -509,6 +509,12 @@ describe('social', () => {
     expect(fv.media.id).not.toBe(v.media.id)
     expect((await api(s.base, 'GET', fv.media.url, undefined, c)).status, 'the new chat sees its copy').toBe(200)
     expect((await api(s.base, 'GET', v.media.url, undefined, c)).status, 'but not the original').toBe(404)
+    // the forward is a hard link to the same file, not a byte copy: forwarding cannot fill the disk
+    const mdir = join(s.storage, 'social', 'media')
+    expect(statSync(join(mdir, `${fv.media.id}.bin`)).ino).toBe(statSync(join(mdir, `${v.media.id}.bin`)).ino)
+    // and deleting the original message leaves the forwarded one playable
+    await api(s.base, 'DELETE', `/api/v2/conversations/${ab}/messages/${v.id}`, undefined, a)
+    expect((await api(s.base, 'GET', fv.media.url, undefined, c)).body.length).toBe(readFileSync('fixtures/short.webm').length)
     const h = await holo(a)
     const hm = (await api(s.base, 'POST', `/api/v2/conversations/${ab}/messages`, { kind: 'holo', holo_id: h.id }, a)).json
     expect((await api(s.base, 'POST', `/api/v2/conversations/${bc}/messages`, { forward: { conversation_id: ab, message_id: hm.id } }, b)).json.code).toBe('forward_holo')
@@ -575,6 +581,29 @@ describe('social', () => {
     expect((await api(s.base, 'POST', '/api/v2/friends', { code }, invited)).json).toEqual({ nick: nb, state: 'friends' })
     expect((await api(s.base, 'GET', '/api/v2/friends', undefined, b)).json.friends.map((x: any) => x.nick)).toContain(ni)
     expect((await api(s.base, 'POST', '/api/v2/friends', { code: 'nosuchcode' }, c)).status).toBe(404)
+  })
+
+  it('a malformed holo id never reaches the disk (poster, holo message)', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    for (const id of ['..%2F..%2Faccounts%2Fx', 'm_zz', '%2E%2E']) expect((await api(s.base, 'GET', `/api/v2/holo/${id}/poster.jpg`, undefined, a)).status, id).toBe(404)
+    expect((await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'holo', holo_id: '../../accounts/x' }, a)).status).toBe(422)
+  })
+
+  it('invite lookup: the app learns who invites before anything is sent; nothing for own, blocked or unknown codes', async () => {
+    const [na, nb, nc] = [nick('ann'), nick('bob'), nick('cat')]
+    const [a, b, c] = [await account(s.base, na), await account(s.base, nb), await account(s.base, nc)]
+    const code = (await api(s.base, 'GET', '/api/v2/me', undefined, b)).json.referral_code
+    expect((await api(s.base, 'GET', `/api/v2/invites/${code}`)).status, 'needs an account').toBe(401)
+    expect((await api(s.base, 'GET', `/api/v2/invites/${code}`, undefined, a)).json).toEqual({ nick: nb, friends: false })
+    expect((await api(s.base, 'GET', `/api/v2/invites/${code}`, undefined, b)).status, 'own code').toBe(404)
+    expect((await api(s.base, 'GET', '/api/v2/invites/nosuchcode', undefined, a)).status).toBe(404)
+    await api(s.base, 'POST', `/api/v2/friends/${nc}/block`, undefined, b)
+    expect((await api(s.base, 'GET', `/api/v2/invites/${code}`, undefined, c)).status, 'blocked').toBe(404)
+    // looking up sends nothing: no request, no event
+    expect((await api(s.base, 'GET', '/api/v2/friends', undefined, b)).json.incoming).toEqual([])
   })
 
   it('nick check while typing: always 200 — valid, available, found (blocked ones are not found)', async () => {

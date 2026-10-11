@@ -38,7 +38,7 @@ export interface SocialDeps {
 }
 
 /** Control characters go (except newline and tab), edges are trimmed */
-const cleanText = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '').trim()
+const cleanText = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim()
 
 export function registerSocial(app: express.Express, d: SocialDeps) {
   const { accounts, social, events, store } = d
@@ -210,6 +210,18 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       : { title: author.nick ?? 'HOLO', body: what, data: { type: 'message', conversation_id: c.id } }
   }
 
+  // who invites me: the app shows "@nick invites you — add?" before anything is sent (an invite link must not act on
+  // its own — any page could link to ?ref=<code>). Only the nick; nothing for banned, blocked or one's own code
+  const inviteLookups = new RateLimiter({ hour: 120, day: 500 })
+  app.get('/api/v2/invites/:code', (req, res) => {
+    const a = me(req, res)
+    if (!a) return
+    if (!inviteLookups.take(a.id).ok) return err(res, 429, 'rate_limited', 'too many requests')
+    const t = accounts.byReferralCode(String(req.params.code).trim())
+    if (!t?.nick || t.banned_at || t.id === a.id || social.blockedBetween(a.id, t.id)) return err(res, 404, 'not_found', 'not found')
+    res.json({ nick: t.nick, friends: social.areFriends(a.id, t.id) })
+  })
+
   app.get('/api/v2/friends', (req, res) => {
     const a = me(req, res)
     if (!a) return
@@ -235,12 +247,12 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       if (!friendLimit.take(a.id).ok) return err(res, 429, 'rate_limited', 'too many requests')
       if (a.referred_by === t.id) {
         social.befriend(a.id, t.id)
-        events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick] })
+        events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick], by: a.nick })
         return void res.json({ nick: t.nick, state: 'friends' })
       }
       const r = social.request(a.id, t.id)
       if (r === 'blocked') return err(res, 404, 'not_found', 'not found')
-      if (r === 'friends') events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick] })
+      if (r === 'friends') events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick], by: a.nick })
       else {
         events.emit([t.id], 'friend.request', { nick: a.nick })
         notify([t.id], (lang) => ({ title: a.nick!, body: tr(lang, 'push.friend'), data: { type: 'friend.request', nick: a.nick! } }))
@@ -255,7 +267,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (social.edge(a.id, t.id)?.state === undefined && !friendLimit.take(a.id).ok) return err(res, 429, 'rate_limited', 'too many requests')
     const r = social.request(a.id, t.id)
     if (r === 'blocked') return err(res, 404, 'not_found', 'not found')
-    if (r === 'friends') events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick] })
+    if (r === 'friends') events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick], by: a.nick })
     else {
       events.emit([t.id], 'friend.request', { nick: a.nick })
       notify([t.id], (lang) => ({ title: a.nick!, body: tr(lang, 'push.friend'), data: { type: 'friend.request', nick: a.nick! } }))
@@ -268,7 +280,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (!a) return
     const t = target(a, req.params.nick)
     if (!t || !social.accept(a.id, t.id)) return err(res, 404, 'not_found', 'no such request')
-    events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick] })
+    events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick], by: a.nick })
     res.json({ nick: t.nick, state: 'friends' })
   })
 

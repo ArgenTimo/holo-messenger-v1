@@ -1,7 +1,7 @@
 // Social (docs/mobile/03-data-model.md): friends, chats (direct and groups), messages, chat media.
 // Storage is JSON files, like accounts; the interface is narrow so that moving to Postgres (docs/mobile/02) changes only
 // this file. The rules (who may write to whom) live here too; routes only translate them to HTTP (api-social.ts).
-import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, appendFileSync, rmSync, copyFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, appendFileSync, rmSync, copyFileSync, linkSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 
@@ -424,10 +424,15 @@ export class Social {
   }
   media(id: string): Media | undefined { return MEDIA_RE.test(id) ? readJson<Media | undefined>(this.mediaMeta(id), undefined) : undefined }
   /** Forwarding: a copy of the file owned by the forwarder (each chat owns its media; deleting one leaves the other) */
+  /**
+   * Forwarding: a new media record over the SAME file — a hard link, not a copy. Forwarding is cheap for anyone
+   * (up to the message limit), so a byte copy per forward would let one account fill the disk; with a link the file
+   * exists once however often it is forwarded, and deleting one message leaves the other links intact.
+   */
   copyMedia(m: Media, owner: string): Media {
     const media: Media = { ...m, id: `md_${hex()}`, owner, created_at: new Date().toISOString() }
     delete media.conversation_id
-    copyFileSync(this.mediaPath(m.id), this.mediaPath(media.id))
+    try { linkSync(this.mediaPath(m.id), this.mediaPath(media.id)) } catch { copyFileSync(this.mediaPath(m.id), this.mediaPath(media.id)) }
     writeJson(this.mediaMeta(media.id), media)
     return media
   }
