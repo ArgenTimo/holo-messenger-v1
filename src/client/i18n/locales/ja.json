@@ -223,5 +223,10 @@
   "demo.cameraFailed": "カメラを起動できませんでした",
   "demo.cameraAllow": "ブラウザの設定でカメラへのアクセスを許可してください。",
   "app.promo": "アプリならリンク不要。ホログラムをそのまま AR で",
-  "app.open": "アプリで開く"
+  "app.open": "アプリで開く",
+  "push.message": "新着メッセージ",
+  "push.voice": "ボイスメッセージ",
+  "push.video": "ビデオメッセージ",
+  "push.holo": "ホログラム — 開いて見る",
+  "push.friend": "友達に追加したいそうです"
 }

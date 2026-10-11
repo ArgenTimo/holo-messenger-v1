@@ -223,5 +223,10 @@
   "demo.cameraFailed": "Kamera açılmadı",
   "demo.cameraAllow": "Tarayıcı ayarlarından kamera erişimine izin verin.",
   "app.promo": "Uygulamada bağlantı yok — hologram doğrudan AR'de",
-  "app.open": "Uygulamada aç"
+  "app.open": "Uygulamada aç",
+  "push.message": "yeni mesaj",
+  "push.voice": "sesli mesaj",
+  "push.video": "görüntülü mesaj",
+  "push.holo": "hologram — görmek için açın",
+  "push.friend": "sizi arkadaş olarak eklemek istiyor"
 }

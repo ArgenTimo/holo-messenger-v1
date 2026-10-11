@@ -223,5 +223,10 @@
   "demo.cameraFailed": "La caméra ne s'est pas ouverte",
   "demo.cameraAllow": "Autorisez l'accès à la caméra dans les réglages du navigateur.",
   "app.promo": "Dans l'appli — sans liens, l'hologramme s'affiche directement en AR",
-  "app.open": "Ouvrir dans l'appli"
+  "app.open": "Ouvrir dans l'appli",
+  "push.message": "nouveau message",
+  "push.voice": "message vocal",
+  "push.video": "message vidéo",
+  "push.holo": "hologramme — ouvrez pour le voir",
+  "push.friend": "veut vous ajouter en ami"
 }

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>holo — moderation</title>
+  <link rel="stylesheet" href="./ui/base.css">
+  <link rel="stylesheet" href="./admin/admin.css">
+</head>
+<body>
+  <!-- Moderation and grants for the service owner (docs/mobile/06, 09): reports, time-limited access, promo codes.
+       Everything goes through the admin API with HOLO_ADMIN_TOKEN; the token lives only in this tab (sessionStorage). -->
+  <main class="admin">
+    <header class="bar">
+      <h1>holo · moderation</h1>
+      <form id="login" class="row">
+        <input id="token" type="password" placeholder="admin token (HOLO_ADMIN_TOKEN)" autocomplete="off">
+        <button class="primary">Sign in</button>
+        <button type="button" id="logout" hidden>Sign out</button>
+      </form>
+    </header>
+    <p class="error" id="error"></p>
+    <section id="panel" hidden>
+      <div class="tabs">
+        <button data-tab="reports" class="on">Reports</button>
+        <button data-tab="grants">Grants &amp; promo codes</button>
+      </div>
+      <div id="tab-reports">
+        <div class="row left">
+          <label>Show <select id="status"><option value="open">open</option><option value="all">all</option><option value="removed">removed</option><option value="banned">banned</option><option value="dismissed">dismissed</option></select></label>
+          <button type="button" id="refresh">Refresh</button>
+        </div>
+        <div id="reports"></div>
+      </div>
+      <div id="tab-grants" hidden>
+        <form id="grant" class="card">
+          <h3>Give access for a time</h3>
+          <div class="grid">
+            <input name="nick" placeholder="nick" required>
+            <select name="sku" class="sku"></select>
+            <input name="days" type="number" min="1" max="3650" value="7" required>
+            <button class="primary">Grant</button>
+          </div>
+        </form>
+        <form id="promo" class="card">
+          <h3>Create a promo code</h3>
+          <div class="grid">
+            <input name="code" placeholder="CODE (3–32: A–Z 0–9 _ -)" pattern="[A-Za-z0-9_-]{3,32}" required>
+            <select name="sku" class="sku"></select>
+            <input name="days" type="number" min="1" value="7" required title="days of access">
+            <input name="max_uses" type="number" min="1" value="100" required title="max uses">
+            <input name="valid_until" type="date" title="valid until (optional)">
+            <button class="primary">Create</button>
+          </div>
+        </form>
+        <pre id="result" class="result" hidden></pre>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./admin/main.ts"></script>
+</body>
+</html>

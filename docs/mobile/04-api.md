@@ -76,7 +76,9 @@
 | POST | `/api/v2/reports` | жалоба: `{reason: spam\|abuse\|nudity\|violence\|other, comment?, nick}` или `{…, conversation_id, message_id}` (только из своей беседы; содержимое сохраняется снимком) → 201; 30 в сутки |
 | GET | `/api/v2/admin/reports` | `Bearer <HOLO_ADMIN_TOKEN>`, `?status=open\|all\|…` — жалобы с никами и снимком сообщения |
 | POST | `/api/v2/admin/reports/:id` | `{action: dismiss \| remove \| ban}` — оставить / удалить сообщение у всех / удалить и заблокировать аккаунт (токен больше не принимается, ник не находится) |
-| POST | `/api/v2/devices` | 📐 `{platform: ios\|android, push_token}` — для push |
+| POST | `/api/v2/devices` | `{platform: ios\|android, push_token, lang}` → 201 — телефон для push (до 10 на аккаунт; токен принадлежит последнему вошедшему) |
+| DELETE | `/api/v2/devices` | `{push_token}` → 204 — выход на телефоне |
+| POST | `/api/v2/conversations/:id/typing` | → 204; событие `typing {conversation_id, nick}` остальным, не чаще раза в 2 с |
 
 Сообщение: `{id, conversation_id, author: nick, kind, created_at, body? | media{id, duration_ms, url}? | holo{id, token, url, status, progress, lifetime, once, viewed_at?}?, deleted?}`.
 id монотонные (`g` + время + счётчик) — порядок ленты по id.
@@ -99,5 +101,10 @@ id монотонные (`g` + время + счётчик) — порядок �
 `holo.ready` / `holo.failed {conversation_id, holo_id}` — обработка голо, отправленного в беседу, закончилась (своя или внешний воркер).
 📐 WebSocket — та же лента событий; 📐 `holo.progress`, `typing`, `entitlements.changed`.
 
-Push (APNs/FCM) — когда приложение не на экране: новое сообщение, голо готово, заявка в друзья. В push — только
-«от кого» и тип, без текста (до решения о шифровании, `09`).
+Push ✅ (основа, `src/server/push.ts`): только тем, кто **не в сети** (нет ожидающего `/api/v2/events` и не спрашивал
+дольше 35 с). Новое сообщение, заявка в друзья, голо готово (голо в обработке — push не при отправке, а когда готово).
+Текст — на языке телефона (`lang` при регистрации, словари `push.*`): «кто» + «что» (новое сообщение / голосовое /
+видеосообщение / голограмма), **без содержимого**; в группе — название группы и «ник: что». `data: {type, conversation_id | nick}`.
+Доставка: `HOLO_PUSH=log` — в `<storage>/push.log` (разработка, тесты); по умолчанию — магазины: APNs (.p8, Key ID, Team ID,
+bundle id; HTTP/2 + JWT ES256) и FCM HTTP v1 (сервисный аккаунт) — 📐 до ключей честно не отправляется (как проверка покупок).
+Удаление аккаунта и перенос на новый телефон забывают его устройства.

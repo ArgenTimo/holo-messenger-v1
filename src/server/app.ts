@@ -31,20 +31,15 @@ import { checkGpu, availableQualities } from '../worker/models'
 import { QUALITIES, isQuality, type Quality } from '../shared/quality'
 import { SUBJECTS, isSubject, type Subject } from '../shared/subject'
 import { withUrls } from '../shared/ecosystem'
+import { dict } from './dict'
+import { Devices, makePushSender } from './push'
 import { pickLang, parseAcceptLanguage, isRtl, isLang, type Lang } from '../shared/locales'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
 const CLIENT_DIR = resolve('dist/client')
 
-const LOCALE_DIR = resolve('src/client/i18n/locales')
-const locales = new Map<string, Record<string, string>>()
-/** UI dictionary (the same files the pages use); no file — empty, and English is used */
-function locale(lang: Lang): Record<string, string> {
-  if (!locales.has(lang)) {
-    try { locales.set(lang, JSON.parse(readFileSync(join(LOCALE_DIR, `${lang}.json`), 'utf8'))) } catch { locales.set(lang, {}) }
-  }
-  return locales.get(lang)!
-}
+/** UI dictionary (the same files the pages use) — src/server/dict.ts */
+const locale = dict
 
 const SENDER_NAME_MAX = 40
 
@@ -93,6 +88,7 @@ export function createApp(cfg: Config) {
   const events = new EventBus()
   const sock = registerSocial(app, {
     accounts, social, events, store, publicUrl: (t) => `${cfg.publicBaseUrl}/m/${t}`, maxMediaMb: 25, adminToken: cfg.adminToken, limitLan: cfg.limits.lan,
+    devices: new Devices(cfg.storage), push: makePushSender(cfg.push, cfg.storage),
     // account deletion: its holo messages go physically (running ones are cancelled), entitlements go
     onDeleteAccount: (id) => {
       for (const r of store.all()) {

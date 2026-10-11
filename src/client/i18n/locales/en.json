@@ -223,5 +223,10 @@
   "demo.cameraFailed": "The camera didn't open",
   "demo.cameraAllow": "Allow camera access in your browser settings.",
   "app.promo": "In the app — no links, the hologram goes straight into AR",
-  "app.open": "Open in the app"
+  "app.open": "Open in the app",
+  "push.message": "new message",
+  "push.voice": "voice message",
+  "push.video": "video message",
+  "push.holo": "hologram — open to see it",
+  "push.friend": "wants to add you as a friend"
 }

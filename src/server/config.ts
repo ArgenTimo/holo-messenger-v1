@@ -31,6 +31,8 @@ export interface Config {
   accountsPerHour: number
   /** addresses of the other HOLO products: "studio=https://…,viewer=https://…" (shared/ecosystem.ts); empty — all "soon" */
   ecosystem: string
+  /** push delivery: log (development, <storage>/push.log) or stores (APNs/FCM; without keys — nothing is sent) */
+  push: 'log' | 'stores'
   /** Workers (docs/mobile/07): local — in this process; external — by tokens from HOLO_WORKER_TOKENS */
   localWorker: boolean
   workerTokens: string[]
@@ -106,6 +108,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     referralMax: Number(env.HOLO_REFERRAL_MAX || 20),
     accountsPerHour: Number(env.HOLO_ACCOUNTS_PER_HOUR || 10),
     ecosystem: env.HOLO_ECOSYSTEM ?? '',
+    push: env.HOLO_PUSH === 'log' ? 'log' : 'stores',
     app: {
       iosId: env.HOLO_APP_IOS_ID ?? '', iosUrl: env.HOLO_APP_IOS_URL ?? '', iosTeamId: env.HOLO_APP_IOS_TEAM ?? '', iosBundle: env.HOLO_APP_IOS_BUNDLE ?? '',
       androidPackage: env.HOLO_APP_ANDROID_PACKAGE ?? '', androidUrl: env.HOLO_APP_ANDROID_URL ?? '',

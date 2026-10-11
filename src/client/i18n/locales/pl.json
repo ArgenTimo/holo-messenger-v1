@@ -223,5 +223,10 @@
   "demo.cameraFailed": "Nie udało się włączyć kamery",
   "demo.cameraAllow": "Zezwól na dostęp do kamery w ustawieniach przeglądarki.",
   "app.promo": "W aplikacji — bez linków, hologram od razu w AR",
-  "app.open": "Otwórz w aplikacji"
+  "app.open": "Otwórz w aplikacji",
+  "push.message": "nowa wiadomość",
+  "push.voice": "wiadomość głosowa",
+  "push.video": "wiadomość wideo",
+  "push.holo": "hologram — otwórz, żeby zobaczyć",
+  "push.friend": "chce dodać cię do znajomych"
 }

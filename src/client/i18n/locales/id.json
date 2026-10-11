@@ -223,5 +223,10 @@
   "demo.cameraFailed": "Kamera tidak bisa dibuka",
   "demo.cameraAllow": "Izinkan akses kamera di pengaturan browser.",
   "app.promo": "Di aplikasi — tanpa tautan, hologram langsung tampil di AR",
-  "app.open": "Buka di aplikasi"
+  "app.open": "Buka di aplikasi",
+  "push.message": "pesan baru",
+  "push.voice": "pesan suara",
+  "push.video": "pesan video",
+  "push.holo": "hologram — buka untuk melihat",
+  "push.friend": "ingin menambahkan Anda sebagai teman"
 }

@@ -223,5 +223,10 @@
   "demo.cameraFailed": "카메라를 열지 못했습니다",
   "demo.cameraAllow": "브라우저 설정에서 카메라 접근을 허용하세요.",
   "app.promo": "앱에서는 링크 없이 홀로그램이 바로 AR로",
-  "app.open": "앱에서 열기"
+  "app.open": "앱에서 열기",
+  "push.message": "새 메시지",
+  "push.voice": "음성 메시지",
+  "push.video": "영상 메시지",
+  "push.holo": "홀로그램 — 열어서 확인하세요",
+  "push.friend": "친구로 추가하고 싶어 해요"
 }

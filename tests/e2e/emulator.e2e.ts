@@ -89,6 +89,7 @@ describe('app emulator', () => {
       await B.click('#toast button:has-text("Open")')
       await B.waitForSelector('.msg >> text=hello')
       await B.fill('.compose input', 'hi back')
+      await A.waitForSelector(`#typing:not([hidden]) >> text=${nb} is typing…`) // typing reaches the other phone as an event
       await B.press('.compose input', 'Enter')
       await A.waitForSelector('.msg:not(.me) >> text=hi back')
 

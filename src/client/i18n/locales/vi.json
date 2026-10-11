@@ -223,5 +223,10 @@
   "demo.cameraFailed": "Không mở được camera",
   "demo.cameraAllow": "Hãy cho phép truy cập camera trong cài đặt trình duyệt.",
   "app.promo": "Trong ứng dụng — không cần liên kết, hologram hiện thẳng trong AR",
-  "app.open": "Mở trong ứng dụng"
+  "app.open": "Mở trong ứng dụng",
+  "push.message": "tin nhắn mới",
+  "push.voice": "tin nhắn thoại",
+  "push.video": "tin nhắn video",
+  "push.holo": "ảnh toàn ký — mở để xem",
+  "push.friend": "muốn kết bạn với bạn"
 }

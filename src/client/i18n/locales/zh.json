@@ -223,5 +223,10 @@
   "demo.cameraFailed": "无法打开摄像头",
   "demo.cameraAllow": "请在浏览器设置中允许访问摄像头。",
   "app.promo": "在应用中无需链接，全息影像直接进入 AR",
-  "app.open": "在应用中打开"
+  "app.open": "在应用中打开",
+  "push.message": "新消息",
+  "push.voice": "语音消息",
+  "push.video": "视频消息",
+  "push.holo": "全息影像——打开查看",
+  "push.friend": "想添加你为好友"
 }

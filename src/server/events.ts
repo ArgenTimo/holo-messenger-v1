@@ -13,6 +13,12 @@ export class EventBus {
   private seq = 0
   private feeds = new Map<string, HoloEvent[]>()
   private waiters = new Map<string, Set<() => void>>()
+  private seen = new Map<string, number>()
+
+  /** The account asked for events — it is online for a while (between two long polls there is a short gap) */
+  touch(account: string, now = Date.now()) { this.seen.set(account, now) }
+  /** Online: a long poll is in flight or was answered less than 35 s ago. Offline ones get pushes instead */
+  online(account: string, now = Date.now()) { return this.waiters.has(account) || now - (this.seen.get(account) ?? 0) < 35_000 }
 
   emit(accounts: Iterable<string>, type: string, data: Record<string, unknown>) {
     const seq = ++this.seq

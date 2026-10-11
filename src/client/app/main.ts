@@ -176,6 +176,8 @@ function onEvent(type: string, d: any) {
   } else if (type === 'conversation.updated') {
     if (screen === 'chats') void chats()
     else if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
+  } else if (type === 'typing') {
+    if (screen === 'chat' && openChat === d.conversation_id) showTyping(d.nick)
   } else if (type === 'holo.ready' || type === 'holo.failed') {
     // holo ready — no need to wait for polling: redraw the bubble (the feed is rebuilt with the new status)
     if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
@@ -344,16 +346,28 @@ async function chat(id: string, keepScroll = false) {
     else appendMessage(r.body)
   }
   input.onkeydown = (e) => { if (e.key === 'Enter') void send() }
+  // "typing…" for the others: the server sends it at most once per 2 s, the client does not ask more often either
+  let typedAt = 0
+  input.oninput = () => { if (Date.now() - typedAt > 2000) { typedAt = Date.now(); void api(`/api/v2/conversations/${id}/typing`, { method: 'POST' }) } }
   const voice = h('button', { ariaLabel: 'Voice message', onClick: () => void toggleRecording(id, 'voice', voice) }, '🎤')
   const note = h('button', { ariaLabel: 'Video message', onClick: () => void toggleRecording(id, 'video_note', note) }, '⏺')
   const members = conv.kind === 'group' ? h('button', { class: 'icon', ariaLabel: 'Members', onClick: () => void groupInfo(conv) }, '👥') : null
-  mount('chat', top(convTitle(conv), () => void chats(), members), feed,
+  mount('chat', top(convTitle(conv), () => void chats(), members), h('div', { class: 'typing', id: 'typing', hidden: true }), feed,
     h('div', { class: 'compose' }, input, voice, note, h('button', { class: 'holo-btn', ariaLabel: 'Hologram', onClick: () => recordHolo(id) }, '◉')))
   openChat = id
   feedEl = feed
   feed.scrollTop = prevScroll ?? feed.scrollHeight
   markRead(id, m.body.messages)
   for (const x of pending.msgs) appendMessage(x)
+}
+let typingTimer = 0
+function showTyping(nick: string) {
+  const el = document.getElementById('typing')
+  if (!el) return
+  el.textContent = `${nick} is typing…`
+  el.hidden = false
+  clearTimeout(typingTimer)
+  typingTimer = window.setTimeout(() => { el.hidden = true }, 4000)
 }
 function markRead(cid: string, list: Message[]) {
   const last = list[list.length - 1]
@@ -366,6 +380,7 @@ function appendMessage(m: Message) {
   if (!feedEl || openChat !== m.conversation_id || feedEl.querySelector(`[data-id="${m.id}"]`)) return
   const near = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80
   feedEl.append(bubble(m))
+  if (m.author !== account?.nick) { const t = document.getElementById('typing'); if (t) t.hidden = true }
   if (near || m.author === account?.nick) feedEl.scrollTop = feedEl.scrollHeight
   markRead(m.conversation_id, [m])
 }

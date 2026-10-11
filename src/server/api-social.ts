@@ -12,6 +12,9 @@ import type { EventBus } from './events'
 import { bearer } from './api-v2'
 import { RateLimiter, clientAddress, isPrivateAddress, limitKey } from './limits'
 import { timingSafeEqual } from 'node:crypto'
+import { PUSH_TOKEN_RE, type Devices, type PushMessage, type PushSender } from './push'
+import { tr } from './dict'
+import type { Lang } from '../shared/locales'
 import { sniffContainer, untrustedInput } from '../worker/sniff'
 import { probeArgs, measureDuration } from '../worker/ffmpeg'
 
@@ -29,6 +32,8 @@ export interface SocialDeps {
   /** account deletion: its holo messages and entitlements (they live outside social) */
   onDeleteAccount: (accountId: string) => void
   limitLan: boolean
+  devices: Devices
+  push: PushSender
 }
 
 /** Control characters go (except newline and tab), edges are trimmed */
@@ -105,6 +110,26 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   }
 
   // ---------------- friends ----------------
+  // ---------------- push: only to those who are not online; who and what — never the text ----------------
+  const notify = (to: string[], build: (lang: Lang) => PushMessage) => {
+    for (const a of new Set(to)) {
+      if (events.online(a)) continue
+      for (const dev of d.devices.list(a)) {
+        d.push.send(dev, build(dev.lang))
+          .then((r) => { if (r === 'invalid') d.devices.remove(a, dev.token) })
+          .catch((e) => console.error(`[push] ${(e as Error).message}`))
+      }
+    }
+  }
+  const PUSH_KIND: Record<string, string> = { text: 'push.message', voice: 'push.voice', video_note: 'push.video', holo: 'push.holo' }
+  /** "Anna" / "Family · Anna: …" — the group title first, so the lock screen shows where it came from */
+  const pushFor = (c: Conversation, author: Account, kind: string) => (lang: Lang): PushMessage => {
+    const what = tr(lang, PUSH_KIND[kind] ?? 'push.message')
+    return c.kind === 'group'
+      ? { title: c.title ?? 'HOLO', body: `${author.nick}: ${what}`, data: { type: 'message', conversation_id: c.id } }
+      : { title: author.nick ?? 'HOLO', body: what, data: { type: 'message', conversation_id: c.id } }
+  }
+
   app.get('/api/v2/friends', (req, res) => {
     const a = me(req, res)
     if (!a) return
@@ -126,7 +151,10 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     const r = social.request(a.id, t.id)
     if (r === 'blocked') return err(res, 404, 'not_found', 'not found')
     if (r === 'friends') events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick] })
-    else events.emit([t.id], 'friend.request', { nick: a.nick })
+    else {
+      events.emit([t.id], 'friend.request', { nick: a.nick })
+      notify([t.id], (lang) => ({ title: a.nick!, body: tr(lang, 'push.friend'), data: { type: 'friend.request', nick: a.nick! } }))
+    }
     res.status(r === 'friends' ? 200 : 201).json({ nick: t.nick, state: r === 'self' ? 'friends' : r })
   })
 
@@ -301,6 +329,9 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     attach?.()
     const { message } = social.post(c, a!.id, { ...draft, ...(key ? { client_id: key } : {}) })
     events.emit(memberIds(c), 'message.new', { conversation_id: c.id, message: messageView(message) })
+    // a holo still processing is announced when it is ready (holoFinished) — otherwise the push opens "processing…"
+    const holoPending = message.holo_id && store.read(message.holo_id)?.status !== 'ready'
+    if (!holoPending) notify(others, pushFor(c, a!, message.kind))
     res.status(201).json(messageView(message, a!.id))
   })
 
@@ -368,6 +399,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   app.get('/api/v2/events', async (req, res) => {
     const a = me(req, res)
     if (!a) return
+    events.touch(a.id)
     const after = typeof req.query.after === 'string' ? req.query.after : undefined
     if (!after) return void res.json({ cursor: events.cursor(), events: [], reset: false })
     let r = events.since(a.id, after)
@@ -384,6 +416,41 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   })
 
 
+  // ---------------- devices for pushes ----------------
+  app.post('/api/v2/devices', json, (req, res) => {
+    const a = me(req, res)
+    if (!a) return
+    const { platform, push_token, lang } = req.body ?? {}
+    if ((platform !== 'ios' && platform !== 'android') || typeof push_token !== 'string' || !PUSH_TOKEN_RE.test(push_token)) {
+      return err(res, 422, 'invalid', 'platform: ios | android, push_token')
+    }
+    d.devices.add(a.id, push_token, platform, lang)
+    res.status(201).json({ ok: true })
+  })
+  // sign-out on the phone: forget its token
+  app.delete('/api/v2/devices', json, (req, res) => {
+    const a = me(req, res)
+    if (!a) return
+    if (typeof req.body?.push_token === 'string') d.devices.remove(a.id, req.body.push_token)
+    res.status(204).end()
+  })
+
+  // ---------------- typing ----------------
+  const typingAt = new Map<string, number>()
+  app.post('/api/v2/conversations/:id/typing', (req, res) => {
+    const a = me(req, res)
+    const c = a && convOf(req, res, a)
+    if (!c) return
+    // at most once per 2 s per person and chat: the app may call it on every key press
+    const key = `${a!.id}|${c.id}`, now = Date.now()
+    if (now - (typingAt.get(key) ?? 0) >= 2000) {
+      typingAt.set(key, now)
+      if (typingAt.size > 10_000) typingAt.clear()
+      events.emit(memberIds(c).filter((x) => x !== a!.id), 'typing', { conversation_id: c.id, nick: a!.nick })
+    }
+    res.status(204).end()
+  })
+
   // ---------------- account: moving to a new phone, deletion ----------------
   const claimLimit = new RateLimiter({ hour: 10, day: 30 })
   // old phone: a one-time code for 10 minutes (shown on screen / read out)
@@ -399,6 +466,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       if (!r.ok) return void res.status(429).set('Retry-After', String(r.retryAfterS)).json({ error: 'too many attempts', code: 'rate_limited', retry_after_s: r.retryAfterS })
     }
     const got = accounts.claimTransfer(String(req.body?.code ?? ''))
+    if (got) d.devices.removeAll(got.account.id) // the old phone signed out — no more pushes to it
     if (!got) return err(res, 404, 'not_found', 'code did not match or has expired')
     res.json({ account_id: got.account.id, token: got.token, nick: got.account.nick ?? null, referral_code: got.account.referral_code })
   })
@@ -408,6 +476,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (!a) return
     if (req.body?.confirm !== true) return err(res, 422, 'confirm', '{"confirm": true} required')
     const convs = social.removeAccount(a.id)
+    d.devices.removeAll(a.id)
     d.onDeleteAccount(a.id)
     accounts.remove(a.id)
     for (const c of convs) events.emit(memberIds(c), 'conversation.updated', { conversation_id: c.id })
@@ -479,7 +548,10 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       const r = store.read(id)
       for (const cid of r?.chats ?? []) {
         const c = social.conversation(cid)
-        if (c) events.emit(memberIds(c), status === 'ready' ? 'holo.ready' : 'holo.failed', { conversation_id: c.id, holo_id: id })
+        if (!c) continue
+        events.emit(memberIds(c), status === 'ready' ? 'holo.ready' : 'holo.failed', { conversation_id: c.id, holo_id: id })
+        const author = r?.author_account ? accounts.read(r.author_account) : undefined
+        if (status === 'ready' && author) notify(memberIds(c).filter((x) => x !== author.id), pushFor(c, author, 'holo'))
       }
     },
   }

@@ -8,8 +8,8 @@ import { resolve } from 'node:path'
 // not its scripts (2026-10-09). The iPhone gets the page with the cookie; everything else the page requests via fetch
 // with the ngrok-skip-browser-warning header (src/client/net.ts). Hence one build per page
 // (they must not share chunks), PAGE=index|m; the first one cleans the output directory.
-// emu and app are the mobile app emulator (docs/mobile/08): the phone frame and the screen prototype.
-const PAGE = (process.env.PAGE ?? 'index') as 'index' | 'm' | 'emu' | 'app'
+// emu and app are the mobile app emulator (docs/mobile/08): the phone frame and the screen prototype; admin — moderation.
+const PAGE = (process.env.PAGE ?? 'index') as 'index' | 'm' | 'emu' | 'app' | 'admin'
 
 /** Inlines the built script and styles into the HTML and removes them from the output. */
 function singleFile(): Plugin {

@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import de from '../src/client/i18n/locales/de.json'
 import { startServer, waitStatus, type RunningServer } from './helpers/server'
 import { api, upload, account } from './helpers/api'
 import { PRESETS } from '../src/shared/effects'
@@ -14,7 +16,7 @@ describe('social', () => {
   let s: RunningServer
   let n = 0
   const nick = (p: string) => `${p}_${Date.now().toString(36).slice(-5)}${n++}`
-  beforeAll(async () => { s = await startServer({ HOLO_ADMIN_TOKEN: ADMIN }) }, 60000)
+  beforeAll(async () => { s = await startServer({ HOLO_ADMIN_TOKEN: ADMIN, HOLO_PUSH: 'log' }) }, 60000)
   afterAll(async () => { await s?.stop() })
 
   const friends = async (a: string, b: string, nb: string, na: string) => {
@@ -272,6 +274,69 @@ describe('social', () => {
     expect((await api(s.base, 'GET', '/api/v2/me', undefined, b)).status, 'the banned account cannot sign in').toBe(401)
     expect((await api(s.base, 'GET', `/api/v2/conversations/${cid}/messages`, undefined, a)).json.messages[0].deleted).toBe(true)
     expect((await api(s.base, 'POST', '/api/v2/friends', { nick: nb }, stranger)).status, 'cannot be found').toBe(404)
+  })
+
+  const pushes = (token: string) => {
+    const f = join(s.storage, 'push.log')
+    return existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((p) => p.token === token.slice(0, 8)) : []
+  }
+
+  it('push: only when offline, in the device language, who and what — never the text; holo — when it is ready', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    const dev = `${Date.now().toString(36).slice(-6)}${n}x-device-token`
+    expect((await api(s.base, 'POST', '/api/v2/devices', { platform: 'pc', push_token: dev }, b)).status).toBe(422)
+    expect((await api(s.base, 'POST', '/api/v2/devices', { platform: 'android', push_token: dev, lang: 'de' }, b)).status).toBe(201)
+    await api(s.base, 'POST', '/api/v2/friends', { nick: nb }, a)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(pushes(dev).map((p) => [p.title, p.body])).toEqual([[na, de['push.friend']]])
+    await api(s.base, 'POST', `/api/v2/friends/${na}/accept`, undefined, b)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'secret text' }, a)
+    await new Promise((r) => setTimeout(r, 300))
+    const msg = pushes(dev)[1]
+    expect([msg.title, msg.body, msg.data]).toEqual([na, de['push.message'], { type: 'message', conversation_id: cid }])
+    expect(JSON.stringify(pushes(dev))).not.toContain('secret')
+    // online (a long poll in flight) — no push, the event is enough
+    const cursor = (await api(s.base, 'GET', '/api/v2/events', undefined, b)).json.cursor
+    const poll = api(s.base, 'GET', `/api/v2/events?after=${cursor}`, undefined, b)
+    await new Promise((r) => setTimeout(r, 200))
+    await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'while online' }, a)
+    await poll
+    await new Promise((r) => setTimeout(r, 300))
+    expect(pushes(dev)).toHaveLength(2)
+  }, 60000)
+
+  it('push for a holo comes when it is ready, not while it is processing; a signed-out device gets nothing', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const dev = `${Date.now().toString(36).slice(-6)}${n}y-device-token`
+    await api(s.base, 'POST', '/api/v2/devices', { platform: 'ios', push_token: dev, lang: 'de' }, b)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const r = await upload(`${s.base}/api/v1/messages`, { mode: 'flat', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7' },
+      { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') }, a)
+    await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'holo', holo_id: r.json.id }, a)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(pushes(dev), 'still processing').toHaveLength(0)
+    await waitStatus(s.base, r.json.id, (j) => j.status === 'ready')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(pushes(dev).map((p) => p.body)).toEqual([de['push.holo']])
+    expect((await api(s.base, 'DELETE', '/api/v2/devices', { push_token: dev }, b)).status).toBe(204)
+    await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'after sign-out' }, a)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(pushes(dev)).toHaveLength(1)
+  }, 120000)
+
+  it('typing: an event for the others, at most once per 2 s', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const cb = (await api(s.base, 'GET', '/api/v2/events', undefined, b)).json.cursor
+    for (let i = 0; i < 3; i++) expect((await api(s.base, 'POST', `/api/v2/conversations/${cid}/typing`, undefined, a)).status).toBe(204)
+    const got = (await api(s.base, 'GET', `/api/v2/events?after=${cb}&wait=0`, undefined, b)).json.events
+    expect(got).toEqual([expect.objectContaining({ type: 'typing', data: { conversation_id: cid, nick: na } })])
   })
 })
 

@@ -223,5 +223,10 @@
   "demo.cameraFailed": "La fotocamera non si è aperta",
   "demo.cameraAllow": "Consenti l'accesso alla fotocamera nelle impostazioni del browser.",
   "app.promo": "Nell'app — niente link, l'ologramma va diretto in AR",
-  "app.open": "Apri nell'app"
+  "app.open": "Apri nell'app",
+  "push.message": "nuovo messaggio",
+  "push.voice": "messaggio vocale",
+  "push.video": "videomessaggio",
+  "push.holo": "ologramma — aprilo per vederlo",
+  "push.friend": "vuole aggiungerti agli amici"
 }
