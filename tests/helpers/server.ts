@@ -10,7 +10,7 @@ export function lanAddress(): string {
       if (a.family === 'IPv4' && !a.internal && /^(192\.168\.|10\.)/.test(a.address)) return a.address
     }
   }
-  throw new Error('нет адреса локальной сети')
+  throw new Error('no local network address')
 }
 
 export const ca = () => readFileSync('certs/cert.pem')
@@ -35,13 +35,13 @@ export async function startServer(env: Record<string, string> = {}, port = 18443
   const base = `https://${lanAddress()}:${port}`
   const deadline = Date.now() + 15000
   while (Date.now() < deadline) {
-    if (proc.exitCode !== null) throw new Error(`сервер вышел с кодом ${proc.exitCode}:\n${out}`)
+    if (proc.exitCode !== null) throw new Error(`server exited with code ${proc.exitCode}:\n${out}`)
     if (out.includes('listening')) break
     await new Promise((r) => setTimeout(r, 100))
   }
   if (!out.includes('listening')) {
     proc.kill()
-    throw new Error(`сервер не поднялся за 15 с:\n${out}`)
+    throw new Error(`server did not start within 15 s:\n${out}`)
   }
   return {
     proc, base, storage, output: () => out,
@@ -59,7 +59,7 @@ export function get(url: string, headers: Record<string, string> = {}): Promise<
   })
 }
 
-/** multipart/form-data POST без сторонних библиотек. */
+/** multipart/form-data POST without third-party libraries. */
 export function postForm(url: string, fields: Record<string, string>, file?: { name: string; filename: string; type: string; data: Buffer }): Promise<{ status: number; ms: number; json: any; headers: Record<string, any> }> {
   const boundary = '----holo' + Math.random().toString(16).slice(2)
   const parts: Buffer[] = []
@@ -100,5 +100,5 @@ export async function waitStatus(base: string, id: string, until: (s: any) => bo
     if (until(json)) return { last: json, seen }
     await new Promise((r) => setTimeout(r, 100))
   }
-  throw new Error(`статус не дождался, видели: ${seen.join(' → ')}`)
+  throw new Error(`status never reached, seen: ${seen.join(' → ')}`)
 }

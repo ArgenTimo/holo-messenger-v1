@@ -1,27 +1,27 @@
-// Ресинтез голоса эффекта — на просмотре, в Web Audio (решение 1: в файле голос чистый, эффект — у получателя;
-// новые голосовые эффекты работают на всех старых сообщениях). Только встроенные узлы: дёшево и везде.
-//   голограмма — кольцевая модуляция («передатчик»), узкая полоса, хорус
-//   демон      — ниже (питч-шифтер на линиях задержки), насыщение, низы, реверберация
-//   призрак    — выше и тише, верха, длинная реверберация, эхо, тремоло
-//   VHS        — плавание тона, огрубление, завал верхов, шипение плёнки
-// Сила — параметр эффекта audio_artifact (0 — голос как есть).
+// Effect voice resynthesis — at view time, in Web Audio (decision 1: the file has a clean voice, the effect is applied by the recipient;
+// new voice effects work on all old messages). Built-in nodes only: cheap and available everywhere.
+//   hologram — ring modulation ("transmitter"), narrow band, chorus
+//   demon    — lower (delay-line pitch shifter), saturation, bass, reverb
+//   ghost    — higher and quieter, treble, long reverb, echo, tremolo
+//   VHS      — wow and flutter, bit crushing, treble roll-off, tape hiss
+// Strength is the effect parameter audio_artifact (0 — the voice as is).
 import type { EffectId } from '../../shared/effects'
 
 export interface VoiceFx { input: AudioNode; output: AudioNode; dispose(): void }
 
 type Ctx = BaseAudioContext
 
-// ---------------------------------------------------------------- кирпичики
+// ---------------------------------------------------------------- building blocks
 
 /**
- * Сдвиг высоты без изменения темпа: две линии задержки, задержка в каждой линейно растёт (ниже) или падает (выше),
- * отводы сдвинуты на полпериода и сводятся окнами sin²/cos² — на стыках пилы отвод молчит. Классический приём Web Audio.
+ * Pitch shift without changing tempo: two delay lines whose delay grows (lower) or shrinks (higher) linearly,
+ * the taps are half a period apart and mixed with sin²/cos² windows — a tap is silent at the sawtooth seams. A classic Web Audio technique.
  */
 function pitchShift(ctx: Ctx, ratio: number, stops: (() => void)[]): { input: AudioNode; output: AudioNode } {
-  const window = 0.1 // длина окна задержки, с
+  const window = 0.1 // delay window length, s
   const input = ctx.createGain()
   const output = ctx.createGain()
-  const slope = Math.abs(1 - ratio) // скорость изменения задержки = |1 − ratio|
+  const slope = Math.abs(1 - ratio) // rate of delay change = |1 − ratio|
   const period = window / Math.max(slope, 1e-4)
   const n = Math.round(ctx.sampleRate * window)
   const ramp = ctx.createBuffer(1, n, ctx.sampleRate)
@@ -29,7 +29,7 @@ function pitchShift(ctx: Ctx, ratio: number, stops: (() => void)[]): { input: Au
   const r = ramp.getChannelData(0), f = fade.getChannelData(0)
   for (let i = 0; i < n; i++) {
     const x = i / n
-    r[i] = ratio < 1 ? x : 1 - x // ниже — задержка растёт, выше — падает
+    r[i] = ratio < 1 ? x : 1 - x // lower — the delay grows, higher — it shrinks
     f[i] = Math.sin(Math.PI * x) ** 2
   }
   const rate = window / period
@@ -48,7 +48,7 @@ function pitchShift(ctx: Ctx, ratio: number, stops: (() => void)[]): { input: Au
     env.connect(vca.gain)
     input.connect(delay).connect(vca).connect(output)
     mod.start(0, offset); env.start(0, offset)
-    stops.push(() => { try { mod.stop(); env.stop() } catch { /* уже */ } })
+    stops.push(() => { try { mod.stop(); env.stop() } catch { /* already stopped */ } })
   }
   return { input, output }
 }
@@ -60,7 +60,7 @@ function ringMod(ctx: Ctx, hz: number, stops: (() => void)[]) {
   osc.frequency.value = hz
   osc.connect(vca.gain)
   osc.start()
-  stops.push(() => { try { osc.stop() } catch { /* уже */ } })
+  stops.push(() => { try { osc.stop() } catch { /* already stopped */ } })
   return vca
 }
 
@@ -79,7 +79,7 @@ function reverb(ctx: Ctx, seconds: number, decay: number) {
   const ir = ctx.createBuffer(1, n, ctx.sampleRate)
   const d = ir.getChannelData(0)
   let seed = 1
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1 // детерминированно
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1 // deterministic
   for (let i = 0; i < n; i++) d[i] = rnd() * (1 - i / n) ** decay
   conv.buffer = ir
   return conv
@@ -96,7 +96,7 @@ function echo(ctx: Ctx, time: number, feedback: number) {
   return { input, output: tone }
 }
 
-/** Задержка, модулированная генератором: хорус и «плавание» плёнки */
+/** Delay modulated by an oscillator: chorus and tape "wow" */
 function wobble(ctx: Ctx, base: number, lfos: [number, number][], stops: (() => void)[]) {
   const delay = ctx.createDelay(0.1)
   delay.delayTime.value = base
@@ -107,7 +107,7 @@ function wobble(ctx: Ctx, base: number, lfos: [number, number][], stops: (() => 
     g.gain.value = depth
     osc.connect(g).connect(delay.delayTime)
     osc.start()
-    stops.push(() => { try { osc.stop() } catch { /* уже */ } })
+    stops.push(() => { try { osc.stop() } catch { /* already stopped */ } })
   }
   return delay
 }
@@ -130,11 +130,11 @@ function hiss(ctx: Ctx, level: number, stops: (() => void)[]) {
   g.gain.value = level
   src.connect(filter(ctx, 'highpass', 3000)).connect(g)
   src.start()
-  stops.push(() => { try { src.stop() } catch { /* уже */ } })
+  stops.push(() => { try { src.stop() } catch { /* already stopped */ } })
   return g
 }
 
-// ---------------------------------------------------------------- эффекты
+// ---------------------------------------------------------------- effects
 
 type Build = (ctx: Ctx, input: AudioNode, wet: AudioNode, stops: (() => void)[]) => void
 
@@ -157,7 +157,7 @@ const CHAINS: Partial<Record<EffectId, Build>> = {
     warm.connect(rv).connect(rvg).connect(wet)
   },
   demon: (ctx, input, wet, stops) => {
-    const low = pitchShift(ctx, 0.68, stops) // ≈ на 6–7 полутонов ниже
+    const low = pitchShift(ctx, 0.68, stops) // ≈ 6–7 semitones lower
     const grit = shaper(ctx, (x) => Math.tanh(3 * x))
     const body = filter(ctx, 'lowshelf', 200, 0.7, 8)
     const rv = reverb(ctx, 1.8, 2.5)
@@ -171,7 +171,7 @@ const CHAINS: Partial<Record<EffectId, Build>> = {
     const air = filter(ctx, 'highpass', 350)
     const rv = reverb(ctx, 3.2, 2)
     const e = echo(ctx, 0.33, 0.4)
-    const trem = ringMod(ctx, 5, stops) // медленное «дыхание» громкости
+    const trem = ringMod(ctx, 5, stops) // slow volume "breathing"
     const tremMix = ctx.createGain(); tremMix.gain.value = 0.6
     input.connect(high.input)
     high.output.connect(air)
@@ -182,12 +182,12 @@ const CHAINS: Partial<Record<EffectId, Build>> = {
   },
   vhs: (ctx, input, wet, stops) => {
     const wow = wobble(ctx, 0.012, [[0.55, 0.0028], [7, 0.0004]], stops)
-    const lofi = shaper(ctx, (x) => Math.round(x * 12) / 12) // огрубление уровней
+    const lofi = shaper(ctx, (x) => Math.round(x * 12) / 12) // coarser levels
     const dull = filter(ctx, 'lowpass', 3800)
     input.connect(wow).connect(lofi).connect(dull).connect(wet)
     hiss(ctx, 0.012, stops).connect(wet)
   },
-  smolder: (ctx, input, wet, stops) => { // ниже, с хрипотцой
+  smolder: (ctx, input, wet, stops) => { // lower, husky
     const low = pitchShift(ctx, 0.86, stops)
     const grit = shaper(ctx, (x) => Math.tanh(1.8 * x))
     const rv = reverb(ctx, 1.4, 3)
@@ -196,7 +196,7 @@ const CHAINS: Partial<Record<EffectId, Build>> = {
     low.output.connect(grit).connect(filter(ctx, 'lowshelf', 220, 0.7, 4)).connect(wet)
     grit.connect(rv).connect(rvg).connect(wet)
   },
-  ice: (ctx, input, wet, stops) => { // звенящий: лёгкая кольцевая модуляция высокой частотой + «стеклянная» реверберация
+  ice: (ctx, input, wet, stops) => { // ringing: light high-frequency ring modulation + "glassy" reverb
     const rm = ringMod(ctx, 420, stops)
     const rmg = ctx.createGain(); rmg.gain.value = 0.35
     const rv = reverb(ctx, 2.6, 1.6)
@@ -206,7 +206,7 @@ const CHAINS: Partial<Record<EffectId, Build>> = {
     bright.connect(rm).connect(rmg).connect(wet)
     bright.connect(rv).connect(rvg).connect(wet)
   },
-  electric: (ctx, input, wet, stops) => { // «провод»: кольцевая модуляция, огрубление, треск
+  electric: (ctx, input, wet, stops) => { // "wire": ring modulation, bit crushing, crackle
     const rm = ringMod(ctx, 90, stops)
     const crush = shaper(ctx, (x) => Math.round(x * 8) / 8)
     const band = filter(ctx, 'bandpass', 2200, 1.1)
@@ -214,32 +214,32 @@ const CHAINS: Partial<Record<EffectId, Build>> = {
     input.connect(band)
     hiss(ctx, 0.008, stops).connect(wet)
   },
-  digital: (ctx, input, wet, stops) => { // цифровой робот: низкая кольцевая модуляция + огрубление
+  digital: (ctx, input, wet, stops) => { // digital robot: low ring modulation + bit crushing
     const rm = ringMod(ctx, 32, stops)
     const crush = shaper(ctx, (x) => Math.round(x * 10) / 10)
     input.connect(rm).connect(crush).connect(filter(ctx, 'lowpass', 4200)).connect(wet)
   },
 }
 
-// Похожие по характеру — одной цепочкой
+// Similar in character — share one chain
 CHAINS.burn = CHAINS.demon
 CHAINS.ash = CHAINS.ghost
 CHAINS.gold = CHAINS.hologram_warm
 CHAINS.holo_rain = CHAINS.hologram_classic
 
-/** Регуляторы голоса поверх эффекта: высота (полутоны) и пространство (реверберация 0..1) */
+/** Voice controls on top of the effect: pitch (semitones) and space (reverb 0..1) */
 export interface VoiceOptions { pitch?: number; space?: number }
 
-/** Цепочка голоса для эффекта. amount 0..1 — доля обработанного сигнала (из audio_artifact). */
+/** Voice chain for an effect. amount 0..1 — share of the processed signal (from audio_artifact). */
 export function createVoiceFx(ctx: Ctx, effect: EffectId, amount: number, opts: VoiceOptions = {}): VoiceFx {
   const input = ctx.createGain()
-  const fxOut = ctx.createGain() // эффект + сухой
+  const fxOut = ctx.createGain() // effect + dry
   const output = ctx.createGain()
   const dry = ctx.createGain()
   const wet = ctx.createGain()
   const stops: (() => void)[] = []
   const build = CHAINS[effect]
-  // небольшая сила эффекта уже должна быть слышна: 0 — как есть, дальше — быстро к полному
+  // even a small effect strength must be audible: 0 — as is, then quickly up to full
   const mix = !build || amount <= 0 ? 0 : Math.min(1, 0.3 + 1.2 * amount)
   dry.gain.value = 1 - mix
   wet.gain.value = mix
@@ -248,7 +248,7 @@ export function createVoiceFx(ctx: Ctx, effect: EffectId, amount: number, opts: 
     build(ctx, input, wet, stops)
     wet.connect(fxOut)
   }
-  // высота — поверх любого эффекта, в том числе «Чистого»
+  // pitch — on top of any effect, "Clean" included
   const semis = Math.max(-12, Math.min(12, opts.pitch ?? 0))
   let tail: AudioNode = fxOut
   if (Math.abs(semis) > 0.05) {
@@ -257,7 +257,7 @@ export function createVoiceFx(ctx: Ctx, effect: EffectId, amount: number, opts: 
     tail = ps.output
   }
   tail.connect(output)
-  // пространство — реверберация в отдельной отправке
+  // space — reverb on a separate send
   const space = Math.max(0, Math.min(1, opts.space ?? 0))
   if (space > 0) {
     const rv = reverb(ctx, 1.2 + 2.4 * space, 2.2)

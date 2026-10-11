@@ -7,11 +7,11 @@ import { Store } from '../src/server/store'
 import { Queue } from '../src/server/queue'
 import { PRESETS } from '../src/shared/effects'
 
-// «Ультра» занимает единственную очередь GPU до 30 минут (проверка безопасности, 2026-10-10): из интернета ею
-// можно было держать сервис занятым. Одна «Ультра» на сервер, 3 в сутки с адреса, обычные — вперёд ждущей «Ультра».
+// "Ultra" holds the only GPU queue for up to 30 minutes (security review, 2026-10-10): from the internet it could
+// keep the service busy. One "Ultra" per server, 3 a day per address, normal jobs go ahead of a waiting "Ultra".
 const video = () => ({ name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
 
-describe('«Ультра» не забирает сервис', () => {
+describe('"Ultra" does not take over the service', () => {
   let s: RunningServer
   afterEach(async () => { await s?.stop() })
   const weights = () => {
@@ -20,29 +20,29 @@ describe('«Ультра» не забирает сервис', () => {
     return w
   }
 
-  it('вторая «Ультра», пока первая не готова, — 429 ultra_busy (и из своей сети: это ёмкость, а не лимит адреса)', async () => {
+  it('a second "Ultra" while the first is not done — 429 ultra_busy (also from the local network: capacity, not a per-address limit)', async () => {
     s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_WORKER_DELAY_MS: '20000' })
     const a = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'ultra' }, video())
     expect(a.status).toBe(202)
     const b = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'ultra' }, video())
     expect(b.status).toBe(429)
     expect(b.json.code).toBe('ultra_busy')
-    // обычное качество — как всегда
+    // standard quality — as always
     expect((await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'max' }, video())).status).toBe(202)
   }, 60000)
 
-  // гонка: проверка была при входе, а в очередь задача встаёт после проверки видео (ffprobe) —
-  // одновременные запросы проходили оба (проверка безопасности, 2026-10-10)
-  it('одновременные запросы «Ультра» — проходит ровно один', async () => {
+  // race: the check was at the entrance, but the job enters the queue after the video check (ffprobe) —
+  // simultaneous requests both got through (security review, 2026-10-10)
+  it('simultaneous "Ultra" requests — exactly one gets through', async () => {
     s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_WORKER_DELAY_MS: '20000' })
     const rs = await Promise.all(Array.from({ length: 4 }, () => postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'ultra' }, video())))
     expect(rs.map((r) => r.status).sort()).toEqual([202, 429, 429, 429])
   }, 60000)
 
-  // клиент обрывает соединение сразу после загрузки: раньше место освобождалось по закрытию соединения,
-  // а обработчик всё равно ставил задачу в очередь — так обходился и предел «Ультра», и лимит одновременных
-  it('оборванный после загрузки запрос держит место, пока его обработчик не закончил', async () => {
-    // проверка видео идёт 3 с — окно, в котором обрыв соединения раньше освобождал место
+  // the client drops the connection right after the upload: the slot used to be freed when the connection closed,
+  // while the handler still queued the job — bypassing both the "Ultra" cap and the concurrency limit
+  it('a request dropped after upload keeps its slot until its handler has finished', async () => {
+    // the video check takes 3 s — the window in which dropping the connection used to free the slot
     s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_WORKER_DELAY_MS: '20000', HOLO_ACCEPT_DELAY_MS: '3000' })
     const https = await import('node:https')
     const { ca } = await import('./helpers/server')
@@ -57,23 +57,23 @@ describe('«Ультра» не забирает сервис', () => {
     await new Promise<void>((done) => {
       const req = https.request(`${s.base}/api/v1/previews`, { method: 'POST', ca: ca(), headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': body.length } })
       req.on('error', () => {})
-      req.end(body, () => setTimeout(() => { req.destroy(); done() }, 800)) // загрузили (файл принят) — и оборвали
+      req.end(body, () => setTimeout(() => { req.destroy(); done() }, 800)) // uploaded (file accepted) — then dropped
     })
     await new Promise((r) => setTimeout(r, 300))
     const second = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'ultra' }, video())
-    // либо первая ещё проверяется и держит место, либо уже в очереди — в обоих случаях вторая не проходит
+    // either the first is still being checked and holds the slot, or it is already queued — in both cases the second fails
     expect(second.status).toBe(429)
     expect(second.json.code).toBe('ultra_busy')
   }, 60000)
 
-  it('одновременные черновики с адреса — не больше лимита одновременных обработок', async () => {
+  it('simultaneous drafts from one address — no more than the concurrent-processing limit', async () => {
     s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_LIMIT_LAN: '1', HOLO_LIMIT_ACTIVE: '2', HOLO_WORKER_DELAY_MS: '20000' })
     const rs = await Promise.all(Array.from({ length: 5 }, () => postForm(`${s.base}/api/v1/previews`, { mode: 'flat' }, video())))
     expect(rs.filter((r) => r.status === 202)).toHaveLength(2)
     expect(rs.filter((r) => r.status === 429).every((r) => r.json.code === 'busy')).toBe(true)
   }, 60000)
 
-  it('с одного адреса — не больше 3 «Ультра» в сутки', async () => {
+  it('from one address — no more than 3 "Ultra" a day', async () => {
     s = await startServer({ HOLO_WEIGHTS: weights(), HOLO_LIMIT_LAN: '1', HOLO_LIMIT_ACTIVE: '10', HOLO_LIMIT_ULTRA_DAY: '2' })
     for (let i = 0; i < 2; i++) {
       const r = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', quality: 'ultra' }, video())
@@ -85,7 +85,7 @@ describe('«Ультра» не забирает сервис', () => {
     expect(r.json.code).toBe('rate_limited')
   }, 120000)
 
-  it('очередь: обычные сообщения обрабатываются раньше ждущей «Ультра»', () => {
+  it('queue: normal messages are processed before a waiting "Ultra"', () => {
     const store = new Store(mkdtempSync(join('tests', '.tmp-q-')))
     const q = new Queue(store) as unknown as { pending: string[]; next(): string | undefined }
     const mk = (id: string, quality?: 'ultra' | 'max') => store.write({ id, token: id.slice(2, 14), delete_key: 'k', status: 'queued', progress: 0, mode: 'volumetric',

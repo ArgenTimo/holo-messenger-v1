@@ -6,8 +6,8 @@ import { startServer, postForm, waitStatus, type RunningServer } from '../helper
 import { PRESETS } from '../../src/shared/effects'
 import { launch, phoneContext, sleep } from './browser'
 
-// D4: токен — пароль. Со страницы получателя ни одного запроса никуда, кроме собственного API.
-describe('D4 токен не утекает', () => {
+// D4: the token is a password. The recipient page makes no request anywhere except our own API.
+describe('D4 the token does not leak', () => {
   let s: RunningServer
   let browser: Browser
   let token: string
@@ -23,7 +23,7 @@ describe('D4 токен не утекает', () => {
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('все запросы страницы /m/:token — только на собственный адрес', async () => {
+  it('every request from /m/:token goes only to our own address', async () => {
     const ctx = await phoneContext(browser)
     const page = await ctx.newPage()
     const foreign: string[] = []

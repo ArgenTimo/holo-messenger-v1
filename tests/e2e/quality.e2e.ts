@@ -5,11 +5,12 @@ import { join, resolve } from 'node:path'
 import type { Browser } from 'playwright-core'
 import { startServer, getJson, type RunningServer } from '../helpers/server'
 import { QUALITY, QUALITIES } from '../../src/shared/quality'
+import ru from '../../src/client/i18n/locales/ru.json'
 import { launch, phoneContext, sleep } from './browser'
 
-// Качество объёма в студии: кнопки, пересчёт с прогрессом, запоминание, отправка посчитанного варианта.
-// Модели подменены: сервер «видит» GPU, а обработка уходит на запасной путь — проверяется логика, не модели.
-describe('качество объёма в студии', () => {
+// Volume quality in the studio: buttons, recompute with progress, remembering, sending the computed variant.
+// Models are faked: the server "sees" a GPU, but processing takes the fallback path — the logic is tested, not the models.
+describe('volume quality in the studio', () => {
   let s: RunningServer
   let browser: Browser
   let env: Record<string, string>
@@ -28,7 +29,7 @@ describe('качество объёма в студии', () => {
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('«Высокое» → пересчёт с прогрессом → плотная сетка; «Обычное» снова — без пересчёта; отправляется выбранное', async () => {
+  it('"High" → recompute with progress → denser grid; "Standard" again — no recompute; the chosen one is sent', async () => {
     const page = await (await phoneContext(browser)).newPage()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -38,7 +39,7 @@ describe('качество объёма в студии', () => {
     await page.click('#btn-record')
     await page.waitForFunction(() => document.body.dataset.state === 'recorded')
     await page.click('#btn-next')
-    expect(await page.isVisible('#quality')).toBe(false) // у плоского качества нет
+    expect(await page.isVisible('#quality')).toBe(false) // flat mode has no quality
     await page.click('#mode-volumetric')
     await page.waitForFunction(() => (window as any).__holo.volume?.frames > 5, null, { timeout: 60000 })
     expect(await page.isVisible('#quality')).toBe(true)
@@ -52,8 +53,8 @@ describe('качество объёма в студии', () => {
 
     await page.click('[data-quality="standard"]')
     await sleep(300)
-    expect(await page.isHidden('#volume-progress')).toBe(true) // уже посчитано — без пересчёта
-    // черновики на сервере: обычный и высокий — по одному, повторного пересчёта нет
+    expect(await page.isHidden('#volume-progress')).toBe(true) // already computed — no recompute
+    // drafts on the server: one standard and one high, no second recompute
     const drafts = readdirSync(join(s.storage, 'messages')).filter((f) => f.endsWith('.json'))
       .map((f) => JSON.parse(readFileSync(join(s.storage, 'messages', f), 'utf8'))).filter((r) => r.published === false)
     expect(drafts.map((r) => r.quality ?? 'standard').sort()).toEqual(['high', 'standard'])
@@ -65,12 +66,12 @@ describe('качество объёма в студии', () => {
     const m = (await getJson(`${s.base}/api/v1/bundles/${token}/manifest.json`)).json
     expect([m.geometry.grid_w, m.geometry.grid_h]).toEqual(QUALITY.high.grid)
     expect(errors).toEqual([])
-    await page.context().close() // открытые студии с объёмом рисуют программно и душат следующие тесты
+    await page.context().close() // open studios with a volume render in software and choke the next tests
   }, 180000)
 
-  // Жалоба 2026-10-09: включил объём — пошло «обычное», нажал «Максимум» — ждёшь, пока достроится ненужное
-  it('переключение до готовности: недостроенный черновик отменяется, выбранный не ждёт его', async () => {
-    // свой сервер с медленной «обработкой» — чтобы переключиться, пока обычное ещё строится
+  // Complaint 2026-10-09: switch on volume — "Standard" starts; press "Max" — you wait for the unwanted one to finish
+  it('switching before ready: the unfinished draft is cancelled, the chosen one does not wait for it', async () => {
+    // a dedicated server with slow "processing" — to switch while the standard draft is still building
     const slow = await startServer({ ...env, HOLO_WORKER_DELAY_MS: '8000' })
     try {
     const page = await (await phoneContext(browser)).newPage()
@@ -81,7 +82,7 @@ describe('качество объёма в студии', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'recorded')
     await page.click('#btn-next')
     await page.click('#mode-volumetric')
-    await page.waitForFunction(() => /Обработка|В очереди/.test(document.getElementById('volume-text')!.textContent!), null, { timeout: 20000 })
+    await page.waitForFunction((words) => words.some((w) => document.getElementById('volume-text')!.textContent!.includes(w)), [ru['draft.progress'].split(' {p}')[0], ru['draft.queued'].replace('…', '')], { timeout: 20000 })
     await page.click('[data-quality="max"]')
     await page.waitForFunction(() => document.getElementById('volume-progress')!.hidden, null, { timeout: 60000 })
     const grid = await page.evaluate(() => { const m = (window as any).__holo.volume.manifest; return [m.geometry.grid_w, m.geometry.grid_h] })
@@ -91,13 +92,13 @@ describe('качество объёма в студии', () => {
       .map((f) => JSON.parse(readFileSync(join(slow.storage, 'messages', f), 'utf8'))).filter((r) => r.published === false && r.mode === 'volumetric')
     const std = recs.filter((r) => (r.quality ?? 'standard') === 'standard' && Date.parse(r.created_at) > Date.now() - 120000)
     expect(std.at(-1)?.status).toBe('failed')
-    expect(std.at(-1)?.reason).toBe('черновик отменён')
+    expect(std.at(-1)?.reason).toBe('draft cancelled') // CANCELLED in src/server/queue.ts
     await page.context().close()
     } finally { await slow.stop() }
   }, 180000)
 
-  // «Ультра» (2026-10-10): эксперимент, до 30 минут — кнопка говорит «до 30 мин», подсказка — что даёт и что ссылку можно сразу
-  it('«Ультра»: кнопка «до 30 мин», подсказка про эксперимент; результат — самая плотная сетка', async () => {
+  // "Ultra" (2026-10-10): experiment, up to 30 minutes — the button says "up to 30 min", the hint explains the gain and that the link works right away
+  it('"Ultra": "up to 30 min" button, experiment hint; the result is the densest grid', async () => {
     const ru = JSON.parse(readFileSync('src/client/i18n/locales/ru.json', 'utf8')) as Record<string, string>
     const page = await (await phoneContext(browser)).newPage()
     await page.goto(s.base + '/')

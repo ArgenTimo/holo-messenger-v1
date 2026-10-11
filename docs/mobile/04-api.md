@@ -13,6 +13,7 @@
 
 | Метод | Путь | Смысл |
 |---|---|---|
+| GET | `/api/v1/ecosystem` | `{products: [{id, name, url?, current?}]}` — другие продукты HOLO (макет; адреса — `HOLO_ECOSYSTEM`) |
 | GET | `/api/v1/health` | `{ok, gpu, qualities[], …}` — живой ли сервер, какие качества сейчас доступны |
 | POST | `/api/v1/messages` | multipart: `video` + `mode`, `effect_id`, `effect` (JSON параметров), `shape`, `quality`, `height_m`, `lift_m`, `frame_zoom`, `lifetime` (`once` \| `days_7` \| `days_30`), `subject` (`auto` \| `head` \| `torso` \| `full` \| `object` — что вырезать), `sender_name`, `lang`; или `preview_id` вместо видео (публикация черновика) → 202 `{id, token, url, delete_key}`. С `Bearer` запись помечается автором-аккаунтом (`author_account`) — нужно для прав и once |
 | POST / DELETE | `/api/v1/previews`, `/api/v1/previews/:id` | черновик для студии (выбор эффекта до отправки); отмена черновика |

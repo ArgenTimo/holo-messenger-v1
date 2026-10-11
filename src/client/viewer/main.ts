@@ -1,4 +1,4 @@
-import '../net' // первым: заголовок для ngrok на всех запросах
+import '../net' // first: the ngrok header on every request
 import * as THREE from 'three'
 import { frameDone } from './frame-hook'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -24,8 +24,8 @@ const api = (f: string) => `/api/v1/bundles/${token}/${f}`
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const setState = (s: string) => { document.body.dataset.state = s }
 
-// Хуки для проверок: состояние сцены, плеер, камера (tests/e2e)
-// ?debug=1 — состояние AR на экране телефона (там нет консоли)
+// Hooks for checks: scene state, player, camera (tests/e2e)
+// ?debug=1 — AR state on the phone screen (there is no console there)
 const debugBox = new URLSearchParams(location.search).has('debug') ? Object.assign(document.createElement('pre'), { id: 'debug' }) : null
 if (debugBox) document.body.append(debugBox)
 const debugInfo: Record<string, unknown> = {}
@@ -34,7 +34,7 @@ function showDebug(info: Record<string, unknown>) {
   Object.assign(debugInfo, info)
   debugBox.textContent = Object.entries(debugInfo).map(([k, v]) => `${k}: ${v}`).join('\n')
 }
-// Телефон сам присылает короткий снимок: ошибки, видео, шейдеры (iPhone у знакомых: видно «только это»)
+// The phone sends a short snapshot by itself: errors, video, shaders (friends' iPhones: all we can see is this)
 const reported = new Set<string>()
 function report(kind: string, info: Record<string, unknown>) {
   const key = kind + JSON.stringify(info)
@@ -51,21 +51,21 @@ function snapshot(): Record<string, unknown> {
   const dbg = gl?.getExtension('WEBGL_debug_renderer_info')
   return {
     state: document.body.dataset.state, mode: hooks.mode ?? '—',
-    video: v ? `rs=${v.readyState} ${v.videoWidth}×${v.videoHeight} t=${v.currentTime.toFixed(2)} ${v.paused ? 'пауза' : 'идёт'}${v.error ? ` ошибка ${v.error.code}` : ''}` : '—',
+    video: v ? `rs=${v.readyState} ${v.videoWidth}×${v.videoHeight} t=${v.currentTime.toFixed(2)} ${v.paused ? 'paused' : 'playing'}${v.error ? ` error ${v.error.code}` : ''}` : '—',
     audio: player?.audio ? player.audio.ctx.state : '—',
     frames: hooks.frames ?? 0,
-    play: hooks.playError ?? 'ок',
-    shader: hooks.shaderError ?? 'ок',
+    play: hooks.playError ?? 'ok',
+    shader: hooks.shaderError ?? 'ok',
     gl: gl ? `${gl.getParameter(gl.VERSION)} | ${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?'}` : '—',
     screen: `${innerWidth}×${innerHeight}@${devicePixelRatio}`,
   }
 }
 
-// Без консоли на телефоне: раз в полсекунды — что с видео, звуком и сценой (?debug=1)
+// No console on the phone: every half second — what is going on with video, sound and the scene (?debug=1)
 if (debugBox) setInterval(() => showDebug(snapshot()), 500)
 const hooks: Record<string, unknown> = {}
 ;(window as any).__holo = hooks
-// Проверка захвата AR без настоящего WebXR (tests/e2e/ar-capture.e2e.ts)
+// Checking AR capture without real WebXR (tests/e2e/ar-capture.e2e.ts)
 hooks.ArCapture = ArCapture
 
 function splash(key: I18nKey, opts: { reply?: boolean; progress?: number; vars?: Record<string, string | number> } = {}) {
@@ -74,7 +74,7 @@ function splash(key: I18nKey, opts: { reply?: boolean; progress?: number; vars?:
   if (opts.progress !== undefined) $('splash-progress').style.width = `${Math.round(opts.progress * 100)}%`
 }
 
-// ---------- 1. Манифест и бандл, пока человек читает заставку ----------
+// ---------- 1. Manifest and bundle, while the person reads the splash ----------
 async function loadManifest(): Promise<Manifest | null> {
   for (;;) {
     const res = await fetch(api('manifest.json'))
@@ -103,7 +103,7 @@ async function loadManifest(): Promise<Manifest | null> {
 
 async function prefetchAtlas(url: string, total: number): Promise<string> {
   const res = await fetch(url)
-  if (!res.ok || !res.body) throw new Error(`атлас: ${res.status}`)
+  if (!res.ok || !res.body) throw new Error(`atlas: ${res.status}`)
   const len = Number(res.headers.get('content-length')) || total
   const reader = res.body.getReader()
   const chunks: Uint8Array[] = []
@@ -118,7 +118,7 @@ async function prefetchAtlas(url: string, total: number): Promise<string> {
   return URL.createObjectURL(new Blob(chunks as BlobPart[], { type: 'video/mp4' }))
 }
 
-// ---------- 2. Сцена и управление ----------
+// ---------- 2. Scene and controls ----------
 let player: Player
 let renderer: THREE.WebGLRenderer
 let ar: ArHandle | null = null
@@ -141,14 +141,14 @@ function bindPanel() {
     setAria(btnPlay, player.playing ? 'panel.pause' : 'panel.play')
     $('time').textContent = fmt(v.currentTime)
     if (!dragging) seek.value = String(v.currentTime / player.duration)
-    // ошибка (нет WebGL) — конечное состояние: запоздалое событие pause от остановки видео её не перекрывает
+    // an error (no WebGL) is a final state: a late pause event from stopping the video does not override it
     if (document.body.dataset.state !== 'error') setState(player.playing ? 'playing' : v.ended ? 'ended' : 'paused')
   }
   for (const ev of ['play', 'pause', 'timeupdate', 'seeked', 'ended']) v.addEventListener(ev, sync)
-  v.addEventListener('error', () => { hooks.videoError = v.error?.code ?? -1; showDebug({ video: `ошибка ${v.error?.code}: ${v.error?.message ?? ''}` }); report('video', { code: v.error?.code, msg: v.error?.message }) })
-  // «Записать ответ» появляется сама, без выхода из AR вручную (docs/06)
+  v.addEventListener('error', () => { hooks.videoError = v.error?.code ?? -1; showDebug({ video: `error ${v.error?.code}: ${v.error?.message ?? ''}` }); report('video', { code: v.error?.code, msg: v.error?.message }) })
+  // "Record a reply" appears by itself, without leaving AR manually (docs/06)
   v.addEventListener('ended', () => {
-    // во время записи демо — по кругу и без карточки: ролик короче видео, которое снимают
+    // while recording a demo — loop and no card: the clip is shorter than the video being recorded
     if (recorder?.active) { player.seek(0); void player.play(); return }
     $('end-card').hidden = false
   })
@@ -157,14 +157,14 @@ function bindPanel() {
   $('btn-replace').onclick = () => ar?.replace()
   $('btn-rec').onclick = () => void toggleRecording()
   bindFit()
-  // пробел на компьютере — старт/пауза (на кнопке и в поле пробел делает своё — не дублируем)
+  // space on a computer — play/pause (on a button or in a field space does its own thing — do not duplicate)
   addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || e.repeat || $('overlay').hidden) return
     if ((e.target as HTMLElement).closest?.('button, a, input, select, textarea')) return
     e.preventDefault()
     void Promise.resolve(player.toggle()).catch(() => {})
   })
-  // подъём, который выбрал отправитель; получатель может поправить в «Размер»
+  // the lift chosen by the sender; the recipient can adjust it under "Size"
   applyFit({ lift: player.manifest.geometry.lift_m ?? 0 })
   $('btn-camera').onclick = () => void toggleCamera()
   $('rec-close').onclick = () => { $('rec-sheet').hidden = true }
@@ -173,11 +173,11 @@ function bindPanel() {
 }
 
 let fallback: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; resize: () => void } | undefined
-// ?probe=1 — проверить глитч касания без телефона: шар ходит сквозь голограмму, как рука в AR
+// ?probe=1 — check the contact glitch without a phone: a ball moves through the hologram like a hand in AR
 let probe: { p: ContactProbe; auto: boolean } | undefined
 
 function startFallback() {
-  // Запасной путь: то же сообщение в обычном 3D, орбита пальцем. Без извинений и объяснений (docs/06).
+  // Fallback: the same message in plain 3D, orbit with a finger. No apologies or explanations (docs/06).
   const canvas = $<HTMLCanvasElement>('stage')
   canvas.hidden = false
   if (fallback) return runFallback()
@@ -211,7 +211,7 @@ function startFallback() {
       show: () => { probe!.p.mesh.visible = true },
     }
   }
-  player.holo.startIntro(performance.now() / 1000) // сцена эффекта прорисовывается, фигура появляется
+  player.holo.startIntro(performance.now() / 1000) // the effect's stage is drawn, the figure appears
   runFallback()
 }
 
@@ -228,7 +228,7 @@ function runFallback() {
     if (probe) {
       if (probe.auto) {
         const s = performance.now() / 1000, h = player.manifest.geometry.world_height_m
-        // входит в голограмму и выходит: касание видно там, где шар пересекает её поверхность
+        // enters and leaves the hologram: contact shows where the ball crosses its surface
         probe.p.mesh.position.set(Math.sin(s * 0.5) * h * 0.3, h * 0.62 + Math.sin(s * 0.31) * h * 0.1, 0.02 + Math.sin(s * 0.8) * 0.06)
       }
       probe.p.update(renderer, camera)
@@ -244,7 +244,7 @@ function runFallback() {
   if (!player.playing) setState('paused')
 }
 
-// ---------- масштаб и подъём над проектором ----------
+// ---------- scale and lift above the projector ----------
 function applyFit(next: { scale?: number; lift?: number }) {
   player.holo.setFit(next)
   $<HTMLInputElement>('fit-scale').value = String(player.holo.fit.scale)
@@ -262,7 +262,7 @@ function bindFit() {
   $<HTMLInputElement>('fit-lift').oninput = (e) => applyFit({ lift: Number((e.target as HTMLInputElement).value) })
   $('fit-reset').onclick = () => applyFit({ scale: 1, lift: 0 })
 
-  // Жесты (слой включается в AR после постановки): два пальца — щипок, один — вверх/вниз
+  // Gestures (the layer turns on in AR after placement): two fingers — pinch, one — up/down
   const layer = $('gestures')
   const pts = new Map<number, { x: number; y: number }>()
   let start: { dist: number; scale: number; y: number; lift: number } | null = null
@@ -273,7 +273,7 @@ function bindFit() {
   layer.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId) || !start) return
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    // вверх по экрану — выше над проектором; полэкрана ≈ 0,5 м
+    // up the screen — higher above the projector; half a screen ≈ 0.5 m
     const lift = start.lift + ((start.y - midY()) / innerHeight) * 1.0
     if (pts.size > 1 && start.dist > 0) applyFit({ scale: start.scale * (dist() / start.dist), lift })
     else applyFit({ lift })
@@ -283,7 +283,7 @@ function bindFit() {
   layer.addEventListener('pointercancel', up)
 }
 
-// ---------- режим «Камера» (камера фоном, гироскоп) ----------
+// ---------- "Camera" mode (camera as background, gyroscope) ----------
 async function toggleCamera() {
   const btn = $<HTMLButtonElement>('btn-camera')
   btn.disabled = true
@@ -310,7 +310,7 @@ async function toggleCamera() {
   }
 }
 
-// ---------- запись демо ----------
+// ---------- demo recording ----------
 function showSheet(title: I18nKey, note: I18nKey | { raw: string }, result?: DemoResult, vars?: Record<string, string | number>) {
   setText($('rec-title'), title)
   if (typeof note === 'string') setText($('rec-note'), note, vars); else setRaw($('rec-note'), note.raw)
@@ -328,7 +328,7 @@ function showSheet(title: I18nKey, note: I18nKey | { raw: string }, result?: Dem
   $('rec-sheet').hidden = false
 }
 
-/** Приложение в магазинах (сервер кладёт <meta name="holo-app">): кнопки магазинов, на Android — «Открыть в приложении» */
+/** The app in the stores (the server adds <meta name="holo-app">): store buttons, on Android also "Open in the app" */
 function showAppPromo() {
   const raw = document.querySelector<HTMLMetaElement>('meta[name="holo-app"]')?.content
   if (!raw) return
@@ -337,10 +337,10 @@ function showAppPromo() {
   const ua = navigator.userAgent
   const ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua)
   const set = (id: string, href?: string) => { if (href && /^https:\/\//.test(href)) { $<HTMLAnchorElement>(id).href = href; $(id).hidden = false } }
-  // своя платформа — её магазин; на компьютере — оба
+  // own platform — its store; on a computer — both
   if (!android) set('app-ios', app.ios)
   if (!ios) set('app-android', app.android)
-  // Android: страница уже открыта в браузере — сама в приложение не перейдёт; intent откроет приложение, нет его — магазин
+  // Android: the page is already open in the browser and will not switch to the app by itself; an intent opens the app, or the store if it is missing
   if (android && app.androidPackage && /^[\w.]+$/.test(app.androidPackage)) {
     const fallback = encodeURIComponent(app.android || location.href)
     $<HTMLAnchorElement>('app-open').href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=${app.androidPackage};S.browser_fallback_url=${fallback};end`
@@ -352,7 +352,7 @@ function showAppPromo() {
 function publicHost(): string {
   const base = document.querySelector<HTMLMetaElement>('meta[name="holo-public"]')?.content
   let host = location.host
-  try { if (base) host = new URL(base).host } catch { /* битый адрес — останется текущий */ }
+  try { if (base) host = new URL(base).host } catch { /* broken address — keep the current one */ }
   hooks.watermarkUrl = host
   return host
 }
@@ -386,7 +386,7 @@ async function toggleRecording() {
   }
   $('rec-sheet').hidden = true
   $('end-card').hidden = true
-  // подпись в углу ролика: по ней в соцсетях находят сервис — публичный адрес (как в ссылках), не домашний
+  // caption in the corner of the clip: people on social networks find the service by it — the public address (as in links), not the home one
   recorder = new DemoRecorder(player.audio!, { title: tr('sent.shareTitle'), url: publicHost() })
   btn.disabled = true
   try {
@@ -412,7 +412,7 @@ function showSplashAgain() {
   $('overlay').hidden = true
   $('ar-hint').hidden = true
   $('screen-splash').hidden = false
-  // после выхода из AR — заметный путь к ответу (docs/06, петля возврата)
+  // after leaving AR — a visible path to replying (docs/06, return loop)
   $('splash-reply').hidden = false
   setText($('splash-reply'), 'view.reply')
   setState('splash')
@@ -429,7 +429,7 @@ function exitFallback() {
 
 async function view() {
   hooks.viewClickedAt = performance.now()
-  player.prime() // до первого await — пока касание ещё «живое» для iOS
+  player.prime() // before the first await — while the tap is still "live" for iOS
   $('screen-splash').hidden = true
   $('overlay').hidden = false
   await player.initAudio()
@@ -437,21 +437,21 @@ async function view() {
     try {
       renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('stage'), antialias: true, alpha: true })
     } catch (e) {
-      // браузер отключил 3D (сбой GPU-процесса, старый драйвер): иначе — звук без картинки и ни слова почему
+      // the browser disabled 3D (GPU process crash, old driver): otherwise — sound without a picture and not a word why
       report('webgl', { msg: String((e as Error)?.message).slice(0, 200) })
       player.pause()
       $('overlay').hidden = true
       $('screen-splash').hidden = false
-      $('btn-view').hidden = true // повторное нажатие ничего не изменит
+      $('btn-view').hidden = true // pressing again will not change anything
       splash('view.noWebgl', { reply: true })
       setState('error')
       return
     }
-    // шейдер не собрался (iPhone: другой компилятор) — голограммы нет, а остальная сцена есть; узнать об этом иначе нельзя
+    // the shader did not compile (iPhone: a different compiler) — no hologram but the rest of the scene is there; there is no other way to find out
     renderer.debug.onShaderError = (gl, program, vs, fs) => {
       const log = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].filter(Boolean).join(' | ').slice(0, 1500)
-      hooks.shaderError = log || 'неизвестно'
-      console.error('[holo] шейдер:', log)
+      hooks.shaderError = log || 'unknown'
+      console.error('[holo] shader:', log)
       report('shader', { log })
     }
     setTimeout(() => report('snapshot', snapshot()), 6000)
@@ -492,7 +492,7 @@ async function main() {
   }
   player = new Player(manifest, src)
   hooks.player = player
-  // Сверка с превью студии (S4): тот же кадр, тот же шейдер, та же рамка
+  // Matching the studio preview (S4): the same frame, the same shader, the same framing
   hooks.still = async (t: number) => {
     await videoAt(player.video, t)
     return toBase64(renderStill(renderer, player.holo.material, manifest.geometry.world_height_m, t))
@@ -501,11 +501,11 @@ async function main() {
   splash('view.loaded', { progress: 1 })
   showAppPromo()
   $('splash-once').hidden = !manifest.once
-  // «Голограмма от Анны» — если отправитель назвался; текстом, не разметкой
+  // "Hologram from Anna" — if the sender gave a name; as text, not markup
   if (manifest.sender_name) {
     const name = manifest.sender_name
     setText($('splash-title'), 'view.from', { name })
-    // и во вкладке — после перевода страницы (onLang зовётся и при смене языка)
+    // and in the tab title — after the page is translated (onLang is also called on language change)
     onLang(() => { document.title = tr('view.from', { name }) })
   }
   const btn = $<HTMLButtonElement>('btn-view')

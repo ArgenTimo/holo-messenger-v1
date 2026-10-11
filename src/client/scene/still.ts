@@ -1,4 +1,4 @@
-// Один кадр сообщения «в лоб», без сцены вокруг: для превью в студии и для сверки превью ↔ просмотр (S4).
+// One head-on frame of the message, without the surrounding scene: for the studio preview and the preview ↔ view check (S4).
 import * as THREE from 'three'
 import { TILE_HEIGHT, TILE_WIDTH } from '../../shared/manifest'
 import { messageCenterY } from './hologram-scene'
@@ -6,7 +6,7 @@ import { messageCenterY } from './hologram-scene'
 export const STILL_W = 256
 export const STILL_H = Math.round((STILL_W * TILE_HEIGHT) / TILE_WIDTH)
 
-/** Ортокамера, кадрирующая плоскость сообщения высотой heightM ровно по краям. */
+/** Orthographic camera framing the message plane of height heightM exactly at its edges. */
 export function frameCamera(heightM: number): THREE.OrthographicCamera {
   const w = (heightM * TILE_WIDTH) / TILE_HEIGHT
   const cy = messageCenterY(heightM)
@@ -23,7 +23,7 @@ export function messagePlane(material: THREE.Material, heightM: number): THREE.M
   return mesh
 }
 
-/** RGBA кадра размером STILL_W × STILL_H. offsetY — сдвиг плоскости в мире (для проверки C2). */
+/** RGBA frame of STILL_W × STILL_H. offsetY — plane offset in the world (for check C2). */
 export function renderStill(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial, heightM: number, time: number, offsetY = 0): Uint8Array {
   const scene = new THREE.Scene()
   const mesh = messagePlane(material, heightM)
@@ -34,10 +34,10 @@ export function renderStill(renderer: THREE.WebGLRenderer, material: THREE.Shade
   const prevXr = renderer.xr.enabled
   const prevTime = material.uniforms.uTime.value
   const prevReveal = material.uniforms.uReveal?.value
-  if (material.uniforms.uReveal) material.uniforms.uReveal.value = 1 // снимок — с проявленной фигурой
+  if (material.uniforms.uReveal) material.uniforms.uReveal.value = 1 // the snapshot shows the fully revealed figure
   renderer.xr.enabled = false
   material.uniforms.uTime.value = time
-  // кадр после перемотки: не ждём уведомления браузера о новом кадре (с Web Audio оно приходит не всегда) — грузим текущий
+  // the frame after seeking: do not wait for the browser's new-frame notification (with Web Audio it does not always come) — upload the current one
   const tex = material.uniforms.uAtlas?.value as THREE.Texture | undefined
   if (tex && (tex as THREE.VideoTexture).isVideoTexture) tex.needsUpdate = true
   renderer.setRenderTarget(rt)
@@ -55,7 +55,7 @@ export function renderStill(renderer: THREE.WebGLRenderer, material: THREE.Shade
   return px
 }
 
-/** Дождаться, пока видео покажет кадр на времени t (пауза + перемотка + rVFC). */
+/** Wait until the video shows the frame at time t (pause + seek + rVFC). */
 export async function videoAt(video: HTMLVideoElement, t: number): Promise<void> {
   video.pause()
   if (Math.abs(video.currentTime - t) > 0.001) {

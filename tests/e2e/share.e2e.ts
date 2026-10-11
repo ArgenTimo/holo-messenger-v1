@@ -7,9 +7,9 @@ import { launch, phoneContext, sleep } from './browser'
 
 const dict = (code: string) => JSON.parse(readFileSync(`src/client/i18n/locales/${code}.json`, 'utf8')) as Record<string, string>
 
-// Вирусность (2026-10-09): «Поделиться» после отправки — готовый текст на языке отправителя, не голая ссылка;
-// там, где системного меню нет (компьютер) — прямые кнопки Telegram и WhatsApp.
-describe('поделиться ссылкой', () => {
+// Virality (2026-10-09): "Share" after sending — a ready text in the sender's language, not a bare link;
+// where there is no system share sheet (desktop) — direct Telegram and WhatsApp buttons.
+describe('share the link', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
@@ -29,19 +29,19 @@ describe('поделиться ссылкой', () => {
     return page.inputValue('#link')
   }
 
-  it('телефон: системное меню — с готовым текстом и ссылкой', async () => {
+  it('phone: the system share sheet gets the ready text and the link', async () => {
     const page = await (await phoneContext(browser, { locale: 'uk-UA' })).newPage()
     await page.addInitScript(() => { (navigator as any).share = (d: unknown) => { (window as any).__shared = d; return Promise.resolve() } })
     const url = await sendMessage(page)
     await page.click('#btn-share')
     const shared = await page.evaluate(() => (window as any).__shared)
     expect(shared.url).toBe(url)
-    expect(dict('uk')['share.text'], 'текст есть в словаре').toBeTruthy()
+    expect(dict('uk')['share.text'], 'the text exists in the dictionary').toBeTruthy()
     expect(shared.text).toBe(dict('uk')['share.text'])
     expect(await page.isHidden('#share-direct')).toBe(true)
   }, 120000)
 
-  it('без системного меню — кнопки Telegram и WhatsApp с текстом и ссылкой', async () => {
+  it('no system share sheet — Telegram and WhatsApp buttons with text and link', async () => {
     const page = await (await phoneContext(browser, { locale: 'es-ES' })).newPage()
     await page.addInitScript(() => { delete (Navigator.prototype as any).share; delete (navigator as any).share })
     const url = await sendMessage(page)

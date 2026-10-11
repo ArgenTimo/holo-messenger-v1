@@ -1,6 +1,6 @@
-// Режим «Камера»: задняя камера телефона — фон сцены, голограмма стоит в пространстве по гироскопу.
-// Это 3DoF: повороты телефона голограмма «держит», шаги — нет. Работает везде, где есть камера,
-// в том числе на iPhone, где WebXR-AR в Safari нет. Запись демо в этом режиме — просто холст.
+// "Camera" mode: the phone's rear camera is the scene background, the hologram stays in space via the gyroscope.
+// This is 3DoF: the hologram holds against phone rotation, not against steps. Works wherever there is a camera,
+// including iPhone, where Safari has no WebXR AR. Demo recording in this mode is just the canvas.
 import * as THREE from 'three'
 import { frameDone } from './frame-hook'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -10,7 +10,7 @@ import { addLights, messageCenterY } from '../scene/hologram-scene'
 export interface CameraModeHandle { stop(): void; readonly camera: THREE.PerspectiveCamera }
 
 function backgroundQuad(texture: THREE.Texture): THREE.Mesh {
-  // полноэкранный прямоугольник с кадрированием «cover», рисуется первым и без глубины
+  // full-screen quad with "cover" cropping, drawn first and without depth
   const mat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
     uniforms: { uTex: { value: texture }, uScale: { value: new THREE.Vector2(1, 1) } },
@@ -26,10 +26,10 @@ function backgroundQuad(texture: THREE.Texture): THREE.Mesh {
   return m
 }
 
-// Ориентация устройства → кватернион камеры (как в бывшем DeviceOrientationControls из three)
+// Device orientation → camera quaternion (as in the former DeviceOrientationControls from three)
 const zee = new THREE.Vector3(0, 0, 1)
 const qScreen = new THREE.Quaternion()
-const qWorld = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)) // камера смотрит из задней стороны, а не вверх
+const qWorld = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)) // the camera looks out of the back, not up
 function orientationQuaternion(out: THREE.Quaternion, alpha: number, beta: number, gamma: number, screenAngle: number) {
   out.setFromEuler(new THREE.Euler(beta, alpha, -gamma, 'YXZ'))
   out.multiply(qWorld)
@@ -37,7 +37,7 @@ function orientationQuaternion(out: THREE.Quaternion, alpha: number, beta: numbe
 }
 
 export async function startCameraMode(renderer: THREE.WebGLRenderer, player: Player, hooks: Record<string, unknown>): Promise<CameraModeHandle> {
-  // Разрешение на гироскоп в iOS спрашивается только из жеста — до любого await
+  // On iOS gyroscope permission can only be requested from a gesture — before any await
   const orientPermission: Promise<string> | undefined = (DeviceOrientationEvent as any).requestPermission?.()
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
   const video = document.createElement('video')
@@ -53,7 +53,7 @@ export async function startCameraMode(renderer: THREE.WebGLRenderer, player: Pla
   const bg = backgroundQuad(camTex)
   scene.add(bg)
   const h = player.manifest.geometry.world_height_m
-  // голограмма ниже глаз и впереди — как на столе перед человеком
+  // the hologram is below eye level and in front — like on a table in front of the person
   const root = player.holo.root
   root.position.set(0, -0.45, -0.9)
   root.quaternion.identity()
@@ -62,7 +62,7 @@ export async function startCameraMode(renderer: THREE.WebGLRenderer, player: Pla
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 50)
   camera.position.set(0, 0, 0)
 
-  // Гироскоп. «Начало» — ориентация в момент включения: человек смотрит вдоль −Z, туда и стоит голограмма.
+  // Gyroscope. "Origin" is the orientation at switch-on: the person looks along −Z, which is where the hologram stands.
   let gyro = false
   let alpha0: number | undefined
   const onOrient = (e: DeviceOrientationEvent) => {
@@ -76,7 +76,7 @@ export async function startCameraMode(renderer: THREE.WebGLRenderer, player: Pla
   void orientPermission?.catch(() => 'denied')
   addEventListener('deviceorientation', onOrient)
 
-  // Без гироскопа (компьютер) — пальцем/мышью вокруг голограммы
+  // Without a gyroscope (computer) — finger/mouse around the hologram
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.target.set(0, root.position.y + messageCenterY(h), root.position.z)
   controls.enablePan = false

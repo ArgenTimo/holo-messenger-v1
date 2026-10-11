@@ -1,4 +1,4 @@
-// Воспроизведение: одно <video> на картинку и звук — пауза и перемотка не могут разъехаться (C4, C5).
+// Playback: a single <video> for picture and sound — pause and seek cannot drift apart (C4, C5).
 import * as THREE from 'three'
 import type { Manifest } from '../../shared/manifest'
 import { buildHologramScene, type HologramScene } from '../scene/hologram-scene'
@@ -31,7 +31,7 @@ export class Player {
     v.requestVideoFrameCallback?.(() => { if (!this.firstFrameAt) this.firstFrameAt = performance.now() })
   }
 
-  /** Вызывать из жеста пользователя: AudioContext без жеста не стартует. */
+  /** Call from a user gesture: AudioContext does not start without one. */
   initAudio() {
     if (!this.audio) this.audio = new SpatialAudio(this.video, this.manifest)
     return this.audio.resume()
@@ -40,13 +40,13 @@ export class Player {
   get duration() { return Number.isFinite(this.video.duration) ? this.video.duration : this.manifest.duration_ms / 1000 }
   get playing() { return !this.video.paused && !this.video.ended }
 
-  // iOS Safari разрешает play() со звуком только синхронно в обработчике касания: после await разрешение потеряно
+  // iOS Safari allows play() with sound only synchronously in a tap handler: after an await the permission is lost
   async play() { this.primeId++; this.priming = false; this.video.muted = false; const p = this.video.play(); void this.audio?.resume(); await p }
-  /** Вызывать из касания «Смотреть»: беззвучный старт и стоп — iOS до play() не декодирует ни кадра, голограмма пустая. */
+  /** Call from the "Watch" tap: a silent start and stop — iOS decodes no frame before play(), so the hologram is empty. */
   prime() {
     const v = this.video
     if (!v.paused) return
-    // ▶ или перемотка раньше, чем запуск отработал, — прогрев им не мешает
+    // ▶ or a seek before the start finished — the warm-up does not get in their way
     const id = ++this.primeId
     const t0 = v.currentTime
     this.priming = true
@@ -56,7 +56,7 @@ export class Player {
   }
   private primeId = 0
   private priming = false
-  /** Перемотка во время прогрева: прогрев больше не нужен — стоп без звука, а не тихое воспроизведение */
+  /** A seek during warm-up: the warm-up is no longer needed — stop silently instead of playing quietly */
   private stopPrime() {
     if (!this.priming) return
     this.primeId++
@@ -69,7 +69,7 @@ export class Player {
   seek(t: number) { this.stopPrime(); this.video.currentTime = Math.max(0, Math.min(this.duration - 0.05, t)) }
   step(dir: 1 | -1) { this.seek(this.video.currentTime + dir * SEEK_STEP_S) }
 
-  /** Кадр: время сцены — по часам страницы (дрейф, полосы), звук — от проектора к камере. */
+  /** Frame: scene time follows the page clock (drift, stripes), sound goes from the projector to the camera. */
   frame(nowS: number, camera: THREE.Camera) {
     this.holo.update(nowS)
     if (this.audio) {

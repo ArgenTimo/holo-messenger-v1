@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto'
 
-// 12 символов без визуально похожих 0 O l 1 I (docs/08), криптографический источник (docs/09)
+// 12 characters without look-alikes 0 O l 1 I (docs/08), cryptographic source (docs/09)
 export const TOKEN_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 export const TOKEN_RE = /^[23456789A-HJ-NP-Za-km-z]{12}$/
 
@@ -10,7 +10,7 @@ export function newToken(): string {
   return t
 }
 
-// 64 бита: по id отдаётся QR, а в QR — токен. 8 hex из примера docs/03 перебираются (см. журнал)
+// 64 bits: the QR is served by id and contains the token. The 8 hex chars from the docs/03 example are brute-forceable (see journal)
 export const newId = () => `m_${randomBytes(8).toString('hex')}`
 export const newDeleteKey = () => randomBytes(16).toString('base64url')
 export const ID_RE = /^m_[0-9a-f]{16}$/

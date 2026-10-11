@@ -1,7 +1,7 @@
-// События для приложения (docs/mobile/04, «Реалтайм»): новое сообщение, прочитано, заявка в друзья…
-// Долгий опрос: GET /api/v2/events?after=<курсор> отвечает сразу, если есть новое, иначе ждёт до 25 с.
-// Работает через любой прокси и туннель (ngrok), без отдельного протокола; WebSocket — та же лента, позже.
-// Лента в памяти процесса: после перезапуска курсор старый — ответ reset, клиент перечитывает беседы.
+// Events for the app (docs/mobile/04, "Realtime"): new message, read receipt, friend request…
+// Long polling: GET /api/v2/events?after=<cursor> answers at once if there is something new, otherwise waits up to 25 s.
+// Works through any proxy and tunnel (ngrok) without a separate protocol; WebSocket will carry the same feed later.
+// The feed lives in process memory: after a restart the cursor is stale — the answer is reset and the client reloads its chats.
 import { randomBytes } from 'node:crypto'
 
 export interface HoloEvent { seq: number; type: string; data: Record<string, unknown> }
@@ -27,19 +27,19 @@ export class EventBus {
 
   cursor(seq = this.seq) { return `${this.boot}.${seq}` }
 
-  /** События после курсора. reset — курсор от прошлого запуска или слишком старый: перечитать всё */
+  /** Events after the cursor. reset — the cursor is from a previous run or too old: reload everything */
   since(account: string, cursor: string | undefined): { events: HoloEvent[]; reset: boolean } {
     const [boot, n] = (cursor ?? '').split('.')
     const feed = this.feeds.get(account) ?? []
     if (!cursor) return { events: [], reset: false }
     const after = Number(n)
     if (boot !== this.boot || !Number.isInteger(after) || after > this.seq) return { events: [], reset: true }
-    // пропущенное уже вытеснено из ленты — тоже перечитать
+    // missed events were already pushed out of the feed — reload as well
     if (feed.length === KEEP && feed[0].seq > after + 1) return { events: [], reset: true }
     return { events: feed.filter((e) => e.seq > after), reset: false }
   }
 
-  /** Ждать события аккаунта не дольше ms; отмена — если клиент ушёл */
+  /** Wait for an account event at most ms; cancelled when the client goes away */
   wait(account: string, ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((done) => {
       const set = this.waiters.get(account) ?? new Set()

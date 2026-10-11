@@ -1,5 +1,5 @@
-// Языки интерфейса (2026-10-09): 20 самых распространённых в мире + украинский, белорусский, польский.
-// Без флагов: язык — не страна (английский, испанский, арабский — десятки стран); название — на самом языке.
+// Interface languages (2026-10-09): the 20 most widespread in the world + Ukrainian, Belarusian, Polish.
+// No flags: a language is not a country (English, Spanish, Arabic span dozens of countries); each name is in the language itself.
 export const LOCALES = [
   { code: 'en', name: 'English' },
   { code: 'zh', name: '中文' },
@@ -29,11 +29,11 @@ export const LOCALES = [
 export type Lang = (typeof LOCALES)[number]['code']
 export const LANGS = LOCALES.map((l) => l.code) as Lang[]
 export const DEFAULT_LANG: Lang = 'en'
-/** Строго по списку: `in` пропустил бы унаследованное (toString, __proto__) */
+/** Strictly by the list: `in` would let inherited keys through (toString, __proto__) */
 export const isLang = (v: unknown): v is Lang => typeof v === 'string' && (LANGS as string[]).includes(v)
 export const isRtl = (lang: Lang) => LOCALES.some((l) => l.code === lang && 'rtl' in l && l.rtl)
 
-/** Первый поддерживаемый из списка предпочтений (navigator.languages, Accept-Language): по основному подтегу. */
+/** The first supported entry from a preference list (navigator.languages, Accept-Language): by primary subtag. */
 export function pickLang(prefs: readonly string[]): Lang {
   for (const p of prefs) {
     const base = p.trim().toLowerCase().split(/[-_;]/)[0]
@@ -42,7 +42,7 @@ export function pickLang(prefs: readonly string[]): Lang {
   return DEFAULT_LANG
 }
 
-/** Accept-Language → предпочтения по убыванию q */
+/** Accept-Language → preferences by descending q */
 export function parseAcceptLanguage(h: string | undefined): string[] {
   if (!h) return []
   return h.split(',').map((part) => {

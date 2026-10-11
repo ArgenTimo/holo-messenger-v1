@@ -1,26 +1,26 @@
-// Качество объёма (эксперимент, 2026-10-09): крупнее модель глубины, чаще опорные кадры, плотнее сетка.
-// Считается на GPU того, кто держит сервер; «обычное» — как было до появления выбора.
+// Volume quality (experiment, 2026-10-09): a bigger depth model, more keyframes, a denser grid.
+// Computed on the server owner's GPU; "standard" is how it was before the choice existed.
 export const QUALITIES = ['standard', 'high', 'max', 'ultra'] as const
 export type Quality = (typeof QUALITIES)[number]
 
 export interface QualitySpec {
-  /** примерное время пересчёта, мин (подпись — в словарях: quality.minutes) */
+  /** approximate processing time, min (the label is in the dictionaries: quality.minutes) */
   minutes: number
-  /** файл весов Sapiens-depth в models/weights */
+  /** Sapiens-depth weights file in models/weights */
   weights: string
-  /** секунд модели на кадр (fp16, 1024×768) на RTX 3070 Laptop — замерено 2026-10-09; по нему выбирается шаг опорных кадров */
+  /** model seconds per frame (fp16, 1024×768) on an RTX 3070 Laptop — measured 2026-10-09; the keyframe step is chosen from it */
   frameS: number
-  /** бюджет модели глубины: секунд на секунду ролика */
+  /** depth model budget: seconds per second of clip */
   budgetPerSec: number
-  /** сетка сообщения в объёмном режиме */
+  /** message grid in volumetric mode */
   grid: [number, number]
-  /** таймаут всего конвейера */
+  /** timeout for the whole pipeline */
   timeoutMs: number
-  /** битрейт атласа, кбит/с (docs/03: 2500); выше — меньше шума сжатия в тайле глубины */
+  /** atlas bitrate, kbit/s (docs/03: 2500); higher means less compression noise in the depth tile */
   atlasKbps: number
-  /** «Ультра»: каждый кадр, рамка по человеку, усреднение с отражением, сглаживание в обе стороны (holo_models.py) */
+  /** "Ultra": every frame, a person-fitted box, averaging with the mirrored frame, two-sided smoothing (holo_models.py) */
   ultra?: boolean
-  /** обещание на кнопке «до N мин» (таймаут — с запасом сверх него) */
+  /** the promise on the button, "up to N min" (the timeout has headroom above it) */
   upToMinutes?: number
 }
 
@@ -28,8 +28,8 @@ export const QUALITY: Record<Quality, QualitySpec> = {
   standard: { minutes: 1, weights: 'sapiens_0.3b_render_people_epoch_100_torchscript.pt2', frameS: 0.32, budgetPerSec: 2.5, grid: [128, 228], timeoutMs: 300_000, atlasKbps: 2500 },
   high: { minutes: 1.5, weights: 'sapiens_0.6b_render_people_epoch_70_torchscript.pt2', frameS: 0.47, budgetPerSec: 6, grid: [192, 341], timeoutMs: 600_000, atlasKbps: 2500 },
   max: { minutes: 2, weights: 'sapiens_1b_render_people_epoch_88_torchscript.pt2', frameS: 0.69, budgetPerSec: 10, grid: [256, 455], timeoutMs: 900_000, atlasKbps: 2500 },
-  // Эксперимент (2026-10-10): заметно точнее «Максимума» ценой времени — до 30 минут на 30-секундный ролик.
-  // frameS — два прохода модели (кадр и отражение) по 0,69 с плюс запас; бюджет не нужен — считается каждый кадр.
+  // Experiment (2026-10-10): noticeably more accurate than "Max" at the cost of time — up to 30 minutes for a 30-second clip.
+  // frameS — two model passes (frame and mirror) of 0.69 s each plus headroom; no budget needed — every frame is computed.
   ultra: { minutes: 15, weights: 'sapiens_1b_render_people_epoch_88_torchscript.pt2', frameS: 1.5, budgetPerSec: 0, grid: [384, 683], timeoutMs: 35 * 60_000, atlasKbps: 8000, ultra: true, upToMinutes: 30 },
 }
 

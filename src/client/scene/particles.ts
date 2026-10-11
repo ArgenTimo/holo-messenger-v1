@@ -1,13 +1,13 @@
-// Частицы эффекта (как particles в студии holo-effects): угли, дым, снег, искры, пыль, пиксели, пепел, пламя.
-// Всё считает вершинный шейдер от времени и номера частицы — без CPU. Частица рождается в случайной точке
-// кадра и видна, только если там человек (маска атласа) или форма: так угли летят от фигуры, а не от рамки.
+// Effect particles (like particles in the holo-effects studio): embers, smoke, snow, sparks, dust, pixels, ash, flame.
+// The vertex shader computes everything from time and the particle index — no CPU. A particle is born at a random point
+// of the frame and is visible only where the person (atlas mask) or the shape is: so embers fly off the figure, not the frame.
 import * as THREE from 'three'
 import { PARTICLE_LOOKS } from '../../shared/effects'
 import { SHAPES_GLSL } from './shapes-glsl'
 
 const COUNT = 300
 
-/** Вид → [жизнь с, размер м, цвет начала, цвет конца, смешение] */
+/** Look → [life s, size m, start color, end color, blending] */
 const LOOK: Record<string, { life: number; size: number; c1: number; c2: number; additive: boolean }> = {
   embers: { life: 1.8, size: 0.006, c1: 0xffd36b, c2: 0xff2a00, additive: true },
   smoke: { life: 3.0, size: 0.06, c1: 0x4a4440, c2: 0x9a948e, additive: false },
@@ -43,22 +43,22 @@ const vertex = /* glsl */ `
     float age = fract(t / uLife);
     vAge = age;
     vec2 o = vec2(hash(vec2(aSeed, cycle)), hash(vec2(cycle, aSeed + 3.7)));
-    // снег и пиксели падают сверху всей области; остальное — от фигуры
+    // snow and pixels fall from the top of the whole area; the rest comes from the figure
     bool fromTop = uLook == 3 || uLook == 6;
     vec2 ouv = fromTop ? vec2(o.x, 1.05) : o;
     float alive = step(hash(vec2(aSeed, 9.1)), uRate) * step(0.001, uReveal);
     float vis = fromTop ? alive : alive * step(0.5, inside(ouv));
     vec3 p = uMsgCenter + vec3((ouv - 0.5) * uMsgSize, 0.0) * uMsgScale;
-    float s = age * uLife; // секунд с рождения
+    float s = age * uLife; // seconds since birth
     vec3 drift = vec3(sin(s * 2.0 + aSeed * 30.0), 0.0, cos(s * 1.7 + aSeed * 20.0));
-    if (uLook == 1) p += vec3(0.0, 0.12 * s, 0.0) + drift * 0.012 * s;                 // угли: вверх, завихрения
-    else if (uLook == 2) p += vec3(0.0, 0.06 * s, 0.0) + drift * 0.02 * s;             // дым: медленно вверх
-    else if (uLook == 3) p += vec3(0.0, -0.08 * s, 0.0) + drift * 0.01 * s;            // снег: вниз
-    else if (uLook == 4) { vec3 v = normalize(vec3(o.x - 0.5, 0.6, o.y - 0.5)) * 0.35; p += v * s + vec3(0.0, -0.5 * s * s, 0.0); } // искры
-    else if (uLook == 5) p += drift * 0.008 * s + vec3(0.0, 0.01 * s, 0.0);            // пыль
-    else if (uLook == 6) p += vec3(0.0, -0.3 * s, 0.0);                                // пиксели: падают
-    else if (uLook == 7) p += vec3(0.0, 0.05 * s, 0.0) + drift * 0.015 * s;            // пепел
-    else if (uLook == 8) p += vec3(0.0, 0.25 * s, 0.0) + drift * 0.006 * s;            // пламя
+    if (uLook == 1) p += vec3(0.0, 0.12 * s, 0.0) + drift * 0.012 * s;                 // embers: up, swirling
+    else if (uLook == 2) p += vec3(0.0, 0.06 * s, 0.0) + drift * 0.02 * s;             // smoke: slowly up
+    else if (uLook == 3) p += vec3(0.0, -0.08 * s, 0.0) + drift * 0.01 * s;            // snow: down
+    else if (uLook == 4) { vec3 v = normalize(vec3(o.x - 0.5, 0.6, o.y - 0.5)) * 0.35; p += v * s + vec3(0.0, -0.5 * s * s, 0.0); } // sparks
+    else if (uLook == 5) p += drift * 0.008 * s + vec3(0.0, 0.01 * s, 0.0);            // dust
+    else if (uLook == 6) p += vec3(0.0, -0.3 * s, 0.0);                                // pixels: falling
+    else if (uLook == 7) p += vec3(0.0, 0.05 * s, 0.0) + drift * 0.015 * s;            // ash
+    else if (uLook == 8) p += vec3(0.0, 0.25 * s, 0.0) + drift * 0.006 * s;            // flame
     vVisible = vis;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     float grow = uLook == 2 ? 1.0 + 2.0 * age : uLook == 8 ? 1.0 - 0.7 * age : 1.0;
@@ -111,7 +111,7 @@ export function createParticles(atlas: THREE.Texture, lookIndex: number, rate: n
   pts.name = `particles-${look}`
   pts.frustumCulled = false
   pts.renderOrder = 4
-  // высота кадра в пикселях — для размера точек в метрах
+  // frame height in pixels — for point size in meters
   pts.onBeforeRender = (renderer) => {
     const v = new THREE.Vector2()
     renderer.getDrawingBufferSize(v)

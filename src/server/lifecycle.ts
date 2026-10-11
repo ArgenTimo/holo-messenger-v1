@@ -1,19 +1,19 @@
-// Жизнь данных (docs/09-security.md): once — час после первого просмотра, days_7/days_30 — по сроку от отправки,
-// удаление физическое, запись — ещё 90 дней после удаления бандла (разбор жалоб). Черновики студии — сутки.
-// Плюс мусор после сбоев: исходники неудачных обработок и рабочие каталоги.
+// Data lifetime (docs/09-security.md): once — one hour after the first view, days_7/days_30 — from the send time,
+// deletion is physical, the record is kept 90 more days after the bundle is gone (complaint review). Studio drafts — one day.
+// Plus leftovers after crashes: sources of failed jobs and work directories.
 import { readdirSync } from 'node:fs'
 import type { Store, MessageRecord } from './store'
 
 const H = 3600_000, D = 24 * H
 export const LIFE = { onceAfterView: H, onceUnviewed: 30 * D, draft: D, recordKeep: 90 * D, days_7: 7 * D, days_30: 30 * D }
 
-/** Когда бандл перестаёт быть доступным (мс) */
+/** When the bundle stops being available (ms) */
 export function expiresAt(r: MessageRecord): number {
   const created = Date.parse(r.created_at)
   if (r.published === false) return created + LIFE.draft
   const sent = Date.parse(r.published_at ?? r.created_at)
   if (r.lifetime === 'once' && r.audience?.length) {
-    // в беседе: живёт, пока не посмотрели все получатели, и ещё час после последнего
+    // in a chat: lives until every recipient has viewed it, plus one hour after the last view
     const seen = Object.entries(r.viewers ?? {}).filter(([a]) => r.audience!.includes(a)).map(([, t]) => Date.parse(t))
     return seen.length >= r.audience.length ? Math.max(...seen) + LIFE.onceAfterView : sent + LIFE.onceUnviewed
   }
@@ -23,7 +23,7 @@ export function expiresAt(r: MessageRecord): number {
 
 export const isExpired = (r: MessageRecord, now = Date.now()) => now >= expiresAt(r)
 
-/** Истекло опубликованное: файлы — прочь, запись — с отметкой. Черновик — целиком. */
+/** A published message expired: files go, the record gets a mark. A draft goes entirely. */
 export function expire(store: Store, r: MessageRecord, now = Date.now()) {
   if (r.published === false) return store.remove(r.id)
   store.purgeFiles(r.id)
@@ -31,7 +31,7 @@ export function expire(store: Store, r: MessageRecord, now = Date.now()) {
 }
 
 /**
- * Уборка (при старте и раз в 10 минут). busy(id) — обрабатывается сейчас: не трогаем.
+ * Cleanup (at startup and every 10 minutes). busy(id) — being processed right now: leave it alone.
  */
 export function sweep(store: Store, now = Date.now(), busy: (id: string) => boolean = () => false) {
   let expired = 0, drafts = 0, records = 0, leftovers = 0
@@ -48,10 +48,10 @@ export function sweep(store: Store, now = Date.now(), busy: (id: string) => bool
       expire(store, r, now)
       continue
     }
-    // неудачная обработка: бандла нет и не будет — исходник и рабочий каталог больше не нужны
+    // failed processing: there is no bundle and never will be — the source and work directory are no longer needed
     if (r.status === 'failed') { store.purgeFiles(r.id); leftovers++ }
   }
-  // осиротевшее: каталоги и исходники без записи
+  // orphans: directories and sources without a record
   for (const name of readdirSync(store.bundlesDir)) {
     const id = name.replace(/\.work$/, '')
     if (!ids.has(id) && !busy(id)) { store.purgeFiles(id); leftovers++ }

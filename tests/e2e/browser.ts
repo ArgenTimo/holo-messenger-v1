@@ -1,6 +1,6 @@
 import { chromium, type Browser, type BrowserContext } from 'playwright-core'
 
-// Системный Chrome, без скачивания браузеров. Камера и микрофон — фейковые устройства Chrome.
+// System Chrome, no browser downloads. Camera and microphone are Chrome's fake devices.
 export async function launch(extraArgs: string[] = []): Promise<Browser> {
   return chromium.launch({
     executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
@@ -16,7 +16,7 @@ export async function phoneContext(b: Browser, extra: Parameters<Browser['newCon
   return b.newContext({
     ignoreHTTPSErrors: true,
     viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
-    // проверки написаны по русскому интерфейсу и тёмной теме; языки и тема — отдельно (i18n.e2e.ts)
+    // checks are written against the Russian UI and the dark theme; languages and theme are tested separately (i18n.e2e.ts)
     locale: 'ru-RU', colorScheme: 'dark',
     permissions: ['camera', 'microphone'],
     ...extra,

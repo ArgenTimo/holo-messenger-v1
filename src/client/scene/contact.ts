@@ -1,27 +1,27 @@
-// Глитч касания: рука или предмет входит в голограмму — вокруг него ~1 см чистого пространства, дальше 1–2 см глитча.
-// Идея — из holo-web (решение 0028, shared/src/contact.ts): касание неизвестно заранее и ищется вживую каждый кадр
-// по «знаковому расстоянию до реального мира». Там — 1500 точек на скелетной модели и сферы глитча; у нас голограмма —
-// поверхность из видео без скелета, поэтому то же самое считается попиксельно в шейдере голограммы:
-// для каждого её пикселя — расстояние до ближайшей реальной поверхности по карте глубины телефона
-// (WebXR Depth Sensing, ARCore), с кольцом выборок вокруг пикселя.
-//   реальное ближе голограммы → пиксель закрыт рукой (не рисуется)
-//   до CONTACT.clear          → чистое пространство (не рисуется)
-//   ещё CONTACT.band          → глитч в цветах выбранного эффекта
-// На компьютере и в тестах вместо телефона — «пробник» (?probe=1): виртуальный шар, его глубина пишется в ту же текстуру.
+// Contact glitch: a hand or object enters the hologram — ~1 cm of clear space around it, then 1–2 cm of glitch.
+// The idea comes from holo-web (decision 0028, shared/src/contact.ts): contact is not known in advance and is found live every frame
+// from the "signed distance to the real world". There it is 1500 points on a skeletal model and glitch spheres; our hologram is
+// a surface from video without a skeleton, so the same thing is computed per pixel in the hologram shader:
+// for each of its pixels — the distance to the nearest real surface from the phone's depth map
+// (WebXR Depth Sensing, ARCore), with a ring of samples around the pixel.
+//   real surface closer than the hologram → the pixel is covered by the hand (not drawn)
+//   up to CONTACT.clear              → clear space (not drawn)
+//   another CONTACT.band             → glitch in the chosen effect's colors
+// On a computer and in tests the phone is replaced by a "probe" (?probe=1): a virtual ball whose depth is written to the same texture.
 import * as THREE from 'three'
 
 export const CONTACT = { clear: 0.01, band: 0.02 }
-/** Толщина предмета за его видимой поверхностью (рука, кисть), м */
+/** Object thickness behind its visible surface (arm, hand), m */
 const CONTACT_THICK = 0.06
 
-/** Общие для всех материалов голограммы uniform: карта глубины одна на кадр. */
+/** Uniforms shared by all hologram materials: one depth map per frame. */
 export const contactUniforms = {
   uContactOn: { value: 0 },
   uContactDepth: { value: emptyDepth() as THREE.Texture },
-  /** нормированные координаты вида (0..1, начало — левый верх, как в WebXR) → uv карты глубины */
+  /** normalized view coordinates (0..1, origin top-left as in WebXR) → depth map uv */
   uContactFromView: { value: new THREE.Matrix4() },
   uContactVp: { value: new THREE.Vector4(0, 0, 1, 1) },
-  /** projectionMatrix[0][0], [1][1] камеры, которой рисуется кадр */
+  /** projectionMatrix[0][0], [1][1] of the camera that renders the frame */
   uContactProj: { value: new THREE.Vector2(1, 1) },
   uContactClear: { value: CONTACT.clear },
   uContactBand: { value: CONTACT.band },
@@ -46,7 +46,7 @@ export const CONTACT_GLSL = /* glsl */ `
   uniform float uContactClear, uContactBand;
   varying float vViewZ;
 
-  // глубина реального мира (м) в точке экрана; 0 — неизвестно
+  // real-world depth (m) at a screen point; 0 — unknown
   float realDepthAt(vec2 nv) {
     vec4 d = uContactFromView * vec4(nv, 0.0, 1.0);
     vec2 duv = d.xy / d.w;
@@ -54,7 +54,7 @@ export const CONTACT_GLSL = /* glsl */ `
     return textureLod(uContactDepth, duv, 0.0).r;
   }
 
-  // Расстояние (м) от этого пикселя голограммы до ближайшей реальной поверхности рядом; −1 — реальное перед ним.
+  // Distance (m) from this hologram pixel to the nearest real surface nearby; −1 — something real is in front of it.
   float contactDistance() {
     vec2 nv = (gl_FragCoord.xy - uContactVp.xy) / uContactVp.zw;
     nv.y = 1.0 - nv.y;
@@ -62,19 +62,19 @@ export const CONTACT_GLSL = /* glsl */ `
     float z0 = realDepthAt(nv);
     if (z0 > 0.0 && z0 < zf - 0.003) return -1.0;
     float best = z0 > 0.0 ? z0 - zf : 1e3;
-    // кольца выборок: 0,5 и 1 см — чистый зазор (граница включительно: пиксель, до которого предмет «дотягивается»
-    // кольцом 1 см, — в зазоре), 1,5–3 см — полоса глитча, сильнее ближе к зазору
+    // sample rings: 0.5 and 1 cm — the clear gap (border inclusive: a pixel the object "reaches"
+    // with the 1 cm ring is in the gap), 1.5–3 cm — the glitch band, stronger closer to the gap
     float radii[5] = float[5](uContactClear * 0.5, uContactClear, uContactClear + uContactBand * 0.25, uContactClear + uContactBand * 0.5, uContactClear + uContactBand);
     for (int ring = 0; ring < 5; ring++) {
       float r = radii[ring];
-      vec2 off = r / max(zf, 0.05) * 0.5 * uContactProj; // метры на глубине пикселя → доли экрана
+      vec2 off = r / max(zf, 0.05) * 0.5 * uContactProj; // meters at the pixel's depth → screen fractions
       for (int k = 0; k < 8; k++) {
         float a = float(k) * 0.7853982 + float(ring) * 0.3926991;
         float z = realDepthAt(nv + vec2(cos(a), sin(a)) * off);
         if (z <= 0.0) continue;
         float dz = z - zf;
-        // карта видит только лицевую сторону предмета: рука или шар продолжаются за ней вглубь (~CONTACT_THICK),
-        // поэтому реальное перед пикселем — это рядом по сторонам, а не «в нескольких см спереди»
+        // the map only sees the front of an object: a hand or ball continues behind it (~CONTACT_THICK),
+        // so "real in front of the pixel" means nearby to the sides, not "a few cm in front"
         dz = dz < 0.0 ? min(0.0, dz + ${CONTACT_THICK.toFixed(3)}) : dz;
         best = min(best, sqrt(r * r + dz * dz));
       }
@@ -83,12 +83,12 @@ export const CONTACT_GLSL = /* glsl */ `
   }
 `
 
-/** Каждому материалу голограммы: свои камера и окно вывода — из того, чем рисуется кадр (в AR — камера телефона). */
+/** Per hologram material: its own camera and viewport — from whatever renders the frame (in AR — the phone camera). */
 export function attachContact(material: THREE.ShaderMaterial) {
   Object.assign(material.uniforms, contactUniforms)
   const vp = new THREE.Vector4()
   material.onBeforeRender = (renderer, _scene, camera) => {
-    // окно вывода в пикселях буфера (в XR — окно вида телефона), как gl_FragCoord
+    // viewport in buffer pixels (in XR — the phone's view viewport), like gl_FragCoord
     renderer.getCurrentViewport(vp)
     contactUniforms.uContactVp.value.copy(vp)
     const e = camera.projectionMatrix.elements
@@ -96,16 +96,16 @@ export function attachContact(material: THREE.ShaderMaterial) {
   }
 }
 
-// ---------- телефон: карта глубины WebXR (cpu-optimized) ----------
+// ---------- phone: WebXR depth map (cpu-optimized) ----------
 
-/** Сырые значения карты глубины → метры, построчно сверху, как отдаёт WebXR; 0 — неизвестно. */
+/** Raw depth map values → meters, rows from the top as WebXR provides them; 0 — unknown. */
 export function depthToMeters(data: ArrayBuffer, width: number, height: number, rawToMeters: number, format: string, out?: Float32Array): Float32Array {
   const n = width * height
   const res = out && out.length === n ? out : new Float32Array(n)
   if (format === 'float32') {
     const src = new Float32Array(data, 0, n)
     for (let i = 0; i < n; i++) res[i] = src[i] * rawToMeters
-  } else { // luminance-alpha / unsigned-short: 16 бит на точку
+  } else { // luminance-alpha / unsigned-short: 16 bits per point
     const src = new Uint16Array(data, 0, n)
     for (let i = 0; i < n; i++) res[i] = src[i] * rawToMeters
   }
@@ -117,7 +117,7 @@ export const XR_DEPTH_INIT: XRDepthStateInit = {
   dataFormatPreference: ['luminance-alpha', 'float32'],
 }
 
-/** Каждый кадр AR: карта глубины телефона → общая текстура контакта. Нет карты — эффект выключен. */
+/** Every AR frame: the phone's depth map → the shared contact texture. No map — the effect is off. */
 export class XrDepthFeed {
   private tex?: THREE.DataTexture
   private buf?: Float32Array
@@ -155,14 +155,14 @@ export class XrDepthFeed {
   }
 }
 
-// ---------- компьютер и тесты: пробник ----------
+// ---------- computer and tests: probe ----------
 
 const probeDepthMaterial = new THREE.ShaderMaterial({
   vertexShader: /* glsl */ `varying float vZ; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }`,
   fragmentShader: /* glsl */ `varying float vZ; void main() { gl_FragColor = vec4(vZ, 0.0, 0.0, 1.0); }`,
 })
 
-/** Виртуальный «предмет» для проверки касания без телефона: шар, видимый и пишущий свою глубину в карту контакта. */
+/** A virtual "object" for checking contact without a phone: a ball that is visible and writes its depth to the contact map. */
 export class ContactProbe {
   readonly mesh: THREE.Mesh
   private target: THREE.WebGLRenderTarget
@@ -177,11 +177,11 @@ export class ContactProbe {
     this.depthMesh = new THREE.Mesh(g, probeDepthMaterial)
     this.depthScene.add(this.depthMesh)
     this.target = new THREE.WebGLRenderTarget(256, 256, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true })
-    // нормированные координаты вида (верх — 0) → uv цели отрисовки (низ — 0)
+    // normalized view coordinates (top — 0) → render target uv (bottom — 0)
     contactUniforms.uContactFromView.value.set(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1)
   }
 
-  /** Перед кадром: глубина шара с той же камеры → карта контакта. */
+  /** Before a frame: the ball's depth from the same camera → contact map. */
   update(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2())
     const w = 256, h = Math.max(1, Math.round(256 * size.y / Math.max(1, size.x)))

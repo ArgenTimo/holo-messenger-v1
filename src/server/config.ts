@@ -15,26 +15,28 @@ export interface Config {
   storage: string
   maxUploadMb: number
   workerDelayMs: number
-  /** только для проверок: задержка перед проверкой загруженного видео */
+  /** tests only: delay before checking an uploaded video */
   acceptDelayMs: number
-  /** лимиты по адресу (docs/09); lan — ограничивать ли свою сеть (по умолчанию нет: свои тесты не упираются) */
+  /** per-address limits (docs/09); lan — whether to limit the local network too (off by default so local tests don't hit them) */
   limits: { hour: number; day: number; draftsHour: number; draftsDay: number; active: number; lan: boolean; ultraDay: number }
-  /** Монетизация (docs/mobile/06): on — закрытое качество и эффекты проверяются на сервере; off — всё открыто (как было) */
+  /** Monetization (docs/mobile/06): on — locked qualities and effects are checked on the server; off — everything open (as before) */
   monetization: 'on' | 'off'
-  /** проверка покупок: fake — для разработки и тестов; stores — App Store / Google Play (нужны ключи) */
+  /** purchase verification: fake — for development and tests; stores — App Store / Google Play (keys required) */
   storeVerifier: 'fake' | 'stores'
-  /** токен администратора для выдачи прав и промокодов; пусто — администрирование выключено */
+  /** admin token for grants and promo codes; empty — administration disabled */
   adminToken: string
-  /** «sku:дней» — бонус обоим при регистрации по реферальной ссылке */
+  /** "sku:days" — bonus for both sides of a referral */
   referralGrant: string
   referralMax: number
   accountsPerHour: number
-  /** Воркеры (docs/mobile/07): локальный — в этом процессе; внешние — по токенам из HOLO_WORKER_TOKENS */
+  /** addresses of the other HOLO products: "studio=https://…,viewer=https://…" (shared/ecosystem.ts); empty — all "soon" */
+  ecosystem: string
+  /** Workers (docs/mobile/07): local — in this process; external — by tokens from HOLO_WORKER_TOKENS */
   localWorker: boolean
   workerTokens: string[]
-  /** аренда задачи внешним воркером без пульса, мс */
+  /** lease of a job by an external worker without a heartbeat, ms */
   leaseMs: number
-  /** магазины и ссылки в приложение (docs/mobile/05): пусто — на вебе ничего не показывается */
+  /** stores and links into the app (docs/mobile/05): empty — nothing is shown on the web */
   app: { iosId: string; iosUrl: string; iosTeamId: string; iosBundle: string; androidPackage: string; androidUrl: string; androidSha256: string[] }
 }
 
@@ -44,7 +46,7 @@ function lanAddress(): string | undefined {
 }
 
 function oneOf<T extends string>(name: string, value: string, allowed: readonly T[]): T {
-  if (!allowed.includes(value as T)) throw new Error(`${name}=${value}: допустимо ${allowed.join(' | ')}`)
+  if (!allowed.includes(value as T)) throw new Error(`${name}=${value}: allowed ${allowed.join(' | ')}`)
   return value as T
 }
 
@@ -54,24 +56,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   let publicBaseUrl = env.HOLO_PUBLIC_BASE_URL || ''
   if (!publicBaseUrl) {
     const ip = lanAddress()
-    if (!ip) throw new Error('HOLO_PUBLIC_BASE_URL не задан и адрес локальной сети не найден')
+    if (!ip) throw new Error('HOLO_PUBLIC_BASE_URL is not set and no local network address was found')
     publicBaseUrl = `https://${ip}:${port}`
   }
   publicBaseUrl = publicBaseUrl.replace(/\/+$/, '')
   const host = new URL(publicBaseUrl).hostname
-  // Этот адрес попадает в ссылки и QR. localhost там ломает всё молча — см. docs/10-local-dev.md
+  // This address goes into links and QR codes. localhost there silently breaks everything — see docs/10-local-dev.md
   if (host === 'localhost' || host.startsWith('127.') || host === '0.0.0.0' || host === '[::1]') {
-    throw new Error(`HOLO_PUBLIC_BASE_URL=${publicBaseUrl}: localhost не годится — этот адрес уходит в ссылки и QR`)
+    throw new Error(`HOLO_PUBLIC_BASE_URL=${publicBaseUrl}: localhost will not do — this address goes into links and QR codes`)
   }
-  // box/inflate — заглушки без сети; rvm/sapiens — модели для демо (веса в models/weights, лицензии NC/GPL).
-  // Не задано — модели, если их веса на месте (resolveModels).
+  // box/inflate — offline stubs; rvm/sapiens — demo models (weights in models/weights, NC/GPL licences).
+  // Not set — the models, if their weights are present (resolveModels).
   const resolved = resolveModels(env)
   const segmentation = oneOf('HOLO_SEGMENTATION', resolved.segmentation, ['box', 'rvm'] as const)
   const depth = oneOf('HOLO_DEPTH', resolved.depth, ['flat', 'inflate', 'sapiens'] as const)
-  if (segmentation === 'rvm' && !hasWeights(RVM_WEIGHTS, env)) throw new Error(`HOLO_SEGMENTATION=rvm: нет весов ${RVM_WEIGHTS} в models/weights`)
-  if (depth === 'sapiens' && !hasWeights(SAPIENS_WEIGHTS, env)) throw new Error(`HOLO_DEPTH=sapiens: нет весов ${SAPIENS_WEIGHTS} в models/weights`)
-  if (depth === 'sapiens' && segmentation !== 'rvm') throw new Error('HOLO_DEPTH=sapiens требует покадровую маску: HOLO_SEGMENTATION=rvm')
-  // воркер в том же процессе берёт выбор отсюда — только если конфиг читали из окружения процесса
+  if (segmentation === 'rvm' && !hasWeights(RVM_WEIGHTS, env)) throw new Error(`HOLO_SEGMENTATION=rvm: no ${RVM_WEIGHTS} weights in models/weights`)
+  if (depth === 'sapiens' && !hasWeights(SAPIENS_WEIGHTS, env)) throw new Error(`HOLO_DEPTH=sapiens: no ${SAPIENS_WEIGHTS} weights in models/weights`)
+  if (depth === 'sapiens' && segmentation !== 'rvm') throw new Error('HOLO_DEPTH=sapiens needs a per-frame mask: HOLO_SEGMENTATION=rvm')
+  // the in-process worker takes the choice from here — only when the config was read from the process environment
   if (env === process.env) Object.assign(process.env, { HOLO_SEGMENTATION: segmentation, HOLO_DEPTH: depth })
   return {
     port,
@@ -88,10 +90,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     acceptDelayMs: Number(env.HOLO_ACCEPT_DELAY_MS || 0),
     limits: {
       hour: Number(env.HOLO_LIMIT_HOUR || 10), day: Number(env.HOLO_LIMIT_DAY || 30),
-      // черновики студии — это и есть нагрузка на GPU: смена качества/режима/кадра — новый черновик
+      // studio drafts are the GPU load: changing quality/mode/framing makes a new draft
       draftsHour: Number(env.HOLO_LIMIT_DRAFTS_HOUR || 60), draftsDay: Number(env.HOLO_LIMIT_DRAFTS_DAY || 300),
       active: Number(env.HOLO_LIMIT_ACTIVE || 2), lan: env.HOLO_LIMIT_LAN === '1',
-      // «Ультра» — до 30 минут GPU за раз: с адреса не больше 3 в сутки (на сервере — одна за раз, queue.ultraCount)
+      // "Ultra" — up to 30 minutes of GPU each: at most 3 a day per address (one at a time per server, queue.ultraCount)
       ultraDay: Number(env.HOLO_LIMIT_ULTRA_DAY || 3),
     },
     monetization: env.HOLO_MONETIZATION === 'on' ? 'on' : 'off',
@@ -103,6 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     referralGrant: env.HOLO_REFERRAL_GRANT ?? 'pro:7',
     referralMax: Number(env.HOLO_REFERRAL_MAX || 20),
     accountsPerHour: Number(env.HOLO_ACCOUNTS_PER_HOUR || 10),
+    ecosystem: env.HOLO_ECOSYSTEM ?? '',
     app: {
       iosId: env.HOLO_APP_IOS_ID ?? '', iosUrl: env.HOLO_APP_IOS_URL ?? '', iosTeamId: env.HOLO_APP_IOS_TEAM ?? '', iosBundle: env.HOLO_APP_IOS_BUNDLE ?? '',
       androidPackage: env.HOLO_APP_ANDROID_PACKAGE ?? '', androidUrl: env.HOLO_APP_ANDROID_URL ?? '',

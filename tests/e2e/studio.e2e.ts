@@ -8,13 +8,13 @@ import { launch, phoneContext, sleep } from './browser'
 
 const STILL_T = 2.0
 
-/** RGBA кадра из page-хука __holo.still(t) — base64. */
+/** RGBA of a frame from the page hook __holo.still(t), base64. */
 async function still(page: Page, t = STILL_T): Promise<Uint8Array> {
   const b64: string = await page.evaluate((t) => (window as any).__holo.still(t), t)
   return Uint8Array.from(Buffer.from(b64, 'base64'))
 }
 
-/** Средняя абсолютная разница по RGB там, где хотя бы в одном кадре есть изображение. */
+/** Mean absolute RGB difference where at least one frame has an image. */
 function meanDiff(a: Uint8Array, b: Uint8Array): number {
   expect(a.length).toBe(b.length)
   let sum = 0, n = 0
@@ -26,7 +26,7 @@ function meanDiff(a: Uint8Array, b: Uint8Array): number {
   return sum / Math.max(1, n)
 }
 
-describe('S4 студия эффектов', () => {
+describe('S4 effects studio', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
@@ -52,12 +52,12 @@ describe('S4 студия эффектов', () => {
     return { page, errors }
   }
 
-  it('все пресеты, три ползунка; выбор пресета сразу меняет превью', async () => {
+  it('all presets, three sliders; choosing a preset changes the preview at once', async () => {
     const { page, errors } = await recordAndOpenStudio()
     const ids = await page.$$eval('#effects [data-effect]', (b) => b.map((x) => (x as HTMLElement).dataset.effect))
-    // было 6 (docs/07); с 2026-10-09 — ещё 8 из студии holo-effects
+    // there were 6 (docs/07); since 2026-10-09 — 8 more from the holo-effects studio
     expect(ids).toEqual((await import('../../src/shared/effects')).EFFECT_IDS)
-    // у каждого эффекта свои три ползунка + общий «Цвет» (просьба 2026-10-09)
+    // each effect has its own three sliders + a shared "Color" (request 2026-10-09)
     expect(await page.$$eval('#knobs input[type=range]', (x) => x.length)).toBe(4)
     const labels = () => page.$$eval('#fx-knobs label', (x) => x.map((l) => l.textContent))
     const classic = await labels()
@@ -70,7 +70,7 @@ describe('S4 студия эффектов', () => {
     expect(errors).toEqual([])
   })
 
-  it('выбранный в студии эффект совпадает с тем, что видит получатель (один кадр, два снимка)', async () => {
+  it('the effect chosen in the studio matches what the recipient sees (one frame, two snapshots)', async () => {
     const { page } = await recordAndOpenStudio()
     await page.click('[data-effect="demon"]')
     await page.fill('#knob-fx-heat', '0.8')
@@ -88,7 +88,7 @@ describe('S4 студия эффектов', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'ready-sent', null, { timeout: 60000 })
     const token = (await page.inputValue('#link')).split('/m/')[1]
 
-    // в манифест ушли ровно числа ползунков
+    // exactly the slider numbers went into the manifest
     const m = await getJson(`${s.base}/api/v1/bundles/${token}/manifest.json`)
     expect(m.json.effect.id).toBe('demon')
     const expected = applyKnobs('demon', { hue: 0.15, fx: { heat: 0.8 } })
@@ -106,18 +106,18 @@ describe('S4 студия эффектов', () => {
 
     const same = meanDiff(studioDemon, received)
     const other = meanDiff(studioClassic, received)
-    console.log(`разница студия↔получатель: тот же эффект ${same.toFixed(2)}, другой эффект ${other.toFixed(2)} (из 255)`)
+    console.log(`difference studio↔recipient: same effect ${same.toFixed(2)}, other effect ${other.toFixed(2)} (of 255)`)
     expect(same).toBeLessThan(12)
     expect(other).toBeGreaterThan(same * 2.5)
   }, 180000)
 
-  it('C2: полосы развёртки живут в мировых координатах — двигаешь сообщение, полосы на месте', async () => {
+  it('C2: scanlines live in world coordinates — move the message, the lines stay put', async () => {
     const ctx = await phoneContext(browser)
     const page = await ctx.newPage()
     await page.goto(s.base + '/')
     const r = await page.evaluate(() => (window as any).__holo.scanlineProbe())
-    // Сдвиг на пол-периода полос: в мировых координатах рисунок на экране не меняется,
-    // в текстурных — инвертируется вместе с изображением.
+    // Shift by half a scanline period: in world coordinates the on-screen pattern does not change,
+    // in texture coordinates it would invert together with the image.
     expect(r.contrast).toBeGreaterThan(30)
     expect(r.shiftedDiff).toBeLessThan(r.contrast * 0.25)
   })

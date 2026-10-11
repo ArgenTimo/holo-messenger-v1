@@ -1,20 +1,20 @@
-// Шаги 2 и 3 конвейера — единственные, которые зависят от моделей (docs/05-processing.md).
-// Оба спрятаны за интерфейсом; ночью доступны только заглушки box/flat.
+// Pipeline steps 2 and 3 are the only ones that depend on models (docs/05-processing.md).
+// Both sit behind an interface; at night only the box/flat stubs were available.
 //
-// Отступление от сигнатуры в docs/05 (frames → Mask[]): провайдер работает с файлами, а не с
-// кадрами в памяти. 15 с × 30 кадров × 512×910 в JS-массивах — лишняя копия, а настоящие
-// модели всё равно будут внешним процессом, которому удобнее путь к файлу. См. журнал.
+// Deviation from the docs/05 signature (frames → Mask[]): a provider works with files, not with
+// frames in memory. 15 s × 30 frames × 512×910 in JS arrays is a needless copy, and the real
+// models run as an external process anyway, which prefers a file path. See the journal.
 
-/** Источник серой маски того же размера, что тайл: видео покадрово или одна картинка на весь клип. */
-export type MaskSource = { kind: 'video' | 'still'; path: string; /** доля кадра под силуэтом (если провайдер знает) */ coverage?: number }
+/** Source of a grayscale mask the size of a tile: per-frame video or one image for the whole clip. */
+export type MaskSource = { kind: 'video' | 'still'; path: string; /** share of the frame under the silhouette (if the provider knows) */ coverage?: number }
 
 export interface ClipInfo {
-  path: string // нормализованный клип: 30 fps, TILE_WIDTH × TILE_HEIGHT
+  path: string // normalized clip: 30 fps, TILE_WIDTH × TILE_HEIGHT
   width: number
   height: number
   duration: number
   workDir: string
-  /** Доля выполненного шага 0..1 — для прогресса, который видит отправитель */
+  /** Completed fraction of the step 0..1, for the progress the sender sees */
   onProgress?: (fraction: number) => void
   signal?: AbortSignal
 }
@@ -25,7 +25,7 @@ export interface DepthResult {
   depth: MaskSource
   near_m: number
   far_m: number
-  /** Рельеф в метрах сцены на весь диапазон [0..1]. Зависит от кадрирования: голова крупно — рельеф больше */
+  /** Relief in scene meters over the whole [0..1] range. Depends on framing: a close-up head gets more relief */
   depth_scale?: number
   framing?: Framing
 }
@@ -37,6 +37,6 @@ export interface SegmentationProvider {
 
 export interface DepthProvider {
   readonly name: string
-  /** mask — результат сегментации того же клипа; модели глубины могут его игнорировать. */
+  /** mask: the segmentation result for the same clip; depth models may ignore it. */
   estimate(clip: ClipInfo, mask?: MaskSource): Promise<DepthResult>
 }

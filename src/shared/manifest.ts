@@ -1,25 +1,25 @@
-// Формат бандла — docs/03-bundle-format.md. Отступать нельзя.
+// Bundle format — docs/03-bundle-format.md. Do not deviate.
 import { isEffectId, validateEffectParams, type Effect } from './effects'
 
 export const MANIFEST_VERSION = 1
 export const TILE_WIDTH = 512
-export const TILE_HEIGHT = 910 // 512 × 16/9, чётное — годится для yuv420p
+export const TILE_HEIGHT = 910 // 512 × 16/9, even — fits yuv420p
 export const ATLAS_FPS = 30
 export const ATLAS_LAYOUT = 'color|alpha|depth'
 
-// Маска заглушки BoxSegmentation, в долях тайла. Это круг, вписанный в ширину кадра: ровно то,
-// что человек видел в круглой рамке при записи. Тайл 9:16, поэтому ry в долях высоты меньше rx.
-// Тот же круг превью применяет у отправителя, чтобы на заглушке превью и просмотр совпадали.
+// BoxSegmentation stub mask, in tile fractions. It is a circle inscribed in the frame width: exactly what
+// the person saw in the round frame while recording. The tile is 9:16, so ry as a fraction of height is smaller than rx.
+// The sender's preview applies the same circle so that the preview and the view match on the stub.
 const BOX_R = 0.49
 export const BOX_OVAL = { cx: 0.5, cy: 0.5, rx: BOX_R, ry: (BOX_R * TILE_WIDTH) / TILE_HEIGHT }
 
 export type Mode = 'flat' | 'volumetric'
 
-/** Форма плоского сообщения (добавлено 2026-10-09). silhouette — маска человека из атласа, остальное — шейдер */
+/** Flat message shape (added 2026-10-09). silhouette — the person mask from the atlas, the rest — shader */
 export const SHAPES = ['silhouette', 'circle', 'square', 'heart', 'star', 'hexagon', 'diamond'] as const
 export type Shape = (typeof SHAPES)[number]
 export const SHAPE_INDEX: Record<Shape, number> = { silhouette: 0, circle: 1, square: 2, heart: 3, star: 4, hexagon: 5, diamond: 6 }
-/** Видео внутри формы: сдвиг (доли кадра) и увеличение — чтобы подогнать лицо. Добавлено 2026-10-09 */
+/** Video inside the shape: offset (frame fractions) and zoom — to fit the face. Added 2026-10-09 */
 export interface ShapeView { x: number; y: number; zoom: number }
 export const SHAPE_VIEW_RANGE = { offset: [-0.5, 0.5] as const, zoom: [1, 3] as const }
 export const DEFAULT_SHAPE_VIEW: ShapeView = { x: 0, y: 0, zoom: 1 }
@@ -32,19 +32,19 @@ export interface Manifest {
   mode: Mode
   duration_ms: number
   atlas: { url: string; tile_width: number; tile_height: number; layout: string; fps: number }
-  // lift_m — подъём над проектором, м (необязательное, 0). Добавлено 2026-10-09: отправитель задаёт, получатель может поправить
+  // lift_m — lift above the projector, m (optional, 0). Added 2026-10-09: set by the sender, adjustable by the recipient
   geometry: { grid_w: number; grid_h: number; near_m: number; far_m: number; world_height_m: number; depth_scale: number; lift_m?: number }
   effect: Effect
   projector: { style: 'coin'; radius_m: number; spin_rpm: number; cone_opacity: number }
   audio: { ref_distance_m: number; rolloff: number; max_distance_m: number }
   playback: { loop: boolean; autostart: boolean }
-  /** необязательное, по умолчанию silhouette; только для плоского режима */
+  /** optional, silhouette by default; flat mode only */
   shape?: Shape
-  /** необязательное: сдвиг и масштаб видео внутри формы */
+  /** optional: video offset and scale inside the shape */
   shape_view?: ShapeView
-  /** имя отправителя, если указал (2026-10-09): заставка «Голограмма от …». Необязательное поле */
+  /** sender name, if given (2026-10-09): the splash says "Hologram from …". Optional field */
   sender_name?: string
-  /** одноразовое (2026-10-10): заставка предупреждает, что исчезнет через час после просмотра. Необязательное поле */
+  /** one-time (2026-10-10): the splash warns it disappears an hour after viewing. Optional field */
   once?: boolean
 }
 
@@ -57,18 +57,18 @@ export const DEFAULT_HEIGHT_M = 0.42
 
 export class FutureVersionError extends Error {
   constructor(public readonly version: unknown) {
-    super(`сообщение из будущей версии (${String(version)})`)
+    super(`message from a future version (${String(version)})`)
   }
 }
 
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
 
 /**
- * Структурная проверка манифеста. Общая для воркера, валидатора бандла и клиента.
- * Версия выше известной — отдельная ошибка: клиент говорит «сообщение из будущей версии» (A4).
+ * Structural manifest check. Shared by the worker, the bundle validator and the client.
+ * A version above the known one is a separate error: the client says "message from a future version" (A4).
  */
 export function parseManifest(raw: unknown): Manifest {
-  if (!raw || typeof raw !== 'object') throw new Error('манифест: не объект')
+  if (!raw || typeof raw !== 'object') throw new Error('manifest: not an object')
   const m = raw as Record<string, any>
   if (num(m.version) && m.version > MANIFEST_VERSION) throw new FutureVersionError(m.version)
   const errors: string[] = []
@@ -95,6 +95,6 @@ export function parseManifest(raw: unknown): Manifest {
   if (sv !== undefined && !(sv && num(sv.x) && num(sv.y) && num(sv.zoom) && Math.abs(sv.x) <= 0.5 && Math.abs(sv.y) <= 0.5 && sv.zoom >= 1 && sv.zoom <= 3)) errors.push('shape_view')
   if (m.sender_name !== undefined && !(typeof m.sender_name === 'string' && m.sender_name.length <= 40)) errors.push('sender_name')
   if (m.once !== undefined && typeof m.once !== 'boolean') errors.push('once')
-  if (errors.length) throw new Error(`манифест: неверные поля ${errors.join(', ')}`)
+  if (errors.length) throw new Error(`manifest: invalid fields ${errors.join(', ')}`)
   return m as Manifest
 }

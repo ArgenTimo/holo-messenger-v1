@@ -1,9 +1,9 @@
-// Запись кружка: камера + микрофон → MediaRecorder (docs/04).
+// Circle recording: camera + microphone → MediaRecorder (docs/04).
 export const MIN_S = 5
 export const MAX_S = 30
 
 export class NoAudioError extends Error {
-  constructor() { super('Без микрофона не записать: сообщение без голоса — это гифка. Разрешите доступ к микрофону.') }
+  constructor() { super('Cannot record without a microphone: a message without a voice is just a GIF. Allow microphone access.') }
 }
 
 export async function openCamera(facing: 'user' | 'environment'): Promise<MediaStream> {
@@ -11,7 +11,7 @@ export async function openCamera(facing: 'user' | 'environment'): Promise<MediaS
     video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 } },
     audio: { echoCancellation: true, noiseSuppression: true },
   })
-  // Звук обязателен: запись не стартует, а не отдаёт немое видео (A1)
+  // Sound is required: recording does not start rather than producing a silent video (A1)
   if (!stream.getAudioTracks().some((t) => t.readyState === 'live' && t.enabled)) {
     stream.getTracks().forEach((t) => t.stop())
     throw new NoAudioError()

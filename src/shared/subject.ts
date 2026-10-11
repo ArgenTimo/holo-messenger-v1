@@ -1,7 +1,7 @@
-// Что вырезается и строится в объёме (и в плоском — та же вырезка): решает отправитель в студии.
-// auto — как было: весь человек, кадрирование угадывается по силуэту.
-// head / torso — только голова (без плеч) / по пояс: маска режется по шее; модель глубины смотрит крупнее.
-// full — человек целиком. object — не человек: предмет в центре кадра (модель людей его не вырежет).
+// What gets cut out and built in volume (flat uses the same cutout): the sender chooses in the studio.
+// auto — as before: the whole person, framing guessed from the silhouette.
+// head / torso — head only (no shoulders) / waist up: the mask is cut at the neck; the depth model looks closer.
+// full — the whole person. object — not a person: an object in the middle of the frame (the person model would not cut it out).
 export const SUBJECTS = ['auto', 'head', 'torso', 'full', 'object'] as const
 export type Subject = (typeof SUBJECTS)[number]
 export const DEFAULT_SUBJECT: Subject = 'auto'

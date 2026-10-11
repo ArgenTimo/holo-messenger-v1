@@ -1,4 +1,4 @@
-/* Прототип приложения (docs/mobile/01, экраны). Цвета — из ui/base.css, тема — по системе или выбору в вебе. */
+/* App prototype (docs/mobile/01, screens). Colors come from ui/base.css; theme follows the system or the web choice. */
 #app { height: 100%; display: flex; flex-direction: column; }
 .top { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; border-bottom: 1px solid var(--line); min-height: 56px; }
 .top h2 { flex: 1; margin: 0; font-size: 18px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -27,7 +27,7 @@
 .card .sub { font-size: 13px; color: var(--muted); }
 .card .row > button { min-height: 40px; padding: 8px 12px; }
 .lock { color: var(--muted); }
-/* лента чата */
+/* chat feed */
 .feed { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .msg { max-width: 78%; align-self: flex-start; background: var(--fill); border: 1px solid var(--line); border-radius: 16px; padding: 8px 12px; overflow-wrap: anywhere; }
 .msg.me { align-self: flex-end; background: color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -35,7 +35,7 @@
 .msg .at { font-size: 11px; color: var(--muted); text-align: end; }
 .msg audio { width: 220px; max-width: 100%; }
 .msg video.note { width: 180px; height: 180px; border-radius: 50%; object-fit: cover; display: block; background: #000; }
-/* голо-сообщение — крупнее остальных и всегда заметно (docs/mobile/01) */
+/* a holo message is larger than the rest and always stands out (docs/mobile/01) */
 .msg.holo { max-width: 92%; padding: 0; overflow: hidden; border-color: var(--accent); cursor: pointer; }
 .msg.holo img { display: block; width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; background: var(--stage); }
 .msg.holo .cap { padding: 8px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -47,7 +47,7 @@
 .compose .holo-btn { background: var(--accent); color: var(--accent-ink); border: 0; font-size: 20px; width: 52px; height: 52px; }
 .compose button.rec { background: var(--danger); color: #fff; border-color: transparent; }
 .note-preview { position: absolute; right: 12px; bottom: 80px; width: 140px; height: 140px; border-radius: 50%; object-fit: cover; border: 3px solid var(--danger); background: #000; }
-/* экран поверх: студия записи и просмотр — настоящие веб-страницы */
+/* overlay screen: the recording studio and the viewer are the real web pages */
 .sheet { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; }
 .sheet-bar { display: flex; align-items: center; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 8px 6px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .sheet iframe { flex: 1; border: 0; width: 100%; }

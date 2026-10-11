@@ -8,9 +8,9 @@ import { launch, phoneContext, sleep } from './browser'
 
 const ru = JSON.parse(readFileSync('src/client/i18n/locales/ru.json', 'utf8')) as Record<string, string>
 
-// Мелкие улучшения, часть 2 (2026-10-10): студия помнит выбор; получатель знает, что сообщение одноразовое;
-// без связи — понятный текст вместо «Failed to fetch»
-describe('мелочи 2', () => {
+// Small improvements, part 2 (2026-10-10): the studio remembers choices; the recipient knows a message is one-time;
+// no connection — a clear text instead of "Failed to fetch"
+describe('small things 2', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
@@ -27,7 +27,7 @@ describe('мелочи 2', () => {
     await page.waitForSelector('[data-effect="burn"]')
   }
 
-  it('студия помнит эффект, форму и срок ссылки между заходами', async () => {
+  it('the studio remembers effect, shape and link lifetime between visits', async () => {
     const ctx = await phoneContext(browser)
     const page = await ctx.newPage()
     await page.goto(s.base + '/')
@@ -35,7 +35,7 @@ describe('мелочи 2', () => {
     await page.click('[data-effect="burn"]')
     await page.click('[data-shape="heart"]')
     await page.selectOption('#lifetime', 'days_30')
-    const again = await ctx.newPage() // тот же браузер — новый заход
+    const again = await ctx.newPage() // same browser, a new visit
     await again.goto(s.base + '/')
     await toStudio(again)
     expect(await again.getAttribute('[data-effect="burn"]', 'aria-checked')).toBe('true')
@@ -44,7 +44,7 @@ describe('мелочи 2', () => {
     await ctx.close()
   }, 120000)
 
-  it('одноразовое: на заставке получатель видит, что оно исчезнет; обычное — без предупреждения', async () => {
+  it('one-time: the recipient sees on the splash that it will disappear; a regular one has no warning', async () => {
     const mk = async (lifetime: string) => {
       const r = await postForm(`${s.base}/api/v1/messages`, { mode: 'flat', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime },
         { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
@@ -62,7 +62,7 @@ describe('мелочи 2', () => {
     await page.context().close()
   }, 120000)
 
-  it('нет связи при отправке — понятный текст, а не «Failed to fetch»', async () => {
+  it('no connection when sending — a clear text, not "Failed to fetch"', async () => {
     const ctx = await phoneContext(browser)
     const page = await ctx.newPage()
     await page.goto(s.base + '/')

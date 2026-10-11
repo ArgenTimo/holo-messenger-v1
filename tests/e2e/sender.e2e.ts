@@ -3,10 +3,11 @@ import { execSync } from 'node:child_process'
 import type { Browser } from 'playwright-core'
 import { startServer, getJson, lanAddress, type RunningServer } from '../helpers/server'
 import { validateBundle } from '../../src/worker/validate-bundle'
+import ru from '../../src/client/i18n/locales/ru.json'
 import { launch, phoneContext, sleep } from './browser'
 import { join } from 'node:path'
 
-describe('S1 отправитель в браузере', () => {
+describe('S1 sender in the browser', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
@@ -16,7 +17,7 @@ describe('S1 отправитель в браузере', () => {
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('записал 6 с → объёмный → отправил → ссылка и QR на адрес сети → готово, бандл валиден', async () => {
+  it('recorded 6 s → volumetric → sent → link and QR to the LAN address → ready, bundle valid', async () => {
     const ctx = await phoneContext(browser)
     const page = await ctx.newPage()
     const errors: string[] = []
@@ -43,9 +44,9 @@ describe('S1 отправитель в браузере', () => {
     await ctx.close()
   })
 
-  it('A1: без микрофона запись не стартует (а не отдаёт немое видео)', async () => {
+  it('A1: without a microphone recording does not start (instead of producing a silent video)', async () => {
     const ctx = await phoneContext(browser)
-    // браузер отдаёт поток без звуковых дорожек — как при выключенном микрофоне
+    // the browser returns a stream without audio tracks, as with the microphone off
     await ctx.addInitScript(() => {
       const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
       navigator.mediaDevices.getUserMedia = async (c) => {
@@ -59,7 +60,7 @@ describe('S1 отправитель в браузере', () => {
     await page.click('#btn-record')
     await sleep(1500)
     expect(await page.evaluate(() => document.body.dataset.state)).toBe('ready')
-    expect(await page.textContent('#record-error')).toMatch(/микрофон/i)
+    expect(await page.textContent('#record-error')).toBe(ru['rec.noMic'])
     await ctx.close()
   })
 })

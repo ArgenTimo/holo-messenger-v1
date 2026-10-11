@@ -1,14 +1,14 @@
-// Очередь. Задачи берут два вида воркеров (docs/mobile/07-scaling.md):
-//  • локальный — в этом же процессе, по одной за раз (как было; выключается HOLO_LOCAL_WORKER=off);
-//  • внешние — на любой машине с GPU, по API с токеном (internal-api.ts): берут задачу «в аренду» и продлевают её
-//    пульсом; пропал пульс — задача возвращается в очередь. Мощности добавляются запуском ещё одного воркера.
+// Queue. Jobs are taken by two kinds of workers (docs/mobile/07-scaling.md):
+//  • local — in this same process, one at a time (as before; turned off with HOLO_LOCAL_WORKER=off);
+//  • external — on any GPU machine, via the token API (internal-api.ts): they "lease" a job and extend it
+//    with a heartbeat; no heartbeat — the job returns to the queue. Capacity grows by starting one more worker.
 import { existsSync, rmSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { processMessage } from '../worker/pipeline'
 import type { Store } from './store'
 import type { Quality } from '../shared/quality'
 
-/** Задача у внешнего воркера: lease — пропуск на пульс и результат; until — когда аренда кончится без пульса */
+/** A job held by an external worker: lease — the pass for heartbeats and the result; until — when the lease ends without a heartbeat */
 export interface Lease { id: string; worker: string; lease: string; until: number }
 
 export class Queue {
@@ -17,31 +17,31 @@ export class Queue {
   private running?: { id: string; abort: AbortController }
   private remote = new Map<string, Lease>()
 
-  /** Обработка закончилась (своя или внешнего воркера): беседы узнают, что голо готово (api-social) */
+  /** Processing finished (local or external worker): chats learn the holo is ready (api-social) */
   onFinish?: (id: string, status: 'ready' | 'failed') => void
 
   constructor(private store: Store, private delayMs = 0, private opts: { local: boolean; leaseMs: number } = { local: true, leaseMs: 120_000 }) {}
 
-  /** После рестарта: всё, что было в processing, обработку уже потеряло — failed, а не вечный processing (A3). */
+  /** After a restart: everything that was processing has lost its processing — failed rather than processing forever (A3). */
   recover() {
     for (const r of this.store.all()) {
       if (r.status === 'processing') {
-        // Сбой сервера посреди обработки. Отправленное сообщение доделываем (исходник ещё на диске) —
-        // один раз: если обработка сама роняет машину, круга перезапусков не будет. Черновик студии — нет: человек ушёл.
+        // The server crashed mid-processing. A sent message is finished (the source is still on disk) —
+        // once: if processing itself crashes the machine, there is no restart loop. A studio draft is not: the person is gone.
         const retry = r.published !== false && (r.recovered ?? 0) < 1 && existsSync(this.store.sourcePath(r.id))
         if (retry) {
           rmSync(`${this.store.bundleDir(r.id)}.work`, { recursive: true, force: true })
           this.store.update(r.id, { status: 'queued', progress: 0, recovered: (r.recovered ?? 0) + 1 })
           this.pending.push(r.id)
-          console.warn(`[worker] ${r.id}: обработка прервалась сбоем — заново`)
+          console.warn(`[worker] ${r.id}: processing was interrupted by a crash — restarting`)
         } else {
-          this.store.update(r.id, { status: 'failed', reason: 'обработка прервалась, запишите сообщение ещё раз', reason_code: 'interrupted' })
+          this.store.update(r.id, { status: 'failed', reason: 'processing was interrupted, record the message again', reason_code: 'interrupted' })
           this.store.purgeFiles(r.id)
         }
       }
       else if (r.status === 'queued') {
         if (existsSync(this.store.sourcePath(r.id))) this.pending.push(r.id)
-        else this.store.update(r.id, { status: 'failed', reason: 'исходное видео потеряно, запишите сообщение ещё раз', reason_code: 'source_lost' })
+        else this.store.update(r.id, { status: 'failed', reason: 'the source video was lost, record the message again', reason_code: 'source_lost' })
       }
     }
     this.kick()
@@ -52,14 +52,14 @@ export class Queue {
     this.kick()
   }
 
-  /** Идёт (здесь или у внешнего воркера) или ждёт в очереди — уборка такое не трогает */
+  /** Running (here or at an external worker) or waiting in the queue — cleanup leaves it alone */
   isBusy(id: string) { return this.running?.id === id || this.pending.includes(id) || this.remote.has(id) }
 
-  /** Черновик больше не нужен (выбрали другое качество, режим, кадр): из очереди — сразу, идущий — прервать. */
+  /** The draft is no longer needed (another quality, mode or framing was picked): drop it from the queue, abort it if running. */
   cancel(id: string): boolean {
     const i = this.pending.indexOf(id)
     if (i >= 0) { this.pending.splice(i, 1); return true }
-    // у внешнего воркера: аренда снимается — его пульс получит 410 и он бросит работу
+    // at an external worker: the lease is dropped — its heartbeat gets 410 and it abandons the work
     if (this.remote.delete(id)) return true
     if (this.running?.id !== id) return false
     this.running.abort.abort()
@@ -68,18 +68,18 @@ export class Queue {
 
   private isUltra(id: string) { return this.store.read(id)?.quality === 'ultra' }
 
-  /** «Ультра» идёт или ждёт — их на сервере одна за раз (до 30 минут на GPU) */
+  /** An "Ultra" is running or waiting — one at a time per server (up to 30 minutes of GPU) */
   ultraCount() { return [...(this.running ? [this.running.id] : []), ...this.pending, ...this.remote.keys()].filter((id) => this.isUltra(id)).length }
 
-  /** Следующая задача: обычные — раньше ждущей «Ультра» (она и так считается до получаса) */
+  /** Next job: regular ones go before a waiting "Ultra" (it takes up to half an hour anyway) */
   private next(): string | undefined {
     const i = this.pending.findIndex((id) => !this.isUltra(id))
     return this.pending.splice(i >= 0 ? i : 0, 1)[0]
   }
 
-  // ---------- внешние воркеры ----------
+  // ---------- external workers ----------
 
-  /** Взять задачу, которую воркер умеет (по качеству); обычные — раньше «Ультра». Нет — undefined */
+  /** Take a job the worker can do (by quality); regular ones before "Ultra". None — undefined */
   claim(worker: string, qualities: Quality[], now = Date.now()): Lease | undefined {
     this.expireLeases(now)
     const can = (id: string) => qualities.includes(this.store.read(id)?.quality ?? 'standard')
@@ -93,7 +93,7 @@ export class Queue {
     return lease
   }
 
-  /** Чья аренда: ok — его; gone — задачи больше нет (отменили, удалили); stolen — аренда истекла и ушла другому */
+  /** Whose lease: ok — theirs; gone — the job no longer exists (cancelled, deleted); stolen — the lease expired and went to another */
   private check(id: string, lease: string): 'ok' | 'gone' | 'stolen' {
     const l = this.remote.get(id)
     if (l && l.lease === lease) return 'ok'
@@ -101,7 +101,7 @@ export class Queue {
     return !r || r.status === 'failed' || r.status === 'ready' ? 'gone' : 'stolen'
   }
 
-  /** Пульс с прогрессом — продлевает аренду */
+  /** A heartbeat with progress — extends the lease */
   heartbeat(id: string, lease: string, progress: number, now = Date.now()) {
     this.expireLeases(now)
     const c = this.check(id, lease)
@@ -111,7 +111,7 @@ export class Queue {
     return c
   }
 
-  /** Результат принят (бандл уже на месте) */
+  /** Result accepted (the bundle is already in place) */
   complete(id: string, lease: string) {
     const c = this.check(id, lease)
     if (c !== 'ok') return c
@@ -132,17 +132,17 @@ export class Queue {
     return c
   }
 
-  /** Проверить аренду (для выдачи исходника и приёма результата) */
+  /** Check the lease (for serving the source and accepting the result) */
   owns(id: string, lease: string) { return this.check(id, lease) === 'ok' }
 
-  /** Аренды без пульса — задачи обратно в начало очереди (их уже ждали) */
+  /** Leases without a heartbeat — jobs go back to the front of the queue (they already waited) */
   expireLeases(now = Date.now()) {
     for (const [id, l] of this.remote) {
       if (l.until > now) continue
       this.remote.delete(id)
       const r = this.store.read(id)
       if (r?.status === 'processing') {
-        console.warn(`[queue] ${id}: воркер ${l.worker} пропал — задача снова в очереди`)
+        console.warn(`[queue] ${id}: worker ${l.worker} disappeared — the job is back in the queue`)
         this.store.update(id, { status: 'queued', progress: 0 })
         this.pending.unshift(id)
         this.kick()
@@ -151,7 +151,7 @@ export class Queue {
   }
 
   private kick() {
-    if (!this.opts.local) return // только внешние воркеры
+    if (!this.opts.local) return // external workers only
     if (this.busy) return
     const id = this.next()
     if (!id) return
@@ -166,9 +166,9 @@ export class Queue {
     const abort = new AbortController()
     this.running = { id, abort }
     try {
-      if (this.delayMs) await new Promise((r, j) => { // искусственно медленный воркер (A2)
+      if (this.delayMs) await new Promise((r, j) => { // artificially slow worker (A2)
         const t = setTimeout(r, this.delayMs)
-        abort.signal.addEventListener('abort', () => { clearTimeout(t); j(new Error('отменено')) })
+        abort.signal.addEventListener('abort', () => { clearTimeout(t); j(new Error('cancelled')) })
       })
       let last = 0
       await processMessage(
@@ -189,12 +189,13 @@ export class Queue {
   }
 }
 
-export const CANCELLED = 'черновик отменён'
+export const CANCELLED = 'draft cancelled'
 
-/** Причина для человека: код (текст выбирает страница на его языке) и русский текст — для журнала и старых клиентов */
+/** Reason for a person: a code (the page picks the text in their language) and an English text — for the log and old clients */
 export function humanReason(e: Error): { reason: string; reason_code: string } {
   const m = e.message
-  const code = /^в записи нет звука/.test(m) ? 'no_audio' : /^(в файле нет видео|файл не похож на видео)/.test(m) ? 'not_video'
-    : /^длительность/.test(m) ? 'duration' : /^слишком большое/.test(m) ? 'too_large' : null
-  return code ? { reason: m, reason_code: code } : { reason: 'не удалось обработать видео, попробуйте записать ещё раз', reason_code: 'failed' }
+  // messages thrown by the pipeline (src/worker/pipeline.ts)
+  const code = /^no audio in the recording/.test(m) ? 'no_audio' : /^(no video in the file|file does not look like a video)/.test(m) ? 'not_video'
+    : /^duration /.test(m) ? 'duration' : /^resolution too large/.test(m) ? 'too_large' : null
+  return code ? { reason: m, reason_code: code } : { reason: 'could not process the video, try recording again', reason_code: 'failed' }
 }

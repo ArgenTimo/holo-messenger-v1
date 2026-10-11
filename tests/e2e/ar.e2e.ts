@@ -6,7 +6,7 @@ import { startServer, postForm, waitStatus, type RunningServer } from '../helper
 import { PRESETS } from '../../src/shared/effects'
 import { launch, phoneContext } from './browser'
 
-// Настоящего WebXR в headless нет. navigator.xr подменяется — проверяется наша логика вокруг него.
+// There is no real WebXR in headless. navigator.xr is faked — we test our own logic around it.
 type XrMock = 'no-session' | 'no-hit-test'
 function installXrMock(kind: XrMock) {
   const log: any[] = []
@@ -14,7 +14,7 @@ function installXrMock(kind: XrMock) {
   const session = {
     addEventListener() {}, removeEventListener() {},
     async requestReferenceSpace(type: string) { log.push(['refspace', type]); return {} },
-    async requestHitTestSource(opts: any) { log.push(['hit-test-source', !!opts?.space]); throw new DOMException('hit-test запрещён', 'NotSupportedError') },
+    async requestHitTestSource(opts: any) { log.push(['hit-test-source', !!opts?.space]); throw new DOMException('hit-test forbidden', 'NotSupportedError') },
     async end() { log.push(['end']) },
   }
   Object.defineProperty(navigator, 'xr', {
@@ -23,14 +23,14 @@ function installXrMock(kind: XrMock) {
       async isSessionSupported(mode: string) { log.push(['supported?', mode]); return mode === 'immersive-ar' },
       async requestSession(mode: string, init: any) {
         log.push(['requestSession', mode, init?.requiredFeatures ?? [], init?.optionalFeatures ?? [], init?.domOverlay?.root?.id ?? null])
-        if (kind === 'no-session') throw new DOMException('hit-test не поддерживается', 'NotSupportedError')
+        if (kind === 'no-session') throw new DOMException('hit-test not supported', 'NotSupportedError')
         return session
       },
     },
   })
 }
 
-describe('S3 AR: запасной путь (A5)', () => {
+describe('S3 AR: fallback path (A5)', () => {
   let s: RunningServer
   let browser: Browser
   let token: string
@@ -47,7 +47,7 @@ describe('S3 AR: запасной путь (A5)', () => {
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
   for (const kind of ['no-session', 'no-hit-test'] as const) {
-    it(`${kind}: AR запрошен с hit-test и DOM-оверлеем; отказ → 3D-просмотрщик, а не белый экран`, async () => {
+    it(`${kind}: AR requested with hit-test and DOM overlay; refusal → 3D viewer, not a white screen`, async () => {
       const ctx = await phoneContext(browser)
       await ctx.addInitScript(installXrMock, kind)
       const page = await ctx.newPage()
@@ -66,7 +66,7 @@ describe('S3 AR: запасной путь (A5)', () => {
       expect(req[4]).toBe('overlay')
       if (kind === 'no-hit-test') {
         expect(log.some((e: any[]) => e[0] === 'hit-test-source')).toBe(true)
-        expect(log.some((e: any[]) => e[0] === 'end')).toBe(true) // сессию за собой закрыли
+        expect(log.some((e: any[]) => e[0] === 'end')).toBe(true) // the session was closed afterwards
       }
       expect(await page.evaluate(() => (window as any).__holo.mode)).toBe('fallback')
       expect(await page.isVisible('#stage')).toBe(true)

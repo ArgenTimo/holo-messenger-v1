@@ -6,10 +6,10 @@ import { startServer, postForm, waitStatus, type RunningServer } from '../helper
 import { PRESETS, EFFECT_STAGE, type EffectId } from '../../src/shared/effects'
 import { launch, phoneContext, sleep } from './browser'
 
-// У каждого эффекта своя сцена появления: на чём стоит и как появляется (EFFECT_STAGE).
+// Each effect has its own entrance scene: what it stands on and how it appears (EFFECT_STAGE).
 const CASES: EffectId[] = ['hologram_classic', 'demon', 'ghost', 'ice', 'electric', 'gold', 'digital']
 
-describe('сцены появления эффектов', () => {
+describe('effect entrance scenes', () => {
   let s: RunningServer
   let browser: Browser
   const tokens: Record<string, string> = {}
@@ -27,7 +27,7 @@ describe('сцены появления эффектов', () => {
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
   for (const id of CASES) {
-    it(`${id}: сцена «${EFFECT_STAGE[id]}», сначала прорисовывается она, потом появляется фигура`, async () => {
+    it(`${id}: scene "${EFFECT_STAGE[id]}" is drawn first, then the figure appears`, async () => {
       const ctx = await phoneContext(browser)
       const page = await ctx.newPage()
       const errors: string[] = []
@@ -39,13 +39,13 @@ describe('сцены появления эффектов', () => {
       await page.waitForFunction(() => (window as any).__holo.frames > 1)
       const early = await page.evaluate(() => ({ ...(window as any).__holo.player.holo.state, children: (window as any).__holo.player.holo.projector.children.map((c: any) => c.name) }))
       expect(early.stage).toBe(EFFECT_STAGE[id])
-      expect(early.reveal, 'фигура ещё не появилась').toBeLessThan(0.5)
+      expect(early.reveal, 'the figure has not appeared yet').toBeLessThan(0.5)
       expect(early.children.join()).toContain(EFFECT_STAGE[id] === 'coin' ? 'projector' : `stage-${EFFECT_STAGE[id]}`)
       await page.waitForFunction(() => (window as any).__holo.player.holo.state.reveal >= 1, null, { timeout: 15000 })
       const late = await page.evaluate(() => (window as any).__holo.player.holo.state)
       expect(late.draw).toBe(1)
       const expectParticles = (PRESETS[id].p1_rate ?? 0) > 0
-      expect(late.particles.length > 0, `частицы у ${id}`).toBe(expectParticles)
+      expect(late.particles.length > 0, `particles for ${id}`).toBe(expectParticles)
       expect(errors).toEqual([])
       await ctx.close()
     }, 60000)

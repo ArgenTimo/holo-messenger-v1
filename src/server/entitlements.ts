@@ -1,6 +1,6 @@
-// Права (docs/mobile/06-monetization.md): что аккаунту открыто — бесплатное + активные записи.
-// Запись — откуда пришло (покупка, выдача, промокод, реферал), до какого времени (или навсегда) и чем
-// подтверждено (ref: id транзакции магазина, код промокода…). Проверка — на сервере при отправке, не в интерфейсе.
+// Entitlements (docs/mobile/06-monetization.md): what an account has unlocked — the free set + active records.
+// A record says where it came from (purchase, grant, promo code, referral), until when (or forever) and what
+// confirms it (ref: store transaction id, promo code…). Checked on the server at send time, not in the UI.
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { FREE_FEATURES, featuresOf, type Feature } from '../shared/catalog'
@@ -11,9 +11,9 @@ export interface Entitlement {
   sku: string
   source: Source
   granted_at: string
-  /** нет — навсегда (разовая покупка); есть — до этого времени (подписка, выдача, промо, реферал) */
+  /** absent — forever (one-time purchase); present — until this time (subscription, grant, promo, referral) */
   expires_at?: string
-  /** чем подтверждено: транзакция магазина, код промокода, id приглашённого… — по нему же защита от повторов */
+  /** what confirms it: store transaction, promo code, invitee id… — also the guard against repeats */
   ref?: string
 }
 
@@ -22,7 +22,7 @@ export interface Promo {
   sku: string
   days: number
   max_uses: number
-  /** после этой даты код не гасится */
+  /** after this date the code can no longer be redeemed */
   valid_until?: string
   redeemed_by: string[]
 }
@@ -41,7 +41,7 @@ function writeJson(path: string, v: unknown) {
 export class Entitlements {
   private dir: string
   private promosPath: string
-  /** транзакции магазинов: «магазин:id» → аккаунт; одна покупка не открывает права двум аккаунтам */
+  /** store transactions: "store:id" → account; one purchase never unlocks two accounts */
   private txPath: string
 
   constructor(root: string) {
@@ -55,7 +55,7 @@ export class Entitlements {
 
   list(accountId: string): Entitlement[] { return readJson<Entitlement[]>(this.path(accountId), []) }
 
-  /** Удаление аккаунта: его права — прочь (подписку человек отменяет в магазине) */
+  /** Account deletion: its entitlements go (the person cancels the subscription in the store) */
   removeAll(accountId: string) { rmSync(this.path(accountId), { force: true }) }
 
   active(accountId: string | undefined, now = Date.now()): Entitlement[] {
@@ -63,7 +63,7 @@ export class Entitlements {
     return this.list(accountId).filter((e) => !e.expires_at || Date.parse(e.expires_at) > now)
   }
 
-  /** Бесплатное + всё из активных записей */
+  /** The free set + everything from active records */
   features(accountId: string | undefined, now = Date.now()): Feature[] {
     const set = new Set<Feature>(FREE_FEATURES)
     for (const e of this.active(accountId, now)) for (const f of featuresOf(e.sku)) set.add(f)
@@ -72,7 +72,7 @@ export class Entitlements {
 
   has(accountId: string | undefined, f: Feature, now = Date.now()) { return this.features(accountId, now).includes(f) }
 
-  /** Добавить запись. С ref — без дублей: та же покупка/код второй раз ничего не меняет */
+  /** Add a record. With ref — no duplicates: the same purchase/code a second time changes nothing */
   add(accountId: string, e: Omit<Entitlement, 'granted_at'>, now = Date.now()): Entitlement {
     const list = this.list(accountId)
     const same = e.ref ? list.find((x) => x.source === e.source && x.ref === e.ref) : undefined
@@ -86,7 +86,7 @@ export class Entitlements {
     return this.add(accountId, { sku, source, expires_at: new Date(now + days * DAY).toISOString(), ...(ref ? { ref } : {}) }, now)
   }
 
-  /** Чья транзакция магазина. Первый, кто её предъявил, — владелец */
+  /** Whose store transaction it is. The first to present it owns it */
   claimTransaction(key: string, accountId: string): boolean {
     const tx = readJson<Record<string, string>>(this.txPath, {})
     if (tx[key] && tx[key] !== accountId) return false
@@ -94,7 +94,7 @@ export class Entitlements {
     return true
   }
 
-  // ---- промокоды ----
+  // ---- promo codes ----
   promos(): Record<string, Promo> { return readJson<Record<string, Promo>>(this.promosPath, {}) }
 
   createPromo(p: Omit<Promo, 'redeemed_by'>): Promo {
@@ -105,7 +105,7 @@ export class Entitlements {
     return promo
   }
 
-  /** 'ok' | 'unknown' — нет такого | 'used' — этот аккаунт уже гасил | 'exhausted' — кончились погашения или срок */
+  /** 'ok' | 'unknown' — no such code | 'used' — this account already redeemed it | 'exhausted' — out of uses or expired */
   redeem(code: string, accountId: string, now = Date.now()): { result: 'ok' | 'unknown' | 'used' | 'exhausted'; entitlement?: Entitlement } {
     const all = this.promos()
     const p = all[String(code).trim().toUpperCase()]

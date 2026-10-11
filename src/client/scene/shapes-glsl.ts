@@ -1,6 +1,6 @@
-// Формы плоского сообщения — поля расстояний (SDF) в шейдере: гладкий край при любом размере,
-// без картинок-масок. Общий кусок для материала голограммы и лучей (контур и касания лучей — по форме).
-// Порядок совпадает с SHAPE_INDEX в shared/manifest.ts. Формулы — классические SDF Иниго Килеса.
+// Flat message shapes are signed distance fields (SDF) in the shader: a smooth edge at any size,
+// no mask images. A shared chunk for the hologram material and the rays (outline and ray contacts follow the shape).
+// The order matches SHAPE_INDEX in shared/manifest.ts. The formulas are Inigo Quilez's classic SDFs.
 import { TILE_HEIGHT, TILE_WIDTH } from '../../shared/manifest'
 
 export const SHAPES_GLSL = /* glsl */ `
@@ -39,19 +39,19 @@ export const SHAPES_GLSL = /* glsl */ `
     return d * sign(p.x * b.y + p.y * b.x - b.x * b.y);
   }
 
-  /** Расстояние до края формы в долях ширины кадра; < 0 — внутри. uv — координаты кадра, y вверх. */
+  /** Distance to the shape edge in frame-width fractions; < 0 — inside. uv — frame coordinates, y up. */
   float shapeDistance(vec2 uv, int shape) {
     vec2 p = (uv - 0.5) * vec2(1.0, ${(TILE_HEIGHT / TILE_WIDTH).toFixed(6)});
-    if (shape == 1) return length(p) - 0.48;                                   // круг
-    if (shape == 2) return sdBoxR(p, vec2(0.46), 0.06);                        // квадрат со скруглёнными углами
-    if (shape == 3) return sdHeart(p / 0.8 + vec2(0.0, 0.55)) * 0.8;           // сердце, остриём вниз
-    if (shape == 4) return sdStar5(p + vec2(0.0, 0.04), 0.5, 0.45);            // звезда
-    if (shape == 5) return sdHexagon(p.yx, 0.42);                              // шестиугольник, вершиной вверх
-    if (shape == 6) return sdRhombus(p, vec2(0.48, 0.72));                     // ромб
+    if (shape == 1) return length(p) - 0.48;                                   // circle
+    if (shape == 2) return sdBoxR(p, vec2(0.46), 0.06);                        // square with rounded corners
+    if (shape == 3) return sdHeart(p / 0.8 + vec2(0.0, 0.55)) * 0.8;           // heart, point down
+    if (shape == 4) return sdStar5(p + vec2(0.0, 0.04), 0.5, 0.45);            // star
+    if (shape == 5) return sdHexagon(p.yx, 0.42);                              // hexagon, vertex up
+    if (shape == 6) return sdRhombus(p, vec2(0.48, 0.72));                     // rhombus
     return 1.0;
   }
 
-  /** Альфа формы с мягким краем ~3 пикселя тайла. */
+  /** Shape alpha with a soft edge of ~3 tile pixels. */
   float shapeAlpha(vec2 uv, int shape) {
     float e = ${(3 / TILE_WIDTH).toFixed(6)};
     return 1.0 - smoothstep(-e, e, shapeDistance(uv, shape));

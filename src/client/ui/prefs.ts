@@ -1,6 +1,7 @@
-// Язык и тема — в углу экрана. По умолчанию — как в системе/браузере; выбор запоминается на этом устройстве.
+// Language and theme switches in the screen corner. Default: system/browser settings; the choice is remembered on this device.
 import { LOCALES, lang, setLang, t, onLang } from '../i18n'
 import type { Lang } from '../../shared/locales'
+import { HOLO_PRODUCTS, type HoloProduct } from '../../shared/ecosystem'
 
 const THEME = 'holo.theme'
 type Theme = 'light' | 'dark'
@@ -14,7 +15,7 @@ function applyTheme(th: Theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', th === 'light' ? '#f3f5f8' : '#07090d')
 }
 
-/** Тема: выбранная раньше, иначе системная; без явного выбора — следует за системой */
+/** Theme: the previously chosen one, otherwise the system one; without an explicit choice it follows the system */
 export function initTheme() {
   applyTheme(stored() ?? system())
   media?.addEventListener?.('change', () => { if (!stored()) applyTheme(system()) })
@@ -38,7 +39,7 @@ export function mountPrefs(container: HTMLElement) {
   btn.id = 'theme-toggle'
   btn.onclick = () => {
     const next: Theme = theme() === 'light' ? 'dark' : 'light'
-    try { localStorage.setItem(THEME, next) } catch { /* не запомним — не беда */ }
+    try { localStorage.setItem(THEME, next) } catch { /* not remembered — no harm */ }
     applyTheme(next)
     sync()
   }
@@ -51,5 +52,55 @@ export function mountPrefs(container: HTMLElement) {
     select.value = lang()
   }
   onLang(sync)
-  container.append(select, btn)
+  container.append(ecosystem(), select, btn)
+}
+
+/** "HOLO" button: the other products of the HOLO platform (shared/ecosystem.ts); addresses — from the server */
+function ecosystem(): HTMLElement {
+  const wrap = document.createElement('div')
+  wrap.className = 'eco'
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.id = 'eco-toggle'
+  btn.textContent = 'HOLO'
+  btn.setAttribute('aria-expanded', 'false')
+  const menu = document.createElement('div')
+  menu.className = 'eco-menu'
+  menu.id = 'eco-menu'
+  menu.hidden = true
+  let products: HoloProduct[] = HOLO_PRODUCTS
+  let loaded = false
+  const render = () => {
+    const title = document.createElement('p')
+    title.className = 'eco-title'
+    title.textContent = t('eco.title')
+    menu.replaceChildren(title, ...products.map((p) => {
+      const el = document.createElement(p.url && !p.current ? 'a' : 'span')
+      el.className = `eco-item${p.current ? ' current' : ''}${!p.url && !p.current ? ' soon' : ''}`
+      el.dataset.product = p.id
+      if (el instanceof HTMLAnchorElement) { el.href = p.url!; el.target = '_blank'; el.rel = 'noopener' }
+      const name = document.createElement('span')
+      name.textContent = p.name
+      const note = document.createElement('small')
+      note.textContent = p.current ? t('eco.here') : p.url ? '↗' : t('eco.soon')
+      el.append(name, note)
+      return el
+    }))
+  }
+  const open = (on: boolean) => {
+    menu.hidden = !on
+    btn.setAttribute('aria-expanded', String(on))
+    if (on && !loaded) {
+      loaded = true
+      void fetch('/api/v1/ecosystem').then((r) => r.json()).then((j: { products?: HoloProduct[] }) => { if (j.products?.length) { products = j.products; render() } }).catch(() => {})
+    }
+  }
+  btn.onclick = (e) => { e.stopPropagation(); open(menu.hidden === true) }
+  document.addEventListener('click', (e) => { if (!wrap.contains(e.target as Node)) open(false) })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false) })
+  const sync = () => { btn.setAttribute('aria-label', t('eco.title')); btn.title = t('eco.title'); render() }
+  onLang(sync)
+  sync()
+  wrap.append(btn, menu)
+  return wrap
 }

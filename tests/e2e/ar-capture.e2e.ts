@@ -6,10 +6,10 @@ import { startServer, postForm, waitStatus, type RunningServer } from '../helper
 import { PRESETS } from '../../src/shared/effects'
 import { launch, phoneContext, sleep } from './browser'
 
-// Запись в AR (camera-access): захват рисует сцену второй раз в свой буфер. Он не должен ломать основной вывод —
-// на Android голограмма пропадала с экрана после нажатия «Запись», а в файле была. WebXR в headless нет,
-// поэтому захват вызывается в обычном 3D-просмотре с подставной XR-сессией: тот же код, тот же контекст WebGL.
-describe('захват AR не ломает основной вывод', () => {
+// Recording in AR (camera-access): capture renders the scene a second time into its own buffer. It must not break the main
+// output — on Android the hologram vanished from the screen after pressing "Record" but was in the file. There is no WebXR
+// in headless, so capture runs in the regular 3D viewer with a fake XR session: same code, same WebGL context.
+describe('AR capture does not break the main output', () => {
   let s: RunningServer
   let browser: Browser
   let token: string
@@ -25,7 +25,7 @@ describe('захват AR не ломает основной вывод', () => 
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('после нескольких кадров захвата голограмма на экране на месте, а в буфере захвата — тоже', async () => {
+  it('after several capture frames the hologram is still on screen, and in the capture buffer too', async () => {
     const page = await (await phoneContext(browser)).newPage()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -33,16 +33,16 @@ describe('захват AR не ломает основной вывод', () => 
     await page.waitForFunction(() => document.body.dataset.state === 'splash')
     await page.click('#btn-view')
     await page.waitForFunction(() => (window as any).__holo.frames > 5)
-    await page.waitForFunction(() => (window as any).__holo.player.holo.state.reveal >= 1, null, { timeout: 15000 }) // вступление закончилось
+    await page.waitForFunction(() => (window as any).__holo.player.holo.state.reveal >= 1, null, { timeout: 15000 }) // the entrance finished
     await page.click('#btn-play')
     await sleep(800)
 
     const r = await page.evaluate(async () => {
       const h = (window as any).__holo
       const renderer = h.renderer, scene = h.scene, camera = h.camera
-      const THREE_Texture = camera.constructor // конструкторы three доступны только через объекты сцены
+      const THREE_Texture = camera.constructor // three's constructors are reachable only through scene objects
       const gl: WebGL2RenderingContext = renderer.getContext()
-      // яркость центра экрана — голограмма стоит в середине кадра
+      // brightness at the screen center — the hologram stands in the middle of the frame
       const centerLuma = () => {
         renderer.setAnimationLoop(null)
         renderer.render(scene, camera)
@@ -55,7 +55,7 @@ describe('захват AR не ломает основной вывод', () => 
       }
       const before = centerLuma()
 
-      // подставная XR-сессия: камера вида = камера сцены, изображение камеры — серая текстура
+      // fake XR session: view camera = scene camera, camera image = a gray texture
       const camTexGl = gl.createTexture()!
       gl.bindTexture(gl.TEXTURE_2D, camTexGl)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(16).fill(90))
@@ -66,15 +66,15 @@ describe('захват AR не ломает основной вывод', () => 
       const xrCam = { width: 390, height: 844 }
       const arrayCam = Object.assign(camera.clone(), { cameras: [camera] })
       renderer.xr.getCamera = () => arrayCam
-      const extTex = new (h.player.texture.constructor.__proto__)() // любой Texture: подменяется ниже
+      const extTex = new (h.player.texture.constructor.__proto__)() // any Texture: replaced below
       renderer.xr.getCameraTexture = () => { const p = renderer.properties.get(extTex); p.__webglTexture = camTexGl; p.__webglInit = true; return extTex }
       const session = { enabledFeatures: ['camera-access', 'hit-test'] }
       const frame = { getViewerPose: () => ({ views: [{ camera: xrCam }] }) }
       const capture = new h.ArCapture(renderer, session)
       capture.active = true
       for (let i = 0; i < 6; i++) {
-        renderer.render(scene, camera) // основной вывод
-        capture.frame(frame, {}, scene) // захват — после него, как в настоящем XR-кадре
+        renderer.render(scene, camera) // main output
+        capture.frame(frame, {}, scene) // capture — after it, as in a real XR frame
       }
       const after = centerLuma()
       const cap = capture.canvas.getContext('2d')!.getImageData(capture.canvas.width / 2 - 20, capture.canvas.height / 2 - 20, 40, 40).data
@@ -82,10 +82,10 @@ describe('захват AR не ломает основной вывод', () => 
       for (let i = 0; i < cap.length; i += 4) capSum += cap[i] + cap[i + 1] + cap[i + 2]
       return { before, after, captured: capSum / (cap.length / 4) / 3, size: [capture.canvas.width, capture.canvas.height] }
     })
-    console.log(`центр экрана: до захвата ${r.before.toFixed(1)}, после ${r.after.toFixed(1)}; в захвате ${r.captured.toFixed(1)}; кадр захвата ${r.size.join('×')}`)
-    expect(r.before).toBeGreaterThan(20) // голограмма видна до записи
-    expect(r.after).toBeGreaterThan(r.before * 0.7) // и после кадров захвата не пропала
-    expect(r.captured).toBeGreaterThan(20) // в записи она тоже есть
+    console.log(`screen center: before capture ${r.before.toFixed(1)}, after ${r.after.toFixed(1)}; in capture ${r.captured.toFixed(1)}; capture frame ${r.size.join('×')}`)
+    expect(r.before).toBeGreaterThan(20) // the hologram is visible before recording
+    expect(r.after).toBeGreaterThan(r.before * 0.7) // and has not vanished after capture frames
+    expect(r.captured).toBeGreaterThan(20) // it is in the recording too
     expect(errors).toEqual([])
   })
 })

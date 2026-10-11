@@ -1,4 +1,4 @@
-// Хранилище: одна запись JSON на сообщение + каталог бандла. Файлы на диске в HOLO_STORAGE (docs/10).
+// Storage: one JSON record per message + a bundle directory. Files live on disk in HOLO_STORAGE (docs/10).
 import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Mode, Lifetime } from '../shared/manifest'
@@ -13,48 +13,48 @@ export interface MessageRecord {
   status: Status
   progress: number
   reason?: string
-  /** код причины (reason.<код> в словарях интерфейса): текст — на языке человека */
+  /** reason code (reason.<code> in the UI dictionaries): the text is shown in the person's language */
   reason_code?: string
   mode: Mode
   effect: Effect
   lifetime: Lifetime
   height_m: number
-  /** подъём над проектором, м */
+  /** lift above the projector, m */
   lift_m?: number
-  /** форма плоского сообщения */
+  /** shape of a flat message */
   shape?: import('../shared/manifest').Shape
   shape_view?: import('../shared/manifest').ShapeView
-  /** кадр: 0 — весь, 1 — заполнение (обработка) */
+  /** framing: 0 — whole frame, 1 — fill (processing) */
   frame_zoom?: number
-  /** качество объёма */
+  /** volume quality */
   quality?: import('../shared/quality').Quality
-  /** что вырезается: голова, по пояс, целиком, предмет (shared/subject.ts); нет — auto */
+  /** what is cut out: head, waist up, full body, object (shared/subject.ts); absent — auto */
   subject?: import('../shared/subject').Subject
   created_at: string
   views: number
-  /** false — черновик отправителя: обрабатывается, но по ссылке не открывается. Нет поля — опубликовано. */
+  /** false — the sender's draft: processed, but not opened by link. No field — published. */
   published?: boolean
-  /** когда отправлен (черновик публикуют позже, чем создали): от него считается срок days_7/days_30 */
+  /** when it was sent (a draft is published later than created): days_7/days_30 count from here */
   published_at?: string
-  /** первый просмотр (выдача манифеста): once живёт час после него */
+  /** first view (manifest served): once lives one hour after it */
   first_viewed_at?: string
-  /** бандл удалён по сроку; запись хранится ещё 90 дней для разбора жалоб (docs/09) */
+  /** bundle deleted on expiry; the record is kept 90 more days for complaint review (docs/09) */
   deleted_at?: string
-  /** сколько раз обработку перезапускали после сбоя сервера */
+  /** how many times processing was restarted after a server crash */
   recovered?: number
-  /** язык интерфейса отправителя: на нём карточка ссылки в мессенджере (получатель скорее всего говорит так же) */
+  /** the sender's UI language: the messenger link card uses it (the recipient most likely speaks it too) */
   lang?: import('../shared/locales').Lang
-  /** имя отправителя, если указал: «Голограмма от Анны» в карточке и на заставке */
+  /** sender name, if given: "Anna sends you a hologram" on the card and splash */
   sender_name?: string
-  /** аккаунт автора (отправлял с токеном): права и «once только для получателя» (docs/mobile) */
+  /** author's account (sent with a token): rights and "once only for the recipient" (docs/mobile) */
   author_account?: string
-  /** одноразовое, отправленное в беседу: кто его получатели — каждый смотрит один раз, без аккаунта — нельзя */
+  /** a one-time message sent to a chat: its recipients — each views once, no viewing without an account */
   audience?: string[]
-  /** беседа, куда отправлено одноразовое: вышедший из неё больше не смотрит */
+  /** chat the one-time message was sent to: whoever leaves it can no longer view */
   audience_chat?: string
-  /** беседы, куда отправлено (событие «голо готово» — их участникам) */
+  /** chats it was sent to (the "holo ready" event goes to their members) */
   chats?: string[]
-  /** первый просмотр каждым получателем из audience */
+  /** first view by each recipient in audience */
   viewers?: Record<string, string>
 }
 
@@ -82,7 +82,7 @@ export class Store {
     try { return JSON.parse(readFileSync(this.path(id), 'utf8')) } catch { return undefined }
   }
 
-  /** Только опубликованные: черновик по токену не находится. */
+  /** Published only: a draft is not found by token. */
   byTokenRead(token: string): MessageRecord | undefined {
     const id = this.byToken.get(token)
     const r = id ? this.read(id) : undefined
@@ -94,7 +94,7 @@ export class Store {
   write(r: MessageRecord) {
     const tmp = this.path(r.id) + '.tmp'
     writeFileSync(tmp, JSON.stringify(r, null, 2))
-    renameSync(tmp, this.path(r.id)) // атомарно: запись либо старая, либо новая
+    renameSync(tmp, this.path(r.id)) // atomic: the record is either the old one or the new one
     this.byToken.set(r.token, r.id)
   }
 
@@ -115,12 +115,12 @@ export class Store {
 
   hasBundle(id: string) { return existsSync(join(this.bundleDir(id), 'manifest.json')) }
 
-  /** Файлы сообщения — бандл, рабочий каталог, исходник; физически (docs/09: «не отметка в базе») */
+  /** Message files — bundle, work directory, source; physically (docs/09: "not a flag in the database") */
   purgeFiles(id: string) {
     for (const p of [this.bundleDir(id), `${this.bundleDir(id)}.work`, this.sourcePath(id)]) rmSync(p, { recursive: true, force: true })
   }
 
-  /** Запись целиком (и её файлы) */
+  /** The whole record (and its files) */
   remove(id: string) {
     const r = this.read(id)
     this.purgeFiles(id)

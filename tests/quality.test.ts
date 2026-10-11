@@ -9,26 +9,26 @@ import { SapiensDepth, hasWeights, RVM_WEIGHTS } from '../src/worker/models'
 const video = () => ({ name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
 const fields = (over: Record<string, string> = {}) => ({ mode: 'volumetric', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7', ...over })
 
-// Качество объёма (эксперимент): крупнее модель глубины, чаще опорные кадры, плотнее сетка — дольше считать.
-describe('качество объёма', () => {
+// Volume quality (experiment): a larger depth model, more keyframes, a denser grid — longer to compute.
+describe('volume quality', () => {
   const servers: RunningServer[] = []
   const start = async (env: Record<string, string> = {}) => { const s = await startServer(env); servers.push(s); return s }
   afterEach(async () => { await Promise.all(servers.splice(0).map((s) => s.stop())) })
 
-  it('четыре уровня, от обычного к «Ультра»: сетка плотнее; «Ультра» — до 30 минут', () => {
+  it('four levels from Standard to "Ultra": denser grid; "Ultra" — up to 30 minutes', () => {
     expect(QUALITIES).toEqual(['standard', 'high', 'max', 'ultra'])
     const g = QUALITIES.map((q) => QUALITY[q].grid[0] * QUALITY[q].grid[1])
     for (let i = 1; i < g.length; i++) expect(g[i - 1]).toBeLessThan(g[i])
-    expect(QUALITY.standard.grid).toEqual([128, 228]) // по умолчанию — как было
+    expect(QUALITY.standard.grid).toEqual([128, 228]) // default — as before
     expect(QUALITY.ultra.ultra).toBe(true)
     expect(QUALITY.ultra.timeoutMs).toBeGreaterThanOrEqual(30 * 60_000)
     expect(QUALITY.ultra.timeoutMs).toBeLessThanOrEqual(35 * 60_000)
     expect(QUALITY.ultra.atlasKbps).toBeGreaterThan(QUALITY.max.atlasKbps)
-    // 30-секундный ролик укладывается в таймаут: каждый кадр × время кадра (с отражением) + запас
+    // a 30-second clip fits the timeout: every frame × frame time (with flip) + margin
     expect(30 * 30 * QUALITY.ultra.frameS * 1000 * 1.25).toBeLessThan(QUALITY.ultra.timeoutMs)
   })
 
-  it('«Ультра» передаёт моделям свой флаг (глубина и вырезка); остальные — нет', async () => {
+  it('"Ultra" passes its flag to the models (depth and cutout); the others do not', async () => {
     const { RvmSegmentation } = await import('../src/worker/models')
     const dir = mkdtempSync(join('tests/.tmp', 'q-'))
     const log = resolve(dir, 'env.log')
@@ -49,11 +49,11 @@ describe('качество объёма', () => {
     expect(us).toMatch(/^segment .*HOLO_DEPTH_ULTRA=1/)
     expect(md).not.toContain('HOLO_DEPTH_ULTRA=1')
     expect(ms).not.toContain('HOLO_DEPTH_ULTRA=1')
-  }, 120_000) // запасной путь вырезки — настоящая RVM на процессоре; под нагрузкой дольше 30 с
+  }, 120_000) // the cutout fallback is real RVM on the CPU; under load it takes longer than 30 s
 
-  it('видеокарта занята другой программой (не хватило памяти) — запасной путь, а не провал', async () => {
+  it('the GPU is busy with another program (out of memory) — fallback path, not failure', async () => {
     const dir = mkdtempSync(join('tests/.tmp', 'q-'))
-    // кадр и маска в размере тайла, как их отдаёт конвейер
+    // frame and mask at tile size, as the pipeline produces them
     const { execFileSync } = await import('node:child_process')
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=512x910:rate=30', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4')])
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white:size=512x910:rate=30', '-t', '1', '-vf', 'format=gray', '-c:v', 'ffv1', join(dir, 'mask.mkv')])
@@ -63,12 +63,12 @@ describe('качество объёма', () => {
         { path: join(dir, 'clip.mp4'), width: 512, height: 910, duration: 1, workDir: dir },
         { kind: 'video', path: join(dir, 'mask.mkv') },
       )
-      expect(r.depth_scale).toBe(0.15) // объём из силуэта, как без GPU
+      expect(r.depth_scale).toBe(0.15) // volume from the silhouette, as without a GPU
     } finally { delete process.env.HOLO_PYTHON }
   })
 
-  it('quality уходит в манифест плотностью сетки; без поля — обычное', async () => {
-    // веса для теста — пустышки: сервер проверяет только их наличие, считать будет заглушка
+  it('quality goes into the manifest as grid density; without the field — standard', async () => {
+    // test weights are dummies: the server only checks they exist, the stub does the work
     const w = mkdtempSync(join(mkdirSync('tests/.tmp', { recursive: true }) ?? 'tests/.tmp', 'w-'))
     for (const q of QUALITIES) writeFileSync(join(w, QUALITY[q].weights), '')
     const s = await start({ HOLO_WEIGHTS: w })
@@ -83,16 +83,16 @@ describe('качество объёма', () => {
     expect([m2.geometry.grid_w, m2.geometry.grid_h]).toEqual(QUALITY.standard.grid)
   })
 
-  it('неизвестное качество, качество у плоского, качество без весов — 422', async () => {
+  it('unknown quality, quality on flat, quality without weights — 422', async () => {
     const s = await start({ HOLO_WEIGHTS: '/nonexistent' })
-    for (const [over, re] of [[{ quality: 'ultra' }, /quality/], [{ mode: 'flat', quality: 'high' }, /объёмн/], [{ quality: 'max' }, /нет весов|недоступно/]] as const) {
+    for (const [over, re] of [[{ quality: 'ultra' }, /quality/], [{ mode: 'flat', quality: 'high' }, /volumetric/], [{ quality: 'max' }, /no model weights|unavailable/]] as const) {
       const r = await postForm(`${s.base}/api/v1/messages`, fields(over as Record<string, string>), video())
       expect(r.status, JSON.stringify(over)).toBe(422)
       expect(r.json.errors.join()).toMatch(re)
     }
   })
 
-  it.skipIf(!hasWeights(RVM_WEIGHTS))('глубина получает веса и бюджет своего качества', async () => {
+  it.skipIf(!hasWeights(RVM_WEIGHTS))('depth gets the weights and budget of its quality', async () => {
     const dir = mkdtempSync(join('tests/.tmp', 'q-'))
     const log = resolve(dir, 'env.log')
     writeFileSync(log, '')

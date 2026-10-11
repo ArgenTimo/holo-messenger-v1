@@ -6,7 +6,7 @@ import { startServer, postForm, waitStatus, type RunningServer } from '../helper
 import { PRESETS } from '../../src/shared/effects'
 import { launch, phoneContext, sleep } from './browser'
 
-describe('масштаб, подъём над проектором, лучи', () => {
+describe('scale, lift above the projector, rays', () => {
   let s: RunningServer
   let browser: Browser
   let token: string
@@ -21,7 +21,7 @@ describe('масштаб, подъём над проектором, лучи', (
     browser = await launch()
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
-  // программный WebGL тяжёлый: страница прошлого теста не должна крутиться в фоне
+  // software WebGL is heavy: the previous test's page must not keep running in the background
   const contexts: BrowserContext[] = []
   afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())) })
 
@@ -33,11 +33,11 @@ describe('масштаб, подъём над проектором, лучи', (
     await page.waitForFunction(() => document.body.dataset.state === 'splash')
     await page.click('#btn-view')
     await page.waitForFunction(() => (window as any).__holo.frames > 5)
-    await page.waitForFunction(() => (window as any).__holo.player.holo.state.reveal >= 1, null, { timeout: 15000 }) // вступление закончилось
+    await page.waitForFunction(() => (window as any).__holo.player.holo.state.reveal >= 1, null, { timeout: 15000 }) // the entrance finished
     return page
   }
 
-  /** Геометрия в координатах корня: низ/верх сообщения, верх конуса, масштаб, поворот. */
+  /** Geometry in root coordinates: message bottom/top, cone top, scale, rotation. */
   const layout = (page: Page) => page.evaluate(() => {
     const holo = (window as any).__holo.player.holo
     const msg = holo.message
@@ -59,7 +59,7 @@ describe('масштаб, подъём над проектором, лучи', (
     el.dispatchEvent(new Event('input'))
   }, [id, v])
 
-  it('«Размер»: масштаб растит только сообщение, «Высота» поднимает его; конус дотягивается; без поворота', async () => {
+  it('"Size": scale grows only the message, "Height" lifts it; the cone reaches it; no rotation', async () => {
     const page = await open()
     await page.click('#btn-fit')
     expect(await page.isVisible('#fit-row')).toBe(true)
@@ -68,40 +68,40 @@ describe('масштаб, подъём над проектором, лучи', (
     const b = await layout(page)
     expect(b.scale).toBe(2)
     expect(b.top - b.bottom).toBeCloseTo(2 * (a.top - a.bottom), 2)
-    expect(b.bottom).toBeCloseTo(a.bottom, 2) // растёт вверх от проектора, а не в обе стороны
+    expect(b.bottom).toBeCloseTo(a.bottom, 2) // grows upward from the projector, not both ways
     await slide(page, 'fit-lift', 0.2)
     const c = await layout(page)
     expect(c.bottom - b.bottom).toBeCloseTo(0.2, 2)
-    expect(Math.abs(c.coneTop - c.top)).toBeLessThan(0.01) // конус от линзы до верха сообщения
+    expect(Math.abs(c.coneTop - c.top)).toBeLessThan(0.01) // cone from the lens to the top of the message
     expect(c.quat).toEqual([0, 0, 0, 1])
     const coinScale = await page.evaluate(() => (window as any).__holo.player.holo.projector.scale.x)
-    expect(coinScale).toBe(1) // монетка своего размера не меняет
+    expect(coinScale).toBe(1) // the coin keeps its size
     await page.click('#fit-reset')
     const d = await layout(page)
     expect(d.scale).toBe(1)
-    expect(d.bottom).toBeCloseTo(a.bottom, 2) // микродрейф — до 2,5 мм
+    expect(d.bottom).toBeCloseTo(a.bottom, 2) // micro drift — up to 2.5 mm
   })
 
-  it('слой жестов (после постановки в AR) не перекрывает панель: кнопки нажимаются', async () => {
+  it('the gesture layer (after placing in AR) does not cover the controls: buttons are clickable', async () => {
     const page = await open()
-    await page.evaluate(() => { document.getElementById('gestures')!.hidden = false }) // как после постановки проектора
+    await page.evaluate(() => { document.getElementById('gestures')!.hidden = false }) // as after placing the projector
     for (const id of ['btn-play', 'btn-rec', 'btn-fit', 'btn-reply', 'btn-exit']) {
       const top = await page.evaluate((id) => {
         const r = document.getElementById(id)!.getBoundingClientRect()
         return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id
       }, id)
-      expect(top, `над #${id}`).toBe(id)
+      expect(top, `over #${id}`).toBe(id)
     }
     await page.click('#btn-play')
     await page.waitForFunction(() => document.body.dataset.state === 'playing')
   })
 
-  it('лучи от проектора видны и меняются со временем', async () => {
+  it('projector rays are visible and change over time', async () => {
     const page = await open()
     await page.click('#btn-play')
     const shot = () => page.evaluate(() => {
       const h = (window as any).__holo
-      // только лучи: всё остальное в сцене (пол, свет не мешает) и в голограмме скрыто
+      // rays only: everything else in the scene (floor; lights do not matter) and the hologram is hidden
       const shown = new Map<any, boolean>()
       h.scene.traverse((o: any) => { if (o.isMesh) { shown.set(o, o.visible); o.visible = o.name === 'rays' } })
       h.renderer.setAnimationLoop(null)
@@ -112,19 +112,19 @@ describe('масштаб, подъём над проектором, лучи', (
       const px = new Uint8Array(w * hh * 4)
       gl.readPixels(0, 0, w, hh, gl.RGBA, gl.UNSIGNED_BYTE, px)
       shown.forEach((v, o) => { o.visible = v })
-      // фон сцены ≈ 7/9/13 (сумма ≈ 29): всё, что заметно светлее, — лучи
+      // scene background ≈ 7/9/13 (sum ≈ 29): anything noticeably brighter is rays
       let lit = 0
       const sig: number[] = []
       for (let i = 0; i < px.length; i += 4 * 97) { const v = px[i] + px[i + 1] + px[i + 2]; if (v > 45) lit++; sig.push(v > 45 ? 1 : 0) }
       return { lit, sig }
     })
-    // лучи случайные и мигают: в отдельный момент их может почти не быть — смотрим серию снимков
+    // rays are random and flicker: at a given moment there may be almost none — look at a series of shots
     const shots: { lit: number; sig: number[] }[] = []
     for (let i = 0; i < 5; i++) { shots.push(await shot()); await sleep(400) }
     const lit = Math.max(...shots.map((x) => x.lit))
     const changed = Math.max(...shots.slice(1).map((x) => x.sig.filter((v, i) => v !== shots[0].sig[i]).length))
-    console.log(`лучи: светлых точек ${shots.map((x) => x.lit).join(' → ')}`)
+    console.log(`rays: lit points ${shots.map((x) => x.lit).join(' → ')}`)
     expect(lit).toBeGreaterThan(5)
-    expect(changed).toBeGreaterThan(3) // случайные: рисунок меняется
+    expect(changed).toBeGreaterThan(3) // random: the pattern changes
   })
 })

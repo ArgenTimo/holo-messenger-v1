@@ -1,11 +1,11 @@
-// Сервис из интернета, а не только из домашней сети: туннель → публичный HTTPS-адрес → сервер с ним.
-// Ссылки и QR ведут на публичный адрес; у туннеля настоящий сертификат — ставить cert.pem на телефоны не нужно.
+// The service from the internet, not just the home network: tunnel → public HTTPS address → server using it.
+// Links and QR codes point to the public address; the tunnel has a real certificate, so no cert.pem on phones.
 //
-//   npm run public                    ngrok, если настроен токен, иначе Cloudflare Quick Tunnel
+//   npm run public                    ngrok if a token is configured, otherwise Cloudflare Quick Tunnel
 //   HOLO_TUNNEL=cloudflared npm run public
-//   HOLO_TUNNEL=ngrok HOLO_NGROK_DOMAIN=имя.ngrok-free.dev npm run public   — постоянный адрес (старые ссылки живут)
+//   HOLO_TUNNEL=ngrok HOLO_NGROK_DOMAIN=name.ngrok-free.dev npm run public   — a fixed address (old links keep working)
 //
-// Внимание: S6 (модерация, лимиты) не сделан. Кто узнает адрес, может загружать видео. Для демо — да, для людей — нет.
+// Note: S6 (moderation, limits) is not done. Anyone who learns the address can upload videos. Fine for a demo, not for the public.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -32,19 +32,19 @@ function startTunnel(): Promise<string> {
     let p: ChildProcess
     let pattern: RegExp
     if (kind === 'ngrok') {
-      if (!ngrokConfigured()) return reject(new Error('ngrok без токена: зарегистрируйтесь на dashboard.ngrok.com и выполните ngrok config add-authtoken <токен>'))
+      if (!ngrokConfigured()) return reject(new Error('ngrok has no token: sign up at dashboard.ngrok.com and run ngrok config add-authtoken <token>'))
       const args = ['http', `https://localhost:${PORT}`, '--log', 'stdout', '--log-format', 'json']
       if (process.env.HOLO_NGROK_DOMAIN) args.push('--url', `https://${process.env.HOLO_NGROK_DOMAIN}`)
       p = spawn(bin('ngrok'), args, { stdio: ['ignore', 'pipe', 'pipe'] })
       pattern = /"url":"(https:\/\/[^"]+)"/
     } else {
-      // сертификат локального сервера самоподписанный — туннелю его проверять не нужно
+      // the local server's certificate is self-signed; the tunnel need not verify it
       p = spawn(bin('cloudflared'), ['tunnel', '--no-autoupdate', '--url', `https://localhost:${PORT}`, '--no-tls-verify'], { stdio: ['ignore', 'pipe', 'pipe'] })
-      pattern = /(https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com)/ // api.trycloudflare.com — служебный адрес, не туннель
+      pattern = /(https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com)/ // api.trycloudflare.com is a service address, not the tunnel
     }
     children.push(p)
     let log = ''
-    const timer = setTimeout(() => reject(new Error(`${kind}: адрес не получен за 40 с\n${log.slice(-1500)}`)), 40_000)
+    const timer = setTimeout(() => reject(new Error(`${kind}: no address within 40 s\n${log.slice(-1500)}`)), 40_000)
     const onData = (d: Buffer) => {
       const s = d.toString()
       log += s
@@ -56,13 +56,13 @@ function startTunnel(): Promise<string> {
     p.on('exit', (code) => {
       clearTimeout(timer)
       const dns = /api\.trycloudflare\.com.*(no such host|lookup)/.test(log)
-        ? '\nDNS этой сети не знает api.trycloudflare.com (блокировка у провайдера). Используйте ngrok: HOLO_TUNNEL=ngrok' : ''
-      reject(new Error(`${kind} завершился с кодом ${code}${dns}\n${log.slice(-1500)}`))
+        ? '\nThis network\'s DNS does not resolve api.trycloudflare.com (blocked by the provider). Use ngrok: HOLO_TUNNEL=ngrok' : ''
+      reject(new Error(`${kind} exited with code ${code}${dns}\n${log.slice(-1500)}`))
     })
   })
 }
 
-const url = await startTunnel().catch((e) => { console.error(`туннель: ${e.message}`); stopAll(); process.exit(1) })
+const url = await startTunnel().catch((e) => { console.error(`tunnel: ${e.message}`); stopAll(); process.exit(1) })
 const server = spawn('node_modules/.bin/tsx', ['src/server/index.ts'], {
   stdio: 'inherit',
   env: { ...process.env, HOLO_PUBLIC_BASE_URL: url, HOLO_PORT: String(PORT) },
@@ -70,6 +70,6 @@ const server = spawn('node_modules/.bin/tsx', ['src/server/index.ts'], {
 children.push(server)
 server.on('exit', (code) => { stopAll(); process.exit(code ?? 0) })
 
-console.log(`\n  туннель: ${kind}\n  публичный адрес (уходит в ссылки и QR): ${url}\n`)
+console.log(`\n  tunnel: ${kind}\n  public address (used in links and QR codes): ${url}\n`)
 console.log(await QRCode.toString(url, { type: 'terminal', small: true }))
-if (kind === 'cloudflared') console.log('  адрес случайный и меняется при каждом запуске — старые ссылки перестанут открываться\n')
+if (kind === 'cloudflared') console.log('  the address is random and changes on every start — old links will stop opening\n')

@@ -4,6 +4,7 @@ import { execSync } from 'node:child_process'
 import type { Browser, Page } from 'playwright-core'
 import { startServer, postForm, waitStatus, type RunningServer } from '../helpers/server'
 import { PRESETS } from '../../src/shared/effects'
+import ru from '../../src/client/i18n/locales/ru.json'
 import { launch, phoneContext, sleep } from './browser'
 
 const form = (over: Record<string, string> = {}) => ({
@@ -11,7 +12,7 @@ const form = (over: Record<string, string> = {}) => ({
 })
 const video = (f = 'long.webm') => ({ name: 'video', filename: f, type: 'video/webm', data: readFileSync(`fixtures/${f}`) })
 
-describe('S2 просмотрщик без AR', () => {
+describe('S2 viewer without AR', () => {
   let s: RunningServer
   let browser: Browser
   let token: string
@@ -50,7 +51,7 @@ describe('S2 просмотрщик без AR', () => {
     return sum / n
   }, ms)
 
-  /** Камера на расстоянии d от проектора, на высоте проектора — чтобы считалось ровно d. */
+  /** Camera at distance d from the projector, at projector height — so the distance is exactly d. */
   const cameraAt = (page: Page, d: number, angle = 0) => page.evaluate(([d, angle]) => {
     const h = (window as any).__holo
     h.controls.enabled = false
@@ -62,19 +63,19 @@ describe('S2 просмотрщик без AR', () => {
     h.controls.update()
   }, [d, angle]).then(() => framesPassed(page, 3))
 
-  /** Слушатель звука двигается вместе с камерой на кадре; в программном GL кадров ~5 в секунду — ждём кадры, а не время */
+  /** The audio listener moves with the camera per frame; software GL gives ~5 frames per second — wait for frames, not time */
   const framesPassed = (page: Page, n: number) => page.evaluate(async (n) => {
     const h = (window as any).__holo
     const f0 = h.frames
     while (h.frames < f0 + n) await new Promise((r) => setTimeout(r, 20))
-    await new Promise((r) => setTimeout(r, 150)) // setTargetAtTime у панорамы — 20 мс, с запасом
+    await new Promise((r) => setTimeout(r, 150)) // the panner's setTargetAtTime is 20 ms, with margin
   }, n)
 
-  it('заставка → «Посмотреть сообщение» → 3D без AR, без автозапуска', async () => {
+  it('splash → "View message" → 3D without AR, no autoplay', async () => {
     const { page, errors } = await open()
     await page.waitForFunction(() => document.body.dataset.state === 'splash')
     expect(await page.isEnabled('#btn-view')).toBe(true)
-    expect(await page.textContent('#btn-view')).toBe('Посмотреть сообщение')
+    expect(await page.textContent('#btn-view')).toBe(ru['view.view'])
     await page.click('#btn-view')
     await page.waitForFunction(() => (window as any).__holo.frames > 5)
     expect(await page.evaluate(() => (window as any).__holo.mode)).toBe('fallback')
@@ -84,7 +85,7 @@ describe('S2 просмотрщик без AR', () => {
     expect(errors).toEqual([])
   })
 
-  it('старт: видео идёт и звук идёт; C4: пауза останавливает и картинку, и звук', async () => {
+  it('start: video and sound play; C4: pause stops both picture and sound', async () => {
     const { page } = await openAndView()
     await cameraAt(page, 0.5)
     await page.click('#btn-play')
@@ -100,7 +101,7 @@ describe('S2 просмотрщик без AR', () => {
     expect(await rmsAvg(page, 400)).toBeLessThan(0.001)
   })
 
-  it('перемотка ±5 с и ползунок; C5: 20 перемоток — звук и картинка из одного элемента и в одной точке', async () => {
+  it('seek ±5 s and slider; C5: 20 seeks — sound and picture from one element at one position', async () => {
     const { page } = await openAndView()
     await page.click('#btn-fwd5')
     await page.waitForFunction(() => Math.abs((window as any).__holo.player.video.currentTime - 5) < 0.06)
@@ -110,11 +111,11 @@ describe('S2 просмотрщик без AR', () => {
     const half = await page.evaluate(() => (window as any).__holo.player.video.currentTime / (window as any).__holo.player.duration)
     expect(Math.abs(half - 0.5)).toBeLessThan(0.02)
 
-    // из начала: +5/−5 по очереди держит позицию в 0–6 с и не доводит до конца ролика
+    // from the start: alternating +5/−5 keeps the position within 0–6 s and never reaches the end
     await page.evaluate(() => (window as any).__holo.player.seek(0))
     await page.click('#btn-play')
-    // клики — внутри страницы, через те же обработчики кнопок: клики Playwright в программном GL
-    // идут по секунде и больше, ролик успевает доиграть до конца — тест мерил бы скорость headless, а не синхрон
+    // clicks happen inside the page through the same button handlers: Playwright clicks in software GL
+    // take a second or more, the clip would play to the end — the test would measure headless speed, not sync
     await page.evaluate(async () => {
       for (let i = 0; i < 20; i++) {
         document.getElementById(i % 2 ? 'btn-back5' : 'btn-fwd5')!.click()
@@ -132,7 +133,7 @@ describe('S2 просмотрщик без AR', () => {
     expect(await rmsAvg(page, 400)).toBeGreaterThan(0.005)
   })
 
-  it('C3: на 3 м заметно тише, чем на 0,5 м', async () => {
+  it('C3: at 3 m noticeably quieter than at 0.5 m', async () => {
     const { page } = await openAndView()
     await page.click('#btn-play')
     await cameraAt(page, 0.5)
@@ -146,7 +147,7 @@ describe('S2 просмотрщик без AR', () => {
     expect(far / near).toBeLessThan(0.3)
   })
 
-  it('C1: голограмма не поворачивается за зрителем при обходе вокруг', async () => {
+  it('C1: the hologram does not turn to follow the viewer walking around', async () => {
     const { page } = await openAndView()
     const quat = () => page.evaluate(() => {
       const h = (window as any).__holo
@@ -164,7 +165,7 @@ describe('S2 просмотрщик без AR', () => {
     expect(before).toEqual([0, 0, 0, 1])
   })
 
-  it('конец сообщения → «Записать ответ» появляется сама; A6: кнопка ведёт на запись', async () => {
+  it('end of message → "Record a reply" appears by itself; A6: the button leads to recording', async () => {
     const { page } = await openAndView()
     await page.evaluate(() => { const p = (window as any).__holo.player; p.seek(p.duration - 0.6) })
     await page.click('#btn-play')
@@ -176,7 +177,7 @@ describe('S2 просмотрщик без AR', () => {
     expect(new URL(page.url()).pathname).toBe('/')
   })
 
-  it('A4: version 99 в манифесте — «сообщение из будущей версии», без падения', async () => {
+  it('A4: version 99 in the manifest — "message from a future version", no crash', async () => {
     const ctx = await phoneContext(browser)
     const page = await ctx.newPage()
     const errors: string[] = []
@@ -189,16 +190,16 @@ describe('S2 просмотрщик без AR', () => {
     })
     await page.goto(`${s.base}/m/${token}`)
     await page.waitForFunction(() => document.body.dataset.state === 'error')
-    expect(await page.textContent('#splash-status')).toMatch(/из будущей версии/)
+    expect(await page.textContent('#splash-status')).toBe(ru['view.future'])
     expect(await page.isVisible('#splash-reply')).toBe(true)
     expect(errors).toEqual([])
   })
 
-  it('ссылка открыта до готовности — экран ожидания, потом сообщение', async () => {
+  it('link opened before ready — waiting screen, then the message', async () => {
     const r = await postForm(`${s.base}/api/v1/messages`, form(), video('short.webm'))
     const { page } = await open(`/m/${r.json.token}`)
-    await page.waitForFunction(() => document.body.dataset.state === 'waiting', null, { timeout: 15000 }) // страница с 23 словарями тяжелее; под нагрузкой 5 с не хватало
-    expect(await page.textContent('#splash-status')).toMatch(/готовится/)
+    await page.waitForFunction(() => document.body.dataset.state === 'waiting', null, { timeout: 15000 }) // the page with 23 dictionaries is heavier; under load 5 s was not enough
+    expect(await page.textContent('#splash-status')).toContain(ru['view.preparing'].split('{p}')[0])
     await page.waitForFunction(() => document.body.dataset.state === 'splash', null, { timeout: 60000 })
   })
 })

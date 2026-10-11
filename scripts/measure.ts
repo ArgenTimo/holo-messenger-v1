@@ -1,5 +1,5 @@
-// Числа раздела E docs/11-acceptance.md, которые можно снять без телефона.
-// npx tsx scripts/measure.ts → печатает JSON. Что измерено и чем — в полях `how`.
+// Section E numbers from docs/11-acceptance.md that can be measured without a phone.
+// npx tsx scripts/measure.ts → prints JSON. What was measured and how is in the `how` fields.
 import { mkdirSync, mkdtempSync, copyFileSync, statSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { processMessage } from '../src/worker/pipeline'
@@ -56,8 +56,8 @@ const out = {
   bundles: [await bundle('flat'), await bundle('volumetric')],
   viewer_headless: await viewer(),
   how: {
-    bundles: 'fixtures/long.webm (15 с, синтетика testsrc2 + синус, 720×1280 VP8/Opus), processMessage на заглушках box/flat, время — стена',
-    viewer_headless: 'headless Chrome, swiftshader (программный GL), 393×852 dpr2, ЗАПАСНОЙ 3D-просмотрщик, объёмная сетка 128×228. НЕ AR и НЕ телефон.',
+    bundles: 'fixtures/long.webm (15 s, synthetic testsrc2 + sine, 720×1280 VP8/Opus), processMessage on box/flat stubs, wall-clock time',
+    viewer_headless: 'headless Chrome, swiftshader (software GL), 393×852 dpr2, FALLBACK 3D viewer, volumetric grid 128×228. NOT AR and NOT a phone.',
   },
 }
 console.log(JSON.stringify(out, null, 2))

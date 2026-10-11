@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cudaCompatLibDir } from '../src/worker/models'
 
-// Библиотека CUDA из распакованного пакета подставляется, только если её версия совпадает с драйвером в ядре:
-// после перезагрузки ядро будет новым — тогда нужна системная библиотека, а не наша.
-describe('совместимая libcuda', () => {
+// The CUDA library from the unpacked package is used only if its version matches the kernel driver:
+// after a reboot the kernel will be new — then the system library is needed, not ours.
+describe('compatible libcuda', () => {
   const setup = (kernel: string) => {
     mkdirSync('tests/.tmp', { recursive: true })
     const root = mkdtempSync('tests/.tmp/cuda-')
@@ -16,15 +16,15 @@ describe('совместимая libcuda', () => {
     writeFileSync(proc, `NVRM version: NVIDIA UNIX x86_64 Kernel Module  ${kernel}  Tue Jun 23 08:38:17 UTC 2026\n`)
     return { root, lib, proc }
   }
-  it('ядро 580.173 и есть распакованная 580.173 — берём её', () => {
+  it('kernel 580.173 and an unpacked 580.173 exists — use it', () => {
     const { root, lib, proc } = setup('580.173.02')
     expect(cudaCompatLibDir(join(root, 'models'), proc)).toBe(lib)
   })
-  it('ядро уже 580.178 (после перезагрузки) — своя не нужна, системная подходит', () => {
+  it('kernel already 580.178 (after reboot) — ours not needed, the system one fits', () => {
     const { root, proc } = setup('580.178.04')
     expect(cudaCompatLibDir(join(root, 'models'), proc)).toBeUndefined()
   })
-  it('драйвера нет вовсе — ничего не подставляем', () => {
+  it('no driver at all — nothing is substituted', () => {
     const { root } = setup('580.173.02')
     expect(cudaCompatLibDir(join(root, 'models'), '/nonexistent/version')).toBeUndefined()
   })

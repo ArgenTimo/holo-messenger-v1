@@ -1,9 +1,9 @@
-// Запись демо при просмотре: картинка — холст, на котором уже есть фон (камера) и голограмма;
-// звук — голограмма в том виде, как её слышит зритель (после панорамирования), плюс микрофон.
+// Demo recording while viewing: the picture is the canvas that already has the background (camera) and the hologram;
+// the sound is the hologram as the viewer hears it (after panning), plus the microphone.
 import type { SpatialAudio } from './audio'
 import { afterFrame } from './frame-hook'
 
-/** Подпись в углу ролика: ролик уходит в соцсети — по ней находят сервис (2026-10-09, вирусность) */
+/** Caption in the corner of the clip: clips go to social networks and people find the service by it (2026-10-09, virality) */
 export interface Watermark { title: string; url: string }
 
 export function pickRecordMime(): string {
@@ -21,13 +21,13 @@ export class DemoRecorder {
   private dest?: MediaStreamAudioDestinationNode
   private t0 = 0
   private unhook?: () => void
-  /** холст, который пишется: кадр сцены + подпись (tests/e2e/demo-record.e2e.ts) */
+  /** the canvas being recorded: scene frame + caption (tests/e2e/demo-record.e2e.ts) */
   readonly canvas = document.createElement('canvas')
   withMic = false
 
   constructor(private audio: SpatialAudio, private mark?: Watermark) {}
 
-  /** Кадр сцены → холст записи, подпись поверх. Зовётся сразу после отрисовки кадра (frame-hook). */
+  /** Scene frame → recording canvas, caption on top. Called right after a frame is rendered (frame-hook). */
   private compose(src: HTMLCanvasElement) {
     const c = this.canvas
     if (!src.width || !src.height) return
@@ -35,7 +35,7 @@ export class DemoRecorder {
     const g = c.getContext('2d')!
     g.drawImage(src, 0, 0)
     if (!this.mark) return
-    const s = Math.max(12, Math.round(c.width * 0.034)) // от ширины кадра: телефон стоя и лёжа
+    const s = Math.max(12, Math.round(c.width * 0.034)) // from the frame width: phone in portrait or landscape
     const x = Math.round(s * 1.1), y = c.height - Math.round(s * 1.2)
     g.save()
     g.textBaseline = 'alphabetic'
@@ -57,15 +57,15 @@ export class DemoRecorder {
     this.dest = ctx.createMediaStreamDestination()
     this.audio.tap(this.dest)
     try {
-      // эхоподавление вычитает из микрофона звук голограммы из динамика — он и так идёт в запись напрямую
+      // echo cancellation removes the hologram sound from the speaker out of the mic — it goes into the recording directly anyway
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       this.micNode = ctx.createMediaStreamSource(this.mic)
       this.micNode.connect(this.dest)
       this.withMic = this.mic.getAudioTracks().length > 0
     } catch {
-      this.withMic = false // без микрофона пишем голограмму — лучше, чем не писать
+      this.withMic = false // without a microphone record the hologram — better than not recording
     }
-    // пишется не сам холст сцены, а копия с подписью — копируется сразу после каждого кадра
+    // we record not the scene canvas itself but a captioned copy — copied right after each frame
     this.compose(canvas)
     this.unhook = afterFrame(() => this.compose(canvas))
     const video = this.canvas.captureStream(fps)

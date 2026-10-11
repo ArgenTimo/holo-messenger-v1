@@ -1,10 +1,10 @@
-// Внешний воркер (docs/mobile/07-scaling.md): запускается на любой машине с GPU и сам берёт задачи у сервера.
-// Добавить мощности = запустить ещё один такой процесс (арендованная видеокарта, второй компьютер, новая модель).
+// External worker (docs/mobile/07-scaling.md): runs on any machine with a GPU and pulls jobs from the server.
+// Adding capacity = starting another such process (a rented GPU, a second computer, a new model).
 //
-//   HOLO_SERVER_URL=https://сервер HOLO_WORKER_TOKEN=… [HOLO_WORKER_NAME=gpu-1] [HOLO_WORKER_QUALITIES=standard,high] \
+//   HOLO_SERVER_URL=https://server HOLO_WORKER_TOKEN=… [HOLO_WORKER_NAME=gpu-1] [HOLO_WORKER_QUALITIES=standard,high] \
 //   npx tsx scripts/worker.ts
 //
-// Качества — какие умеет эта машина (по умолчанию — по весам в models/weights). Конвейер тот же, что у сервера.
+// Qualities: what this machine can do (by default from the weights in models/weights). Same pipeline as the server.
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir, hostname } from 'node:os'
@@ -22,7 +22,7 @@ const QUALITIES: Quality[] = process.env.HOLO_WORKER_QUALITIES
   : (availableQualities().length ? availableQualities() : ['standard'])
 
 if (!SERVER || !TOKEN) {
-  console.error('нужны HOLO_SERVER_URL и HOLO_WORKER_TOKEN')
+  console.error('HOLO_SERVER_URL and HOLO_WORKER_TOKEN are required')
   process.exit(2)
 }
 
@@ -36,7 +36,7 @@ async function runOne(c: Claim) {
   const dir = mkdtempSync(join(tmpdir(), 'holo-worker-'))
   const abort = new AbortController()
   let progress = 0
-  // пульс: продлевает аренду; 410 — задачу отменили, 409 — аренду забрали — бросаем работу
+  // heartbeat: extends the lease; 410 = job cancelled, 409 = lease taken over — abandon the work
   const beat = async () => {
     const r = await post(`/api/internal/jobs/${c.id}/progress`, { lease: c.lease, progress }).catch(() => undefined)
     if (r && (r.status === 410 || r.status === 409)) abort.abort()
@@ -44,7 +44,7 @@ async function runOne(c: Claim) {
   const timer = setInterval(() => void beat(), Math.max(1000, Math.floor(c.lease_ms / 4)))
   try {
     const src = await fetch(SERVER + c.source, { headers: auth })
-    if (!src.ok) throw new Error(`исходник: ${src.status}`)
+    if (!src.ok) throw new Error(`source: ${src.status}`)
     const sourcePath = join(dir, 'source')
     writeFileSync(sourcePath, Buffer.from(await src.arrayBuffer()))
     const outDir = join(dir, 'bundle')
@@ -56,9 +56,9 @@ async function runOne(c: Claim) {
     form.append('atlas', new Blob([readFileSync(join(outDir, 'atlas.mp4'))], { type: 'video/mp4' }), 'atlas.mp4')
     form.append('manifest', new Blob([readFileSync(join(outDir, 'manifest.json'))], { type: 'application/json' }), 'manifest.json')
     const up = await fetch(`${SERVER}/api/internal/jobs/${c.id}/bundle?lease=${c.lease}`, { method: 'PUT', headers: auth, body: form })
-    console.log(`[worker ${NAME}] ${c.id}: ${up.ok ? 'готово' : `сервер не принял результат (${up.status})`}`)
+    console.log(`[worker ${NAME}] ${c.id}: ${up.ok ? 'done' : `server rejected the result (${up.status})`}`)
   } catch (e) {
-    if (abort.signal.aborted) console.log(`[worker ${NAME}] ${c.id}: отменено`)
+    if (abort.signal.aborted) console.log(`[worker ${NAME}] ${c.id}: cancelled`)
     else {
       console.error(`[worker ${NAME}] ${c.id}: ${(e as Error).message}`)
       await post(`/api/internal/jobs/${c.id}/fail`, { lease: c.lease, message: (e as Error).message }).catch(() => {})
@@ -70,12 +70,12 @@ async function runOne(c: Claim) {
 }
 
 async function main() {
-  console.log(`[worker ${NAME}] сервер ${SERVER}, качества: ${QUALITIES.join(', ')}`)
+  console.log(`[worker ${NAME}] server ${SERVER}, qualities: ${QUALITIES.join(', ')}`)
   for (;;) {
     const r = await post('/api/internal/jobs/claim', { worker: NAME, qualities: QUALITIES }).catch(() => undefined)
     if (r?.status === 200) { await runOne(await r.json() as Claim); continue }
-    if (r?.status === 401) { console.error(`[worker ${NAME}] токен не принят`); process.exit(3) }
-    await new Promise((res) => setTimeout(res, POLL_MS)) // нет задач или сервер недоступен — ждём
+    if (r?.status === 401) { console.error(`[worker ${NAME}] token rejected`); process.exit(3) }
+    await new Promise((res) => setTimeout(res, POLL_MS)) // no jobs or server unreachable: wait
   }
 }
 

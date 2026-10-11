@@ -1,7 +1,7 @@
-// API для внешних воркеров (docs/mobile/07-scaling.md). Воркер — тот же конвейер (src/worker/pipeline.ts) на другой
-// машине: арендованная видеокарта, второй компьютер, сервер с новой моделью. Он сам приходит за задачами:
-//   claim → source → progress (пульс) … → bundle (готовый атлас и манифест) | fail
-// Доступ — по токену воркера (HOLO_WORKER_TOKENS). Результат проверяется как любой бандл (validateBundle).
+// API for external workers (docs/mobile/07-scaling.md). A worker is the same pipeline (src/worker/pipeline.ts) on another
+// machine: a rented GPU, a second computer, a server with a new model. It comes for jobs itself:
+//   claim → source → progress (heartbeat) … → bundle (finished atlas and manifest) | fail
+// Access is by worker token (HOLO_WORKER_TOKENS). The result is validated like any bundle (validateBundle).
 import express from 'express'
 import multer from 'multer'
 import { mkdirSync, mkdtempSync, renameSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -16,9 +16,9 @@ import { ID_RE } from './tokens'
 import { bearer } from './api-v2'
 
 /**
- * Манифест от воркера → тот же манифест, но только из полей формата (docs/03) и сверенный с задачей.
- * Поля, которые задаёт отправитель (эффект, высота, форма, имя, once), сервер всё равно ставит из записи при выдаче.
- * Возвращает причину отказа или undefined.
+ * Manifest from the worker → the same manifest, but only the format's fields (docs/03) and checked against the job.
+ * Fields the sender chooses (effect, height, shape, name, once) are set by the server from the record when serving anyway.
+ * Returns the rejection reason or undefined.
  */
 function rebuildManifest(path: string, rec: MessageRecord): string | undefined {
   let m: Manifest
@@ -50,12 +50,12 @@ export function registerInternal(app: express.Express, d: { tokens: string[]; qu
   const authed = (req: express.Request, res: express.Response) => {
     const t = Buffer.from(bearer(req) ?? '')
     const ok = t.length >= 24 && d.tokens.some((k) => k.length === t.length && timingSafeEqual(Buffer.from(k), t))
-    if (!ok) res.status(401).json({ error: 'нужен токен воркера', code: 'unauthorized' })
+    if (!ok) res.status(401).json({ error: 'worker token required', code: 'unauthorized' })
     return ok
   }
   const idOf = (req: express.Request) => { const id = String(req.params.id); return ID_RE.test(id) ? id : '' }
   const answer = (res: express.Response, c: 'ok' | 'gone' | 'stolen') =>
-    c === 'ok' ? res.json({ ok: true }) : c === 'gone' ? res.status(410).json({ error: 'задачи больше нет (отменили)', code: 'gone' }) : res.status(409).json({ error: 'аренда истекла и ушла другому воркеру', code: 'stolen' })
+    c === 'ok' ? res.json({ ok: true }) : c === 'gone' ? res.status(410).json({ error: 'the job no longer exists (cancelled)', code: 'gone' }) : res.status(409).json({ error: 'the lease expired and went to another worker', code: 'stolen' })
 
   app.post('/api/internal/jobs/claim', json, (req, res) => {
     if (!authed(req, res)) return
@@ -74,9 +74,9 @@ export function registerInternal(app: express.Express, d: { tokens: string[]; qu
   app.get('/api/internal/jobs/:id/source', (req, res) => {
     if (!authed(req, res)) return
     const id = idOf(req)
-    if (!id || !queue.owns(id, String(req.query.lease ?? ''))) return void res.status(409).json({ error: 'не ваша задача', code: 'stolen' })
+    if (!id || !queue.owns(id, String(req.query.lease ?? ''))) return void res.status(409).json({ error: 'not your job', code: 'stolen' })
     const p = store.sourcePath(id)
-    if (!existsSync(p)) return void res.status(410).json({ error: 'исходника нет', code: 'gone' })
+    if (!existsSync(p)) return void res.status(410).json({ error: 'no source', code: 'gone' })
     res.sendFile(p, { dotfiles: 'allow', headers: { 'Content-Type': 'application/octet-stream' } })
   })
 
@@ -90,28 +90,28 @@ export function registerInternal(app: express.Express, d: { tokens: string[]; qu
     answer(res, queue.fail(idOf(req), String(req.body?.lease ?? ''), String(req.body?.message ?? '').slice(0, 300)))
   })
 
-  // Готовый бандл: atlas.mp4 + manifest.json; проверяется так же строго, как свой (validateBundle)
+  // Finished bundle: atlas.mp4 + manifest.json; validated as strictly as our own (validateBundle)
   app.put('/api/internal/jobs/:id/bundle', (req, res, next) => {
     if (!authed(req, res)) return
     const id = idOf(req)
     const lease = String(req.query.lease ?? '')
-    if (!id || !queue.owns(id, lease)) return void res.status(409).json({ error: 'не ваша задача', code: 'stolen' })
+    if (!id || !queue.owns(id, lease)) return void res.status(409).json({ error: 'not your job', code: 'stolen' })
     upload.fields([{ name: 'atlas', maxCount: 1 }, { name: 'manifest', maxCount: 1 }])(req, res, async (err: unknown) => {
       const files = (req.files ?? {}) as Record<string, Express.Multer.File[]>
       const cleanup = () => { for (const f of Object.values(files).flat()) rmSync(f.path, { force: true }) }
       try {
-        if (err) { cleanup(); return void res.status(413).json({ error: 'бандл слишком большой', code: 'too_large' }) }
+        if (err) { cleanup(); return void res.status(413).json({ error: 'bundle too large', code: 'too_large' }) }
         const atlas = files.atlas?.[0], manifest = files.manifest?.[0]
-        if (!atlas || !manifest) { cleanup(); return void res.status(422).json({ error: 'нужны atlas и manifest', code: 'invalid' }) }
+        if (!atlas || !manifest) { cleanup(); return void res.status(422).json({ error: 'atlas and manifest required', code: 'invalid' }) }
         const dir = mkdtempSync(join(d.tmpDir, 'b-'))
         renameSync(atlas.path, join(dir, 'atlas.mp4'))
         renameSync(manifest.path, join(dir, 'manifest.json'))
         const errors = await validateBundle(dir).catch((e) => [String((e as Error).message)])
-        if (errors.length) { rmSync(dir, { recursive: true, force: true }); return void res.status(422).json({ error: 'бандл не прошёл проверку', code: 'invalid', errors: errors.slice(0, 10) }) }
-        // сверка с задачей и манифест заново — только известные поля: воркер не подсунет чужой режим, сетку, «от кого»
+        if (errors.length) { rmSync(dir, { recursive: true, force: true }); return void res.status(422).json({ error: 'bundle failed validation', code: 'invalid', errors: errors.slice(0, 10) }) }
+        // check against the job and rebuild the manifest from known fields: the worker cannot slip in another mode, grid or "from"
         const why = rebuildManifest(join(dir, 'manifest.json'), store.read(id)!)
-        if (why) { rmSync(dir, { recursive: true, force: true }); return void res.status(422).json({ error: `результат не этой задачи: ${why}`, code: 'invalid' }) }
-        if (!queue.owns(id, lease)) { rmSync(dir, { recursive: true, force: true }); return void res.status(409).json({ error: 'аренда истекла', code: 'stolen' }) }
+        if (why) { rmSync(dir, { recursive: true, force: true }); return void res.status(422).json({ error: `result is not for this job: ${why}`, code: 'invalid' }) }
+        if (!queue.owns(id, lease)) { rmSync(dir, { recursive: true, force: true }); return void res.status(409).json({ error: 'lease expired', code: 'stolen' }) }
         rmSync(store.bundleDir(id), { recursive: true, force: true })
         renameSync(dir, store.bundleDir(id))
         answer(res, queue.complete(id, lease))
@@ -119,6 +119,6 @@ export function registerInternal(app: express.Express, d: { tokens: string[]; qu
     })
   })
 
-  // аренды без пульса — обратно в очередь, даже если никто не приходит за задачами
+  // leases without a heartbeat go back to the queue, even if nobody comes for jobs
   setInterval(() => queue.expireLeases(), Math.max(500, Math.floor(d.leaseMs / 3))).unref()
 }

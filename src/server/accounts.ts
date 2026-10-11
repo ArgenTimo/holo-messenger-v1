@@ -1,30 +1,30 @@
-// Аккаунты (docs/mobile/03-data-model.md): анонимный аккаунт на устройство + ник, по которому добавляют в друзья.
-// Хранилище — JSON-файлы, как у сообщений (Store); интерфейс узкий, чтобы переезд на Postgres (docs/mobile/02)
-// менял только этот файл. Токен на диске не хранится — только его SHA-256.
+// Accounts (docs/mobile/03-data-model.md): an anonymous per-device account + a nick that friends add you by.
+// Storage is JSON files, like messages (Store); the interface is narrow so that moving to Postgres (docs/mobile/02)
+// changes only this file. The token is never stored on disk — only its SHA-256.
 import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export interface Account {
   id: string
-  /** ник — нижним регистром, a-z 0-9 _ . (3–20) */
+  /** nick — lower case, a-z 0-9 _ . (3–20) */
   nick?: string
   token_sha256: string
   referral_code: string
   referred_by?: string
-  /** приглашённый «состоялся» (отправил первое сообщение) — бонус за него выдан; второй раз не выдаётся */
+  /** the invitee "became real" (sent a first message) — the bonus for them was granted; never granted twice */
   referral_rewarded?: boolean
   created_at: string
-  /** заблокирован модерацией (жалобы): токен больше не принимается */
+  /** banned by moderation (reports): the token is no longer accepted */
   banned_at?: string
-  /** перенос на новый телефон: хеш одноразового кода и до какого времени он действует */
+  /** moving to a new phone: hash of the one-time code and until when it is valid */
   transfer?: { code_sha256: string; until: string }
 }
 
 export const NICK_RE = /^[a-z0-9_.]{3,20}$/
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const newToken = () => randomBytes(32).toString('base64url')
-// код без похожих символов (0/O, 1/l/I) — его диктуют и набирают руками
+// a code without look-alike characters (0/O, 1/l/I) — people read it out and type it by hand
 const CODE_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz'
 const newCode = () => Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
 
@@ -71,7 +71,7 @@ export class Accounts {
     return { account, token }
   }
 
-  /** Аккаунт по токену из Authorization: Bearer; сравнение хешей — без утечки по времени */
+  /** Account by the token from Authorization: Bearer; hashes compared without a timing leak */
   byToken(token: string | undefined): Account | undefined {
     if (!token || token.length < 32 || token.length > 128) return undefined
     const h = sha(token)
@@ -81,7 +81,7 @@ export class Accounts {
     return timingSafeEqual(Buffer.from(a.token_sha256), Buffer.from(h)) ? a : undefined
   }
 
-  /** Код переноса на новый телефон: 10 минут, один раз; новый код отменяет прежний */
+  /** Code to move to a new phone: 10 minutes, single use; a new code cancels the previous one */
   startTransfer(id: string, now = Date.now()): string {
     const a = this.read(id)!
     const code = Array.from(randomBytes(10), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
@@ -89,7 +89,7 @@ export class Accounts {
     return code
   }
 
-  /** Новый телефон предъявил код: токен меняется (старый телефон выходит), код гаснет */
+  /** The new phone presented the code: the token changes (the old phone is signed out), the code is spent */
   claimTransfer(code: string, now = Date.now()): { account: Account; token: string } | undefined {
     const c = String(code).trim().toLowerCase()
     if (!/^[a-z0-9]{10}$/.test(c)) return undefined
@@ -113,7 +113,7 @@ export class Accounts {
     if (a) this.write({ ...a, banned_at: new Date(now).toISOString() })
   }
 
-  /** Удаление аккаунта (по просьбе человека): файл и все указатели; ник освобождается */
+  /** Account deletion (at the person's request): the file and all indexes; the nick becomes free */
   remove(id: string) {
     const a = this.read(id)
     if (!a) return
@@ -126,7 +126,7 @@ export class Accounts {
   byNick(nick: string) { const id = this.byNickMap.get(nick.toLowerCase()); return id ? this.read(id) : undefined }
   byReferralCode(code: string) { const id = this.byCode.get(code.toLowerCase()); return id ? this.read(id) : undefined }
 
-  /** Ник: нижний регистр, уникален. 'taken' — занят другим, 'invalid' — не по правилам */
+  /** Nick: lower case, unique. 'taken' — used by someone else, 'invalid' — breaks the rules */
   setNick(id: string, raw: string): 'ok' | 'taken' | 'invalid' {
     const nick = String(raw).trim().toLowerCase()
     if (!NICK_RE.test(nick)) return 'invalid'
@@ -139,7 +139,7 @@ export class Accounts {
     return 'ok'
   }
 
-  /** Сколько приглашённых этого уже принесли бонус — за всё время, лимит */
+  /** How many of this account's invitees already earned a bonus — all-time, for the cap */
   rewardedCount(id: string) {
     let n = 0
     for (const f of readdirSync(this.dir)) {

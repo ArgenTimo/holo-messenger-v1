@@ -6,8 +6,8 @@ import { expiresAt, sweep, LIFE } from '../src/server/lifecycle'
 import { startServer, postForm, get, getJson, waitStatus, type RunningServer } from './helpers/server'
 import { PRESETS } from '../src/shared/effects'
 
-// Жизнь данных (docs/09): once — час после первого просмотра; days_7/days_30 — по сроку от отправки;
-// удаление физическое; запись — ещё 90 дней после удаления бандла. Черновики студии — сутки.
+// Data lifetime (docs/09): once — an hour after the first view; days_7/days_30 — from sending;
+// deletion is physical; the record stays 90 more days after the bundle is deleted. Studio drafts — one day.
 const H = 3600_000, D = 24 * H
 const NOW = Date.parse('2026-10-09T12:00:00Z')
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -20,18 +20,18 @@ function rec(over: Partial<MessageRecord>): MessageRecord {
   }
 }
 
-describe('сроки жизни', () => {
-  it('когда истекает', () => {
+describe('lifetimes', () => {
+  it('when it expires', () => {
     expect(expiresAt(rec({ lifetime: 'days_7', created_at: iso(NOW) }))).toBe(NOW + 7 * D)
     expect(expiresAt(rec({ lifetime: 'days_30', created_at: iso(NOW) }))).toBe(NOW + 30 * D)
-    // черновик опубликовали позже — срок от отправки
+    // the draft was published later — the term runs from sending
     expect(expiresAt(rec({ lifetime: 'days_7', created_at: iso(NOW - 2 * D), published_at: iso(NOW) }))).toBe(NOW + 7 * D)
     expect(expiresAt(rec({ lifetime: 'once', first_viewed_at: iso(NOW) }))).toBe(NOW + LIFE.onceAfterView)
-    expect(expiresAt(rec({ lifetime: 'once', created_at: iso(NOW) }))).toBe(NOW + 30 * D) // не открыли — не дольше месяца
+    expect(expiresAt(rec({ lifetime: 'once', created_at: iso(NOW) }))).toBe(NOW + 30 * D) // never opened — no longer than a month
     expect(expiresAt(rec({ published: false, created_at: iso(NOW) }))).toBe(NOW + LIFE.draft)
   })
 
-  it('уборка: просроченное и мусор после сбоев удаляются физически, свежее остаётся', () => {
+  it('sweep: expired items and crash leftovers are physically deleted, fresh ones stay', () => {
     const root = mkdtempSync(join('tests', '.tmp-life-'))
     const store = new Store(root)
     const put = (r: MessageRecord, files = true) => {
@@ -54,20 +54,20 @@ describe('сроки жизни', () => {
 
     for (const x of [old7, onceOld]) {
       expect(existsSync(store.bundleDir(x.id)), x.lifetime).toBe(false)
-      expect(store.read(x.id)?.deleted_at, 'запись остаётся с отметкой').toBeTruthy()
-      expect(store.byTokenRead(x.token), 'по ссылке не находится').toBeUndefined()
+      expect(store.read(x.id)?.deleted_at, 'the record stays, marked').toBeTruthy()
+      expect(store.byTokenRead(x.token), 'not found by link').toBeUndefined()
     }
     for (const x of [fresh7, onceTail, draftNew]) expect(existsSync(store.bundleDir(x.id))).toBe(true)
-    expect(store.read(draftOld.id), 'черновик удаляется целиком').toBeUndefined()
+    expect(store.read(draftOld.id), 'a draft is deleted completely').toBeUndefined()
     expect(existsSync(store.bundleDir(draftOld.id))).toBe(false)
-    expect(existsSync(store.sourcePath(failed.id)), 'исходник неудачной обработки').toBe(false)
-    expect(existsSync(store.bundleDir(failed.id) + '.work'), 'рабочий каталог после сбоя').toBe(false)
-    expect(store.read(ancient.id), 'запись через 90 дней после удаления').toBeUndefined()
+    expect(existsSync(store.sourcePath(failed.id)), 'source of a failed processing').toBe(false)
+    expect(existsSync(store.bundleDir(failed.id) + '.work'), 'work directory after a crash').toBe(false)
+    expect(store.read(ancient.id), 'the record 90 days after deletion').toBeUndefined()
     expect(r.expired).toBe(2)
   })
 })
 
-describe('сроки жизни на сервере', () => {
+describe('lifetimes on the server', () => {
   let s: RunningServer
   afterEach(async () => { await s?.stop() })
   const send = async (lifetime: string) => {
@@ -81,24 +81,24 @@ describe('сроки жизни на сервере', () => {
     const r = JSON.parse(readFileSync(f, 'utf8')); patch(r); writeFileSync(f, JSON.stringify(r))
   }
 
-  it('once: просмотр засчитывается на манифесте; час — хвост на перезагрузку; потом ссылка мертва', async () => {
+  it('once: the view counts at the manifest; an hour of grace for reloads; then the link is dead', async () => {
     s = await startServer()
     const m = await send('once')
     const page = await get(`${s.base}/m/${m.token}`)
     expect(page.status).toBe(200)
-    expect(JSON.parse(readFileSync(join(s.storage, 'messages', `${m.id}.json`), 'utf8')).views, 'открытие страницы не считается').toBe(0)
+    expect(JSON.parse(readFileSync(join(s.storage, 'messages', `${m.id}.json`), 'utf8')).views, 'opening the page does not count').toBe(0)
     expect((await getJson(`${s.base}/api/v1/bundles/${m.token}/manifest.json`)).status).toBe(200)
     const after = JSON.parse(readFileSync(join(s.storage, 'messages', `${m.id}.json`), 'utf8'))
     expect(after.views).toBe(1)
     expect(after.first_viewed_at).toBeTruthy()
-    expect((await getJson(`${s.base}/api/v1/bundles/${m.token}/manifest.json`)).status, 'перезагрузка в течение часа').toBe(200)
+    expect((await getJson(`${s.base}/api/v1/bundles/${m.token}/manifest.json`)).status, 'reload within the hour').toBe(200)
     age(m.id, (r) => { r.first_viewed_at = new Date(Date.now() - 2 * H).toISOString() })
     expect((await getJson(`${s.base}/api/v1/bundles/${m.token}/manifest.json`)).status).toBe(404)
     expect((await get(`${s.base}/m/${m.token}`)).status).toBe(404)
-    expect(existsSync(join(s.storage, 'bundles', m.id)), 'файлы удалены сразу').toBe(false)
+    expect(existsSync(join(s.storage, 'bundles', m.id)), 'files deleted immediately').toBe(false)
   })
 
-  it('days_7: через 8 дней — 404 и файлов нет', async () => {
+  it('days_7: after 8 days — 404 and no files', async () => {
     s = await startServer()
     const m = await send('days_7')
     age(m.id, (r) => { r.created_at = new Date(Date.now() - 8 * D).toISOString(); delete r.published_at })

@@ -3,9 +3,9 @@ import { openSync, readSync, closeSync } from 'node:fs'
 export type Container = 'webm' | 'mp4'
 
 /**
- * Тип по содержимому, а не по расширению и не по заголовку (docs/09).
- * Знаем только два контейнера, которые отдаёт MediaRecorder: Matroska/WebM (EBML) и ISO BMFF (ftyp).
- * Всё остальное — в том числе плейлисты HLS и concat-списки, которые ffmpeg охотно «откроет», — отказ.
+ * Type by content, not by extension or header (docs/09).
+ * Only the two containers MediaRecorder produces are known: Matroska/WebM (EBML) and ISO BMFF (ftyp).
+ * Everything else, including HLS playlists and concat lists that ffmpeg would happily "open", is rejected.
  */
 export function sniffContainer(path: string): Container | null {
   const fd = openSync(path, 'r')
@@ -20,12 +20,12 @@ export function sniffContainer(path: string): Container | null {
   }
 }
 
-/** Аргументы входа ffmpeg/ffprobe для недоверенного файла: демуксер задан явно, только локальный файл. */
+/** ffmpeg/ffprobe input arguments for an untrusted file: explicit demuxer, local file only. */
 export function untrustedInput(path: string, c: Container): string[] {
   return ['-protocol_whitelist', 'file', '-f', c === 'webm' ? 'matroska' : 'mov', '-i', path]
 }
 
-/** То же для декодирования: заголовкам не верим — режем время и размер кадра уже на входе. */
+/** Same for decoding: headers are not trusted, so time and frame size are capped at the input. */
 export function untrustedDecodeInput(path: string, c: Container, maxSeconds: number): string[] {
   return ['-max_pixels', String(4096 * 4096), '-t', String(maxSeconds), ...untrustedInput(path, c)]
 }

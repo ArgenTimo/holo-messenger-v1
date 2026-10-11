@@ -10,8 +10,8 @@ const W = 256, H = Math.round((256 * 910) / 512)
 const still = async (page: Page) => Uint8Array.from(Buffer.from(await page.evaluate(() => (window as any).__holo.still(2)), 'base64'))
 const lumaAt = (px: Uint8Array, u: number, v: number) => { const i = (Math.round(v * (H - 1)) * W + Math.round(u * (W - 1))) * 4; return (px[i] + px[i + 1] + px[i + 2]) / 3 }
 
-// Горизонтальная камера (как часто на Android): «весь кадр» — сверху и снизу поля, «ближе» — заполнение.
-describe('регулятор «Кадр» в студии', () => {
+// Landscape camera (common on Android): "full frame" — bars above and below, "closer" — fill.
+describe('the "Frame" control in the studio', () => {
   let s: RunningServer
   let browser: Browser
   beforeAll(async () => {
@@ -24,7 +24,7 @@ describe('регулятор «Кадр» в студии', () => {
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('по умолчанию — весь кадр (поля сверху/снизу); «Ближе» — заполнение; объём пересчитывается с новым кадром', async () => {
+  it('default — full frame (bars top/bottom); "Closer" — fill; the volume is rebuilt with the new frame', async () => {
     const page = await (await phoneContext(browser)).newPage()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -35,20 +35,20 @@ describe('регулятор «Кадр» в студии', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'recorded')
     await page.click('#btn-next')
     await page.waitForFunction(() => (window as any).__holo?.studioReady === true)
-    await page.click('[data-effect="clean"]') // без помех эффекта: проверяем только кадр
-    await page.click('[data-shape="square"]') // квадрат почти во весь кадр — видно поля
+    await page.click('[data-effect="clean"]') // no effect noise: only the frame is checked
+    await page.click('[data-shape="square"]') // a square nearly the whole frame — bars are visible
     const whole = await still(page)
     expect(Number(await page.inputValue('#frame-zoom'))).toBe(0)
-    // посередине по высоте — картинка; ближе к верху квадрата — поле (горизонтальный кадр вписан по ширине)
+    // middle of the height — picture; near the top of the square — bar (a landscape frame is fitted by width)
     expect(lumaAt(whole, 0.5, 0.5)).toBeGreaterThan(30)
-    expect(lumaAt(whole, 0.5, 0.29)).toBeLessThan(12) // кадр 640×360 вписан по ширине: по высоте занимает ≈0,34–0,66
+    expect(lumaAt(whole, 0.5, 0.29)).toBeLessThan(12) // a 640×360 frame fitted by width spans ≈0.34–0.66 of the height
     await page.evaluate(() => { const el = document.getElementById('frame-zoom') as HTMLInputElement; el.value = '1'; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')) })
     const close = await still(page)
-    expect(lumaAt(close, 0.5, 0.29)).toBeGreaterThan(30) // заполнено
+    expect(lumaAt(close, 0.5, 0.29)).toBeGreaterThan(30) // filled
 
-    // объём: черновик строится с выбранным кадром
+    // volume: the draft is built with the chosen frame
     await page.click('#mode-volumetric')
-    // превью рисуется, только когда на экране: возвращаемся к нему, как человек, который хочет посмотреть
+    // the preview renders only when on screen: scroll back to it, as a person who wants to look would
     await page.evaluate(() => document.getElementById('volume-preview')!.scrollIntoView())
     await page.waitForFunction(() => (window as any).__holo.volume?.frames > 5, null, { timeout: 60000 })
     const drafts = () => readdirSync(join(s.storage, 'messages')).map((f) => JSON.parse(readFileSync(join(s.storage, 'messages', f), 'utf8'))).filter((r) => r.published === false && r.mode === 'volumetric')

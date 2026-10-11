@@ -5,15 +5,15 @@ import { startServer, postForm, type RunningServer } from './helpers/server'
 import { api } from './helpers/api'
 import { PRESETS } from '../src/shared/effects'
 
-// Что вырезать (голова / по пояс / целиком / предмет): поле subject доходит от студии до обработки — своей и внешней
+// What to cut out (head / waist up / full body / object): the subject field travels from the studio to processing — local and remote
 const video = () => ({ name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
 const WORKER = 'w'.repeat(32)
 
-describe('что вырезать (subject)', () => {
+describe('what to cut out (subject)', () => {
   let s: RunningServer
   afterEach(async () => { await s?.stop() })
 
-  it('проверяется; пишется в запись черновика и сообщения; auto не пишется; внешний воркер получает в задаче', async () => {
+  it('is validated; stored in the draft and message records; auto is not stored; a remote worker gets it in the job', async () => {
     s = await startServer({ HOLO_LOCAL_WORKER: 'off', HOLO_WORKER_TOKENS: WORKER })
     const bad = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', subject: 'cat' }, video())
     expect(bad.status).toBe(422)

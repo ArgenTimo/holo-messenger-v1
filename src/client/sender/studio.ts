@@ -1,4 +1,4 @@
-// Студия эффектов (docs/07): лента пресетов, три ползунка, превью вживую на записанном кружке тем же шейдером.
+// Effects studio (docs/07): a strip of presets, three sliders, a live preview on the recorded circle with the same shader.
 import * as THREE from 'three'
 import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_KNOBS, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { DEFAULT_HEIGHT_M } from '../../shared/manifest'
@@ -13,10 +13,10 @@ export interface Studio {
   setHeight(m: number): void
   setShape(shape: Shape): void
   setShapeView(view: ShapeView): void
-  /** кадр: 0 — весь, 1 — заполнение (как у воркера) */
+  /** framing: 0 — full frame, 1 — fill (same as the worker) */
   setFrameZoom(zoom: number): void
   pause(): void
-  /** кнопка паузы: видео и звук стоят, эффект живёт */
+  /** pause button: video and sound stop, the effect keeps animating */
   setPaused(p: boolean): void
 }
 
@@ -31,12 +31,12 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   const video = document.createElement('video')
   video.playsInline = true
   video.loop = true
-  video.muted = false // превью со звуком: отправитель слышит голос так, как его обработает эффект
+  video.muted = false // preview with sound: the sender hears the voice as the effect will process it
   const texture = new THREE.VideoTexture(video)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.minFilter = THREE.LinearFilter
   texture.generateMipmaps = false
-  // превью всегда по плоской версии: карты глубины ещё нет (docs/04)
+  // the preview is always flat: there is no depth map yet (docs/04)
   const material = createHologramMaterial(texture, 'raw', 'flat')
 
   const canvas = document.createElement('canvas')
@@ -53,7 +53,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   }
   rebuild()
 
-  // Голос: видео → ресинтез эффекта → динамик. AudioContext — из жеста («Дальше»), иначе браузер не даст звук
+  // Voice: video → effect resynthesis → speaker. The AudioContext comes from a gesture ("Next"), otherwise the browser blocks sound
   let audio: { ctx: AudioContext; src: MediaElementAudioSourceNode; voice?: VoiceFx } | undefined
   const rewireVoice = () => {
     if (!audio) return
@@ -77,7 +77,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     onChange(effectId, { ...knobs, fx: { ...knobs.fx } })
   }
 
-  // лента пресетов
+  // preset strip
   for (const id of EFFECT_IDS) {
     const b = document.createElement('button')
     b.dataset.effect = id
@@ -86,7 +86,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     b.onclick = () => { if (effectId !== id) { effectId = id; knobs.fx = {}; renderFxKnobs() } apply() }
     effectsEl.append(b)
   }
-  // у каждого эффекта свои три ползунка (середина — пресет); «Цвет» — общий, под ними
+  // each effect has its own three sliders (middle = preset); "Color" is shared, below them
   const fxEl = document.createElement('div')
   fxEl.id = 'fx-knobs'
   knobsEl.append(fxEl)
@@ -112,7 +112,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   renderFxKnobs()
   knobsEl.append(range('knob-hue', 'knob.hue', -0.5, 0.5, NEUTRAL_KNOBS.hue, (v) => { knobs.hue = v; apply() }))
 
-  // ---- голос: сила, высота, пространство — свой блок (три ползунка эффекта по docs/07 — отдельно) ----
+  // ---- voice: strength, pitch, space — its own block (the three effect sliders of docs/07 are separate) ----
   const voiceEl = document.createElement('div')
   voiceEl.className = 'knobs'
   voiceEl.id = 'voice-knobs'
@@ -148,11 +148,11 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     label.append(input)
     voiceEl.append(label)
   }
-  // смена эффекта: сила голоса, если её не трогали, — пресетная у нового эффекта
+  // effect change: voice strength, if untouched, becomes the new effect's preset value
   const origApply = apply
   apply = () => { origApply(); for (const s of syncVoice) s() }
   apply()
-  onLang(() => { for (const s of syncVoice) s() }) // числа и «пт» — на новом языке
+  onLang(() => { for (const s of syncVoice) s() }) // numbers and "st" — in the new language
 
   const resize = () => {
     const r = preview.getBoundingClientRect()
@@ -161,7 +161,7 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   new ResizeObserver(resize).observe(preview)
   resize()
   let running = false
-  // превью ушло с экрана (пролистали к эффектам) — не рисуем: зря грузит телефон (и браузер тестов — до зависания соседних страниц)
+  // preview scrolled off screen (down to the effects) — do not render: it wastes the phone's power (and in the test browser it stalled neighbouring pages)
   let onScreen = true
   new IntersectionObserver(([e]) => { onScreen = e.isIntersecting }).observe(preview)
   renderer.setAnimationLoop(() => {

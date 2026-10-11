@@ -6,18 +6,18 @@ import { PRESETS } from '../src/shared/effects'
 
 const video = () => ({ name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
 
-// Черновик: объём строится до отправки, отправка публикует тот же бандл без повторной обработки.
-describe('черновики (превью объёма у отправителя)', () => {
+// Draft: the volume is built before sending; sending publishes the same bundle without reprocessing.
+describe('drafts (volume preview for the sender)', () => {
   const servers: RunningServer[] = []
   const start = async () => { const s = await startServer(); servers.push(s); return s }
   afterEach(async () => { await Promise.all(servers.splice(0).map((s) => s.stop())) })
 
-  it('черновик обрабатывается, его бандл отдаётся по id, прогресс виден', async () => {
+  it('the draft is processed, its bundle is served by id, progress is visible', async () => {
     const s = await start()
     const r = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric', height_m: '0.42' }, video())
     expect(r.status).toBe(202)
     expect(r.json.id).toMatch(/^m_[0-9a-f]{16}$/)
-    expect(r.json.token).toBeUndefined() // ссылки у черновика нет
+    expect(r.json.token).toBeUndefined() // a draft has no link
     const { seen } = await waitStatus(s.base, r.json.id, (j) => j.status === 'ready')
     expect(seen).toContain('ready')
     const m = await getJson(`${s.base}/api/v1/previews/${r.json.id}/manifest.json`)
@@ -27,7 +27,7 @@ describe('черновики (превью объёма у отправител�
     expect(part.status).toBe(206)
   })
 
-  it('отправка по preview_id: ссылка сразу, эффект и высота — новые, повторной загрузки нет', async () => {
+  it('sending by preview_id: the link at once, new effect and height, no re-upload', async () => {
     const s = await start()
     const p = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric' }, video())
     await waitStatus(s.base, p.json.id, (j) => j.status === 'ready')
@@ -41,20 +41,20 @@ describe('черновики (превью объёма у отправител�
     const m = await getJson(`${s.base}/api/v1/bundles/${r.json.token}/manifest.json`)
     expect(m.json.effect.id).toBe('demon')
     expect(m.json.geometry.world_height_m).toBe(0.6)
-    // рельеф — в пропорции к фигуре: черновик считался на 0,42 м, отправлен на 0,6 м
+    // relief scales with the figure: the draft was computed at 0.42 m, sent at 0.6 m
     const draft = JSON.parse(readFileSync(join(s.storage, 'bundles', p.json.id, 'manifest.json'), 'utf8'))
     expect(m.json.geometry.depth_scale).toBeCloseTo(draft.geometry.depth_scale * 0.6 / draft.geometry.world_height_m, 6)
     expect(readdirSync(join(s.storage, 'uploads'))).toEqual([])
-    // после отправки по id черновика бандл не отдаётся — только по токену
+    // after sending, the bundle is not served by the draft id — only by token
     expect((await get(`${s.base}/api/v1/previews/${p.json.id}/manifest.json`)).status).toBe(404)
-    // второй раз опубликовать тот же черновик нельзя
+    // the same draft cannot be published twice
     const again = await postForm(`${s.base}/api/v1/messages`, {
       preview_id: p.json.id, mode: 'volumetric', effect_id: 'demon', effect: JSON.stringify(PRESETS.demon), lifetime: 'days_7',
     })
     expect(again.status).toBe(409)
   })
 
-  it('черновик не открывается по ссылке получателя, пока не отправлен', async () => {
+  it('a draft does not open by the recipient link until it is sent', async () => {
     const s = await start()
     const p = await postForm(`${s.base}/api/v1/previews`, { mode: 'volumetric' }, video())
     await waitStatus(s.base, p.json.id, (j) => j.status === 'ready')
@@ -63,7 +63,7 @@ describe('черновики (превью объёма у отправител�
     expect((await get(`${s.base}/m/${rec.token}`)).status).toBe(404)
   })
 
-  it('подъём над проектором: lift_m уходит в манифест, вне 0–0,5 — 422', async () => {
+  it('lift above the projector: lift_m goes into the manifest, outside 0–0.5 — 422', async () => {
     const s = await start()
     const fields = { mode: 'flat', effect_id: 'clean', effect: JSON.stringify(PRESETS.clean), lifetime: 'days_7', height_m: '0.6' }
     const r = await postForm(`${s.base}/api/v1/messages`, { ...fields, lift_m: '0.15' }, video())
@@ -74,13 +74,13 @@ describe('черновики (превью объёма у отправител�
     const bad = await postForm(`${s.base}/api/v1/messages`, { ...fields, lift_m: '0.9' }, video())
     expect(bad.status).toBe(422)
     expect(bad.json.errors.join()).toMatch(/lift_m/)
-    // без поля — 0: старые клиенты и старые сообщения
+    // without the field — 0: old clients and old messages
     const plain = await postForm(`${s.base}/api/v1/messages`, fields, video())
     await waitStatus(s.base, plain.json.id, (j) => j.status === 'ready')
     expect((await getJson(`${s.base}/api/v1/bundles/${plain.json.token}/manifest.json`)).json.geometry.lift_m).toBe(0)
   })
 
-  it('кадр (frame_zoom 0..1) доходит до обработки; вне диапазона — 422', async () => {
+  it('frame (frame_zoom 0..1) reaches processing; out of range — 422', async () => {
     const s = await start()
     const p = await postForm(`${s.base}/api/v1/previews`, { mode: 'flat', frame_zoom: '0.7' }, video())
     expect(p.status).toBe(202)
@@ -92,7 +92,7 @@ describe('черновики (превью объёма у отправител�
     expect(bad.json.errors.join()).toMatch(/frame_zoom/)
   })
 
-  it('неизвестный или чужой режим preview_id — 422', async () => {
+  it('unknown preview_id or mismatched mode — 422', async () => {
     const s = await start()
     const bad = await postForm(`${s.base}/api/v1/messages`, {
       preview_id: 'm_0000000000000000', mode: 'flat', effect_id: 'demon', effect: JSON.stringify(PRESETS.demon), lifetime: 'days_7',
@@ -100,8 +100,8 @@ describe('черновики (превью объёма у отправител�
     expect(bad.status).toBe(422)
   })
 
-  // «[api] Too many fields» в логе публичного сервера: плоское с формой — 11 полей, multer пускал 10 → 500
-  it('плоское с формой и всеми полями студии принимается', async () => {
+  // "[api] Too many fields" in the public server log: flat with a shape is 11 fields, multer allowed 10 → 500
+  it('flat with a shape and all studio fields is accepted', async () => {
     const s = await start()
     const r = await postForm(`${s.base}/api/v1/messages`, {
       mode: 'flat', effect_id: 'demon', effect: JSON.stringify(PRESETS.demon), lifetime: 'days_7', height_m: '0.42', lift_m: '0.1',

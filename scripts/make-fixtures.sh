@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Синтетические исходные ролики для воркера и тестов. Ничего не скачивает — только ffmpeg lavfi.
-#   short.webm   6 с, как отдаёт браузер (VP8 + Opus, 720×1280)
-#   long.webm   15 с — для замеров из раздела E docs/11-acceptance.md
-#   motion.webm  8 с, резкое движение
-#   geotag.mp4   6 с, H.264 + AAC, с геометкой и прочими метаданными (B6)
+# Synthetic source clips for the worker and tests. Downloads nothing — ffmpeg lavfi only.
+#   short.webm   6 s, as a browser produces it (VP8 + Opus, 720×1280)
+#   long.webm   15 s, for the section E measurements in docs/11-acceptance.md
+#   motion.webm  8 s, sudden motion
+#   geotag.mp4   6 s, H.264 + AAC, with a geotag and other metadata (B6)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../fixtures"
 FF="ffmpeg -hide_banner -loglevel error -y"
-# «лицо»: светлый круг на фоне сетки, движется по синусу
-face() { # $1 — длительность, $2 — скорость движения
+# "face": a light circle on a grid background, moving along a sine
+face() { # $1 = duration, $2 = motion speed
   echo "testsrc2=s=720x1280:r=30:d=$1,format=yuv420p,geq=lum='if(lte(pow(X-360-120*sin(T*$2),2)+pow(Y-560,2),200*200),235,lum(X,Y)*0.5)':cb='cb(X,Y)':cr='cr(X,Y)'"
 }
 voice() { echo "sine=f=220:d=$1,volume=0.4,aformat=channel_layouts=mono"; }

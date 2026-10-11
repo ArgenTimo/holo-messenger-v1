@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# Подмена Python моделей: «видеокарта занята» (не хватило памяти, код 4) — как holo_models.py при OOM.
-echo "[models] видеокарта занята: не хватило памяти" >&2
+# Fake models Python: "GPU busy" (out of memory, exit code 4), like holo_models.py on OOM.
+echo "[models] GPU busy: out of memory" >&2
 exit 4

@@ -3,15 +3,15 @@ import { readFileSync } from 'node:fs'
 import { startServer, postForm, get, getJson, waitStatus, type RunningServer } from './helpers/server'
 import { PRESETS } from '../src/shared/effects'
 
-// Приложение и веб (docs/mobile/05): ссылка на сообщение открывает приложение, если оно стоит (Universal Links /
-// App Links), иначе — веб-просмотрщик со ссылками на магазины и предложением установить. Пока магазинов нет — ничего.
+// App and web (docs/mobile/05): a message link opens the app if it is installed (Universal Links /
+// App Links), otherwise the web viewer with store links and an install prompt. While there are no stores — nothing.
 const APP = {
   HOLO_APP_IOS_ID: '1234567890', HOLO_APP_IOS_URL: 'https://apps.apple.com/app/id1234567890', HOLO_APP_IOS_TEAM: 'ABCDE12345', HOLO_APP_IOS_BUNDLE: 'app.holo.messenger',
   HOLO_APP_ANDROID_PACKAGE: 'app.holo.messenger', HOLO_APP_ANDROID_URL: 'https://play.google.com/store/apps/details?id=app.holo.messenger',
   HOLO_APP_ANDROID_SHA256: 'AA:BB:CC',
 }
 
-describe('ссылки в приложение и магазины', () => {
+describe('links into the app and stores', () => {
   let s: RunningServer
   afterEach(async () => { await s?.stop() })
   const send = async () => {
@@ -21,16 +21,16 @@ describe('ссылки в приложение и магазины', () => {
     return r.json.token as string
   }
 
-  it('магазины не заданы — файлов привязки нет, на странице ничего про приложение', async () => {
+  it('no stores configured — no association files, nothing about the app on the page', async () => {
     s = await startServer()
     expect((await get(`${s.base}/.well-known/apple-app-site-association`)).status).toBe(404)
     expect((await get(`${s.base}/.well-known/assetlinks.json`)).status).toBe(404)
     const html = (await get(`${s.base}/m/${await send()}`)).body.toString()
     expect(html).not.toContain('apple-itunes-app')
-    expect(html).not.toContain('<meta name="holo-app"') // сам скрипт страницы ищет этот тег — проверяем тег, а не строку
+    expect(html).not.toContain('<meta name="holo-app"') // the page script itself looks for this tag — check the tag, not the string
   })
 
-  it('магазины заданы — файлы привязки для /m/*, баннер iOS и данные для кнопок на странице', async () => {
+  it('stores configured — association files for /m/*, the iOS banner and data for the page buttons', async () => {
     s = await startServer(APP)
     const aasa = await getJson(`${s.base}/.well-known/apple-app-site-association`)
     expect(aasa.status).toBe(200)

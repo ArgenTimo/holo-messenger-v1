@@ -1,4 +1,4 @@
-// Сцена docs/06: проектор (монетка), конус света, сообщение. Ничего не поворачивается к зрителю (решение 3).
+// Scene per docs/06: projector (coin), light cone, message. Nothing turns toward the viewer (decision 3).
 import * as THREE from 'three'
 import type { Manifest } from '../../shared/manifest'
 import { TILE_HEIGHT, TILE_WIDTH } from '../../shared/manifest'
@@ -10,17 +10,17 @@ import { createStage, INTRO, type StageObject } from './stages'
 import { EFFECT_STAGE, effectParam, type Stage } from '../../shared/effects'
 
 export const COIN_HEIGHT = 0.014
-const GAP = 0.012 // зазор между монеткой и низом сообщения
+const GAP = 0.012 // gap between the coin and the bottom of the message
 
-/** Высота центра сообщения над поверхностью. Полосы развёртки зависят от мировой y — превью ставит плоскость туда же. */
+/** Height of the message center above the surface. Scanlines depend on world y — the preview puts the plane in the same place. */
 export const messageCenterY = (heightM: number) => COIN_HEIGHT + GAP + heightM / 2
 
-/** Выпуклая монетка: тело вращения, без лицевой стороны и надписей — ориентация при постановке не важна. */
+/** Convex coin: a solid of revolution with no face or lettering — orientation at placement does not matter. */
 export function createProjector(radius: number): THREE.Group {
   const g = new THREE.Group()
   g.name = 'projector'
   const h = COIN_HEIGHT
-  // профиль: дно → бок → скруглённый выпуклый верх → центр
+  // profile: bottom → side → rounded convex top → center
   const pts: THREE.Vector2[] = [new THREE.Vector2(0, 0), new THREE.Vector2(radius * 0.96, 0), new THREE.Vector2(radius, h * 0.15), new THREE.Vector2(radius, h * 0.55)]
   for (let i = 0; i <= 12; i++) {
     const t = i / 12
@@ -33,7 +33,7 @@ export function createProjector(radius: number): THREE.Group {
   )
   body.name = 'coin'
   g.add(body)
-  // светящееся кольцо по краю верха — тоже тело вращения
+  // glowing ring along the top edge — also a solid of revolution
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(radius * 0.82, 0.0016, 8, 96),
     new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.9 }),
@@ -41,7 +41,7 @@ export function createProjector(radius: number): THREE.Group {
   ring.rotation.x = Math.PI / 2
   ring.position.y = h * 0.82
   g.add(ring)
-  // эмиттер в центре
+  // emitter in the center
   const lens = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.32, 48), new THREE.MeshBasicMaterial({ color: 0xbfeeff }))
   lens.rotation.x = -Math.PI / 2
   lens.position.y = h + 0.0004
@@ -49,7 +49,7 @@ export function createProjector(radius: number): THREE.Group {
   return g
 }
 
-/** Конус света от верхней грани монетки вверх, аддитивно, гаснет к верху. */
+/** Light cone from the coin's top face upward, additive, fading toward the top. */
 export function createCone(bottomRadius: number, topRadius: number, height: number, opacity: number, tint: THREE.Color): THREE.Mesh {
   const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, height, 64, 1, true)
   geo.translate(0, height / 2, 0)
@@ -72,24 +72,24 @@ export interface HologramScene {
   root: THREE.Group
   message: THREE.Mesh
   material: THREE.ShaderMaterial
-  /** Все материалы сообщения (лицевая поверхность и задняя оболочка) */
+  /** All message materials (front surface and back shell) */
   materials: THREE.ShaderMaterial[]
-  /** Эффект на лету; если у него другая сцена или частицы — обстановка пересобирается */
+  /** Effect on the fly; if it has a different stage or particles, the surroundings are rebuilt */
   setEffect(effect: Manifest['effect']): void
-  /** Масштаб сообщения (проектор своего размера не меняет) и подъём над проектором, м. Конус дотягивается сам */
+  /** Message scale (the projector keeps its size) and lift above the projector, m. The cone stretches by itself */
   setFit(fit: Partial<Fit>): void
-  /** Форма плоского сообщения — на лету, видео не меняется */
+  /** Flat message shape — on the fly, the video does not change */
   setShape(shape: Shape | undefined): void
-  /** Сдвиг и увеличение видео внутри формы */
+  /** Video offset and zoom inside the shape */
   setShapeView(view: ShapeView | undefined): void
-  /** Вступление: сначала прорисовывается сцена эффекта, затем появляется фигура. Без вызова — всё видно сразу */
+  /** Intro: first the effect's stage is drawn, then the figure appears. Without the call everything is visible at once */
   startIntro(t: number): void
-  /** Текущее состояние вступления и сцены — для проверок */
+  /** Current intro and stage state — for checks */
   readonly state: { stage: Stage; draw: number; reveal: number; particles: string[] }
   readonly fit: Fit
-  /** Точка проектора / сцены — источник звука */
+  /** Projector / stage point — the sound source */
   projector: THREE.Group
-  /** t — секунды. Микродрейф и вращение монетки зависят только от времени, не от камеры. */
+  /** t — seconds. Micro-drift and the coin's rotation depend only on time, not on the camera. */
   update(t: number): void
   dispose(): void
 }
@@ -115,7 +115,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
   const segX = m.mode === 'volumetric' ? m.geometry.grid_w - 1 : 1
   const segY = m.mode === 'volumetric' ? m.geometry.grid_h - 1 : 1
   const material = createHologramMaterial(texture, source, m.mode, m.geometry.depth_scale)
-  // шаг сетки для оценки растяжения в шейдере
+  // grid step for estimating stretch in the shader
   const gridUniforms = (mat: THREE.ShaderMaterial) => {
     mat.uniforms.uGridStep.value.set(1 / Math.max(1, segX), 1 / Math.max(1, segY))
     mat.uniforms.uCellM.value = h / Math.max(1, segY)
@@ -127,7 +127,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
   message.name = 'message'
   const materials = [material]
   if (m.mode === 'volumetric') {
-    // задняя оболочка: тонкий слой за фигурой, едет вместе с сообщением (дочерний объект)
+    // back shell: a thin layer behind the figure, moves with the message (child object)
     const shellMat = createHologramMaterial(texture, source, m.mode, m.geometry.depth_scale, true)
     gridUniforms(shellMat)
     setEffect(shellMat, m.effect)
@@ -142,7 +142,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
   root.add(message)
   for (const mat of materials) { setShape(mat, m.mode === 'flat' ? m.shape : 'silhouette'); setShapeView(mat, m.shape_view) }
 
-  // ---- обстановка: сцена эффекта, конус, лучи, частицы — пересобирается при смене эффекта ----
+  // ---- surroundings: effect stage, cone, rays, particles — rebuilt when the effect changes ----
   type Dressing = { stage: Stage; key: string; coin?: THREE.Group; stageObj?: StageObject | null; cone?: THREE.Mesh; rays?: THREE.Mesh; particles: THREE.Points[] }
   let d: Dressing | undefined
   const disposeObj = (o: THREE.Object3D) => o.traverse((x) => {
@@ -174,7 +174,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
       next.stageObj = createStage(stage, m.projector.radius_m, tint, tint2)
       if (next.stageObj) projector.add(next.stageObj.group)
     }
-    // лучи — у голограммы; молнии — у электричества; нужна маска атласа или форма
+    // rays for the hologram; lightning for electric; needs the atlas mask or a shape
     if ((stage === 'coin' || stage === 'tesla') && (source === 'atlas' || shapeIndex > 0)) {
       next.rays = createRays(texture, {
         mode: m.mode, depthScale: m.geometry.depth_scale, size: [w, h],
@@ -187,7 +187,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
       ru.uShape.value = shapeIndex
       root.add(next.rays)
     }
-    // частицы эффекта: от фигуры (маска атласа) или от формы
+    // effect particles: from the figure (atlas mask) or from the shape
     if (source === 'atlas' || shapeIndex > 0) {
       for (const [look, rate] of [[p.p1_look, p.p1_rate], [p.p2_look, p.p2_rate]] as const) {
         const pts = createParticles(texture, look ?? 0, rate ?? 0, [w, h])
@@ -198,7 +198,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
   }
   dress(m.effect)
 
-  // ---- вступление ----
+  // ---- intro ----
   let introStart: number | undefined
   const state = { stage: EFFECT_STAGE[m.effect.id], draw: 1, reveal: 1, particles: [] as string[] }
 
@@ -212,9 +212,9 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
       if (next.lift !== undefined) fit.lift = clamp(next.lift, FIT_LIMITS.lift)
       message.scale.setScalar(fit.scale)
       baseY = COIN_HEIGHT + GAP + fit.lift + (h * fit.scale) / 2
-      message.position.y = baseY // сразу, а не со следующим кадром дрейфа
+      message.position.y = baseY // right away, not on the next drift frame
       if (d?.cone) {
-        // конус — от линзы до верха сообщения при любых масштабе и подъёме
+        // the cone goes from the lens to the top of the message at any scale and lift
         const coneH = coneHeight()
         d.cone.geometry.dispose()
         d.cone.geometry = new THREE.CylinderGeometry(w * 0.55 * fit.scale, coneBottom, coneH, 64, 1, true).translate(0, coneH / 2, 0)
@@ -222,7 +222,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
       }
     },
     setShape(shape) {
-      const sh = m.mode === 'flat' ? shape : 'silhouette' // у объёмного форма — сам человек
+      const sh = m.mode === 'flat' ? shape : 'silhouette' // for volumetric the shape is the person
       shapeIndex = SHAPE_INDEX[sh ?? 'silhouette']
       for (const mat of materials) setShape(mat, sh)
       if (d?.rays) (d.rays.material as THREE.ShaderMaterial).uniforms.uShape.value = shapeIndex
@@ -239,7 +239,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
       if (d?.rays && d.stage === 'coin') (d.rays.material as THREE.ShaderMaterial).uniforms.uTint.value.setRGB(...effect.params.tint)
     },
     update(t) {
-      // вступление: сцена прорисовывается, потом фигура появляется; без вступления — всё сразу
+      // intro: the stage is drawn, then the figure appears; without the intro — everything at once
       const e = introStart === undefined ? Infinity : t - introStart
       const draw = ease(e / INTRO.stage)
       const reveal = Math.min(1, Math.max(0, (e - INTRO.stage * 0.85) / INTRO.reveal))
@@ -247,13 +247,13 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
       state.reveal = reveal
       state.particles = (d?.particles ?? []).map((p) => p.name)
       if (d?.coin) {
-        // монетка симметрична по вращению, так что медленный поворот не читается как анимация
+        // the coin is rotationally symmetric, so a slow spin does not read as animation
         d.coin.rotation.y = t * spinRadPerS
         d.coin.scale.setScalar(Math.max(0.001, draw))
       }
       d?.stageObj?.update(t, draw)
       if (d?.cone) (d.cone.material as THREE.ShaderMaterial).uniforms.uOpacity.value = m.projector.cone_opacity * reveal
-      // микродрейф — часть подачи: только сдвиг на миллиметры, никакого поворота
+      // micro-drift is part of the presentation: only a millimeter shift, no rotation
       message.position.set(0.0015 * Math.sin(t * 0.73), baseY + 0.0025 * Math.sin(t * 1.13 + 1.0), 0.001 * Math.sin(t * 0.41 + 2.0))
       message.visible = reveal > 0
       for (const mat of materials) { mat.uniforms.uTime.value = t; mat.uniforms.uReveal.value = reveal }

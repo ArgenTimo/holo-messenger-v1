@@ -1,5 +1,5 @@
-// AR (docs/06): сессия immersive-ar, хит-тест, указатель на поверхности, касание → проектор, якорь, DOM-оверлей.
-// Любой отказ на пути (нет сессии, нет хит-теста) → null, и вызывающий показывает 3D-просмотрщик (A5).
+// AR (docs/06): immersive-ar session, hit test, surface reticle, tap → projector, anchor, DOM overlay.
+// Any failure along the way (no session, no hit test) → null, and the caller shows the 3D viewer (A5).
 import * as THREE from 'three'
 import { frameDone } from './frame-hook'
 import type { Player } from './player'
@@ -11,12 +11,12 @@ import { XrDepthFeed, XR_DEPTH_INIT } from '../scene/contact'
 export interface ArHandle {
   end(): void
   replace(): void
-  /** Холст для записи демо (камера + голограмма) или null, если телефон не даёт камеру в AR */
+  /** Canvas for demo recording (camera + hologram), or null if the phone does not expose the camera in AR */
   capture: ArCapture | null
 }
 
 export interface ArEvents {
-  /** ?debug=1 — состояние AR поверх экрана, чтобы видеть причину на телефоне */
+  /** ?debug=1 — AR state over the screen, to see the cause on the phone */
   onDebug?(info: Record<string, unknown>): void
   onEnd(): void
   onPlaced(): void
@@ -33,7 +33,7 @@ export async function arSupported(): Promise<boolean> {
 }
 
 function createReticle(): THREE.Mesh {
-  // кольцо-указатель: симметричное, лежит в плоскости XZ — ориентация не нужна
+  // reticle ring: symmetric, lies in the XZ plane — no orientation needed
   const g = new THREE.RingGeometry(0.045, 0.055, 48)
   g.rotateX(-Math.PI / 2)
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.85, depthTest: false }))
@@ -49,28 +49,28 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   try {
     session = await xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test', 'local'],
-      // depth-sensing — для глитча касания (рука входит в голограмму); нет — просто без него
+      // depth-sensing — for the contact glitch (a hand entering the hologram); without it we simply go without
       optionalFeatures: ['dom-overlay', 'anchors', 'light-estimation', 'camera-access', 'depth-sensing'],
       domOverlay: { root: overlay },
       depthSensing: XR_DEPTH_INIT,
     })
   } catch (e) {
-    console.info(`[ar] сессия не открылась: ${(e as Error).message}`)
+    console.info(`[ar] session did not open: ${(e as Error).message}`)
     return null
   }
 
   let hitSource: XRHitTestSource
   try {
     const viewerSpace = await session.requestReferenceSpace('viewer')
-    // Только плоскости (по умолчанию): пол, стол, подоконник — это плоскости. entityTypes ['plane','point']
-    // на Android маркер больше не показывал (2026-10-09) — вернули как было. «Где угодно» — касанием без поверхности.
-    if (!session.requestHitTestSource) throw new Error('requestHitTestSource недоступен')
+    // Planes only (the default): floor, table, windowsill are planes. With entityTypes ['plane','point']
+    // Android stopped showing the reticle (2026-10-09) — reverted. "Anywhere" is a tap without a surface.
+    if (!session.requestHitTestSource) throw new Error('requestHitTestSource is unavailable')
     const src = await session.requestHitTestSource({ space: viewerSpace })
-    if (!src) throw new Error('requestHitTestSource недоступен')
+    if (!src) throw new Error('requestHitTestSource is unavailable')
     hitSource = src
   } catch (e) {
-    console.info(`[ar] хит-тест недоступен: ${(e as Error).message}`)
-    ev.onDebug?.({ ошибка_хит_теста: (e as Error).message })
+    console.info(`[ar] hit test unavailable: ${(e as Error).message}`)
+    ev.onDebug?.({ hit_test_error: (e as Error).message })
     await session.end().catch(() => {})
     return null
   }
@@ -80,7 +80,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   try {
     await renderer.xr.setSession(session)
   } catch (e) {
-    console.info(`[ar] не удалось подключить рендерер: ${(e as Error).message}`)
+    console.info(`[ar] could not attach the renderer: ${(e as Error).message}`)
     renderer.xr.enabled = false
     hitSource.cancel()
     await session.end().catch(() => {})
@@ -106,7 +106,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
   let firstFrame = false
   const refSpace = () => renderer.xr.getReferenceSpace()!
 
-  // Касания по кнопкам оверлея не должны ставить проектор
+  // Taps on overlay buttons must not place the projector
   const swallow = (e: Event) => e.preventDefault()
   overlay.addEventListener('beforexrselect', swallow)
 
@@ -114,11 +114,11 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     if (placed) return
     const xrCam = renderer.xr.getCamera()
     if (reticle.visible) {
-      // на найденную поверхность, лицом к телефону
+      // on the found surface, facing the phone
       placeAt(root, { position: reticle.position }, new THREE.Vector3().setFromMatrixPosition(xrCam.matrixWorld))
       lastHit?.createAnchor?.()?.then((a) => { anchor = a }).catch(() => {})
     } else {
-      // поверхности нет — прямо перед телефоном, в воздухе
+      // no surface — right in front of the phone, in the air
       placeInFront(root, xrCam)
     }
     root.visible = true
@@ -151,12 +151,12 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
       const pose = lastHit?.getPose(refSpace())
       reticle.visible = !!pose
       if (hits.length) hitFrames++
-      // указатель лежит на поверхности: берём только точку, кольцо и так горизонтально
+      // the reticle lies on the surface: take only the point, the ring is horizontal anyway
       if (pose) reticle.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z)
     } else if (anchor) {
-      // якорь уточняет точку по мере того, как система лучше понимает стол; поворот по-прежнему не берём
+      // the anchor refines the point as the system understands the table better; still ignore rotation
       const pose = frame.getPose(anchor.anchorSpace, refSpace())
-      // якорь уточняет только точку; разворот, заданный при постановке, не трогаем
+      // the anchor refines only the point; keep the orientation set at placement
       if (pose) root.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z)
     }
     const xrCam = renderer.xr.getCamera()
@@ -164,20 +164,20 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     if (placed) depth.update(frame, refSpace())
     renderer.render(scene, camera)
     capture?.frame(frame, refSpace(), scene)
-    frameDone() // запись демо копирует кадр (с подписью) сразу после отрисовки
+    frameDone() // demo recording copies the frame (with the caption) right after rendering
     const hooks = (window as any).__holo
     if (hooks) hooks.frames = (hooks.frames ?? 0) + 1
     if (!firstFrame) { firstFrame = true; ev.onFirstFrame() }
     if (ev.onDebug && ++frames % 15 === 0) {
       ev.onDebug({
-        функции: (session as any).enabledFeatures?.join(', ') ?? '?',
-        кадров: frames,
-        кадров_с_попаданием: hitFrames,
-        маркер: reticle.visible,
-        маркер_где: reticle.visible ? reticle.position.toArray().map((v) => v.toFixed(2)).join(' ') : '—',
-        поставлено: placed,
-        запись: capture ? (capture.active ? 'идёт' : 'готова') : 'нет camera-access',
-        касание: depth.available ? `карта глубины, кадров ${depth.frames}` : 'нет depth-sensing',
+        features: (session as any).enabledFeatures?.join(', ') ?? '?',
+        frames: frames,
+        frames_with_hit: hitFrames,
+        reticle: reticle.visible,
+        reticle_at: reticle.visible ? reticle.position.toArray().map((v) => v.toFixed(2)).join(' ') : '—',
+        placed: placed,
+        recording: capture ? (capture.active ? 'running' : 'ready') : 'no camera-access',
+        contact: depth.available ? `depth map, frames ${depth.frames}` : 'no depth-sensing',
       })
     }
   })
@@ -187,7 +187,7 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     capture,
     end: () => void session.end().catch(() => {}),
     replace: () => {
-      // «Переставить» просто возвращает в режим поиска (docs/06)
+      // "Move" just returns to search mode (docs/06)
       placed = false
       root.visible = false
       anchor?.delete()

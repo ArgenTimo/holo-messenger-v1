@@ -4,10 +4,11 @@ import { execSync } from 'node:child_process'
 import type { Browser } from 'playwright-core'
 import { startServer, postForm, waitStatus, type RunningServer } from '../helpers/server'
 import { PRESETS } from '../../src/shared/effects'
+import ru from '../../src/client/i18n/locales/ru.json'
 import { launch, phoneContext, sleep } from './browser'
 
-// Ноутбук 2026-10-09: браузер отключил WebGL (сбой GPU-процесса) — звук шёл, голограммы не было, ни слова почему.
-describe('нет WebGL', () => {
+// Laptop, 2026-10-09: the browser disabled WebGL (GPU process crash) — sound played, no hologram, no word why.
+describe('no WebGL', () => {
   let s: RunningServer
   let browser: Browser
   let token: string
@@ -22,16 +23,16 @@ describe('нет WebGL', () => {
   })
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('понятное сообщение вместо чёрного экрана со звуком', async () => {
+  it('a clear message instead of a black screen with sound', async () => {
     const page = await (await phoneContext(browser)).newPage()
     await page.goto(`${s.base}/m/${token}`)
     await page.waitForFunction(() => document.body.dataset.state === 'splash')
     await page.click('#btn-view')
     await page.waitForFunction(() => document.body.dataset.state === 'error', null, { timeout: 15000 })
     expect(await page.isVisible('#splash-status')).toBe(true)
-    expect(await page.textContent('#splash-status')).toMatch(/3D-графика/)
-    expect(await page.isVisible('#btn-view')).toBe(false) // повторное нажатие не поможет — кнопки нет
+    expect(await page.textContent('#splash-status')).toBe(ru['view.noWebgl'])
+    expect(await page.isVisible('#btn-view')).toBe(false) // pressing again would not help — there is no button
     await sleep(500)
-    expect(await page.evaluate(() => (window as any).__holo.player.video.paused)).toBe(true) // без звука в пустоту
+    expect(await page.evaluate(() => (window as any).__holo.player.video.paused)).toBe(true) // no sound into the void
   })
 })

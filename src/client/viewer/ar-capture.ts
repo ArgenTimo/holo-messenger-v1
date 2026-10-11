@@ -1,16 +1,16 @@
-// Запись в WebXR-AR. Изображение с камеры AR композитит система, холст страницы его не содержит.
-// Получить его в запись можно только через функцию 'camera-access' (Raw Camera Access, Chrome на Android).
-// three.js (r186) сам берёт кадр камеры через свой XRWebGLBinding и отдаёт его как текстуру —
-// renderer.xr.getCameraTexture(). Каждый второй кадр: фон-камера + сцена → свой буфер → readPixels → 2D-холст,
-// а 2D-холст уходит в MediaRecorder.
+// Recording in WebXR AR. The system composites the AR camera image; the page canvas does not contain it.
+// The only way to get it into a recording is the 'camera-access' feature (Raw Camera Access, Chrome on Android).
+// three.js (r186) takes the camera frame through its own XRWebGLBinding and exposes it as a texture —
+// renderer.xr.getCameraTexture(). Every second frame: camera background + scene → own buffer → readPixels → 2D canvas,
+// and the 2D canvas goes into MediaRecorder.
 //
-// Только средствами three.js. Первая версия рисовала камеру «сырым» GL: vertexAttribPointer писал в VAO,
-// который three.js оставил привязанным (последний нарисованный объект — голограмма), и на экране она пропадала,
-// а в записи была (tests/e2e/ar-capture.e2e.ts).
+// three.js only. The first version drew the camera with "raw" GL: vertexAttribPointer wrote into the VAO
+// three.js had left bound (the last drawn object — the hologram), so it vanished from the screen
+// while staying in the recording (tests/e2e/ar-capture.e2e.ts).
 import * as THREE from 'three'
 
 function cameraBackground(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
-  // изображение камеры выровнено по виду: на весь кадр, без кадрирования
+  // the camera image is aligned to the view: full frame, no cropping
   const mat = new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
@@ -56,7 +56,7 @@ export class ArCapture {
     this.canvas.height = h
   }
 
-  /** Вызывать в XR-кадре после основной отрисовки. */
+  /** Call in the XR frame after the main render. */
   frame(frame: XRFrame, refSpace: XRReferenceSpace, scene: THREE.Scene) {
     if (!this.active || this.tick++ % 2) return
     const view = frame.getViewerPose(refSpace)?.views[0]
@@ -78,15 +78,15 @@ export class ArCapture {
       this.renderer.setRenderTarget(this.rt!)
       this.renderer.autoClear = false
       this.renderer.clear()
-      this.renderer.render(this.bgScene, this.bgCamera) // фон — изображение камеры
-      this.renderer.render(scene, xrCam) // поверх — сцена с той же камерой, что у вида
+      this.renderer.render(this.bgScene, this.bgCamera) // background — the camera image
+      this.renderer.render(scene, xrCam) // on top — the scene with the same camera as the view
       this.renderer.readRenderTargetPixels(this.rt!, 0, 0, w, h, this.pixels!)
     } finally {
       this.renderer.autoClear = prevAutoClear
       this.renderer.setRenderTarget(prevTarget)
       this.renderer.xr.enabled = prevXr
     }
-    // readPixels — снизу вверх; переворачиваем построчно
+    // readPixels goes bottom-up; flip row by row
     const src = this.pixels!, dst = this.image!.data, row = w * 4
     for (let y = 0; y < h; y++) dst.set(src.subarray((h - 1 - y) * row, (h - y) * row), y * row)
     this.ctx2d.putImageData(this.image!, 0, 0)

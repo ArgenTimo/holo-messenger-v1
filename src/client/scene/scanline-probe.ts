@@ -1,4 +1,4 @@
-// Проверка C2: двигаем плоскость на полпериода полос и смотрим, остались ли полосы на месте на экране.
+// Check C2: move the plane by half a stripe period and see whether the stripes stayed in place on screen.
 import * as THREE from 'three'
 import { PRESETS } from '../../shared/effects'
 import { createHologramMaterial, setEffect } from './hologram-material'
@@ -6,7 +6,7 @@ import { renderStill, STILL_H, STILL_W } from './still'
 
 export function scanlineProbe() {
   const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), alpha: true })
-  // белый атлас: COLOR и ALPHA белые, DEPTH серый
+  // white atlas: COLOR and ALPHA white, DEPTH gray
   const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255, 128, 128, 128, 255]), 3, 1)
   tex.magFilter = tex.minFilter = THREE.NearestFilter
   tex.needsUpdate = true

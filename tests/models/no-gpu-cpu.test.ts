@@ -15,9 +15,9 @@ const tile = async (atlas: string, i: number, out: string) => {
   return PNG.sync.read(readFileSync(out))
 }
 
-// Видеокарта пропала: объёмное сообщение — всё равно человек (вырезка на процессоре, объём из силуэта), а не шар.
-describe.skipIf(!existsSync(FIXTURE) || !hasWeights(RVM_WEIGHTS))('нет GPU: человек, а не шар', () => {
-  it('маска — силуэт, глубина рельефная внутри силуэта, умеренный масштаб', async () => {
+// The GPU is gone: a volumetric message is still a person (CPU cutout, volume from the silhouette), not a ball.
+describe.skipIf(!existsSync(FIXTURE) || !hasWeights(RVM_WEIGHTS))('no GPU: a person, not a ball', () => {
+  it('mask is a silhouette, depth has relief inside it, moderate scale', async () => {
     process.env.HOLO_PYTHON = resolve('tests/helpers/python-no-gpu.sh')
     try {
       mkdirSync('tests/.tmp', { recursive: true })
@@ -44,10 +44,10 @@ describe.skipIf(!existsSync(FIXTURE) || !hasWeights(RVM_WEIGHTS))('нет GPU: �
       }
       const mean = inside.reduce((a, b) => a + b, 0) / inside.length
       const std = Math.sqrt(inside.reduce((a, b) => a + (b - mean) ** 2, 0) / inside.length)
-      console.log(`без GPU: ${secs.toFixed(0)} с, совпадение маски с кругом ${(inter / union).toFixed(2)}, разброс глубины ${std.toFixed(1)}, depth_scale ${m.geometry.depth_scale}`)
-      expect(inter / union).toBeLessThan(0.5) // силуэт, а не круг
-      expect(std).toBeGreaterThan(6) // есть объём внутри фигуры
-      expect(m.geometry.depth_scale).toBeLessThan(0.2) // фигура, не раздутый шар
+      console.log(`no GPU: ${secs.toFixed(0)} s, mask overlap with a circle ${(inter / union).toFixed(2)}, depth spread ${std.toFixed(1)}, depth_scale ${m.geometry.depth_scale}`)
+      expect(inter / union).toBeLessThan(0.5) // a silhouette, not a circle
+      expect(std).toBeGreaterThan(6) // there is volume inside the figure
+      expect(m.geometry.depth_scale).toBeLessThan(0.2) // a figure, not an inflated ball
     } finally {
       delete process.env.HOLO_PYTHON
     }

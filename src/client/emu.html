@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
-  <title>Эмулятор приложения — holo</title>
+  <title>App emulator — holo</title>
   <style>
     :root { --bg: #0b0f16; --sans: system-ui, -apple-system, 'Segoe UI', sans-serif; color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -33,24 +33,24 @@
 </head>
 <body>
   <div class="phones" id="phones">
-    <div class="phone" data-profile="a"><span class="who">Телефон A</span><iframe title="Телефон A" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
-    <div class="phone" data-profile="b" hidden><span class="who">Телефон B</span><iframe title="Телефон B" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
+    <div class="phone" data-profile="a"><span class="who">Phone A</span><iframe title="Phone A" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
+    <div class="phone" data-profile="b" hidden><span class="who">Phone B</span><iframe title="Phone B" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe></div>
   </div>
 
   <aside class="panel">
     <header>
-      <p class="eyebrow">dev · эмулятор</p>
-      <h1>holo — приложение в браузере</h1>
+      <p class="eyebrow">dev · emulator</p>
+      <h1>holo — the app in a browser</h1>
     </header>
-    <p>Прототип экранов мобильного приложения поверх настоящего сервера. Само приложение пишется отдельно — см. <code>docs/mobile/</code>.</p>
+    <p>A prototype of the mobile app screens on top of the real server. The app itself is built separately — see <code>docs/mobile/</code>.</p>
 
-    <label>Телефоны
+    <label>Phones
       <select id="count">
-        <option value="1">Один</option>
-        <option value="2" selected>Два — переписка между ними</option>
+        <option value="1">One</option>
+        <option value="2" selected>Two — chatting with each other</option>
       </select>
     </label>
-    <label>Устройство
+    <label>Device
       <select id="device">
         <option value="393x852" selected>iPhone 15 / 16 — 393×852</option>
         <option value="412x915">Pixel 8 — 412×915</option>
@@ -59,24 +59,24 @@
       </select>
     </label>
     <div class="row">
-      <button class="btn" type="button" id="rotate">⟲ Повернуть</button>
-      <button class="btn" type="button" id="reload">Перезагрузить</button>
-      <a class="btn" id="open" target="_blank" rel="noopener">В отдельной вкладке</a>
+      <button class="btn" type="button" id="rotate">⟲ Rotate</button>
+      <button class="btn" type="button" id="reload">Reload</button>
+      <a class="btn" id="open" target="_blank" rel="noopener">In a separate tab</a>
     </div>
     <div class="row">
-      <button class="btn" type="button" id="reset" title="Забыть аккаунты телефонов — как новая установка">Новые устройства</button>
+      <button class="btn" type="button" id="reset" title="Forget the phones' accounts — like a fresh install">New devices</button>
     </div>
-    <label>Реферальный код (для нового устройства)
-      <input id="ref" placeholder="код из ссылки «пригласить»" autocomplete="off">
+    <label>Referral code (for a new device)
+      <input id="ref" placeholder="code from an invite link" autocomplete="off">
     </label>
 
-    <dl id="status"><dt>Сервер</dt><dd>…</dd></dl>
+    <dl id="status"><dt>Server</dt><dd>…</dd></dl>
 
     <dl>
-      <dt>Всё настоящее</dt><dd>аккаунт и ник, друзья, чаты и группы, текст, голос, видеокружки, голо (студия и просмотр), once на каждого, события, права, магазин (тестовые чеки), промокоды, рефералы</dd>
-      <dt>Как в жизни</dt><dd>у каждого телефона свой аккаунт: добавьте друг друга по нику и пишите</dd>
+      <dt>All real</dt><dd>account and nick, friends, chats and groups, text, voice, video notes, holo (studio and viewer), once per recipient, events, rights, store (test receipts), promo codes, referrals</dd>
+      <dt>Like real life</dt><dd>each phone has its own account: add each other by nick and chat</dd>
     </dl>
-    <p>Всё вместе: <code>npm run emu</code> — сервер с закрытыми правами (<code>HOLO_MONETIZATION=on</code>) и тестовыми покупками (<code>HOLO_STORE_VERIFIER=fake</code>).</p>
+    <p>Everything at once: <code>npm run emu</code> — a server with locked rights (<code>HOLO_MONETIZATION=on</code>) and test purchases (<code>HOLO_STORE_VERIFIER=fake</code>).</p>
   </aside>
 
   <script>
@@ -93,7 +93,7 @@
       if (params.get('ref')) ref.value = params.get('ref');
       if (params.get('phones')) count.value = params.get('phones');
 
-      // «телефон» = профиль: у каждого свой аккаунт в хранилище этого адреса (holo.app.<профиль>.*)
+      // "phone" = profile: each has its own account in this origin's storage (holo.app.<profile>.*)
       function target(profile) {
         var u = new URL('/app.html', location.href);
         u.searchParams.set('profile', profile);
@@ -121,7 +121,7 @@
       count.addEventListener('change', layout);
       document.getElementById('rotate').addEventListener('click', function () { landscape = !landscape; layout(); });
       document.getElementById('reload').addEventListener('click', function () { phones.forEach(function (p) { p.querySelector('iframe').contentWindow.location.reload(); }); });
-      // «новая установка»: аккаунты приложения живут в хранилище этого адреса — забываем их
+      // "fresh install": the app's accounts live in this origin's storage — forget them
       document.getElementById('reset').addEventListener('click', function () {
         try {
           for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('holo.app.') === 0) localStorage.removeItem(k); }
@@ -140,8 +140,8 @@
           var dd = document.createElement('dd'); dd.textContent = ok ? yes : no; dd.className = ok ? 'on' : 'off';
           s.append(dt, dd);
         }
-        row('Права', c.enforced, 'закрыто на сервере', 'всё открыто (HOLO_MONETIZATION не on)');
-        row('Покупки', c.test_purchases, 'тестовые чеки', 'магазины не настроены');
+        row('Rights', c.enforced, 'locked on the server', 'everything open (HOLO_MONETIZATION not on)');
+        row('Purchases', c.test_purchases, 'test receipts', 'stores not configured');
       }).catch(function () {});
     })();
   </script>

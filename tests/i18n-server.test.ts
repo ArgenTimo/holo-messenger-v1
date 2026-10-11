@@ -4,13 +4,13 @@ import { startServer, postForm, get, getJson, waitStatus, type RunningServer } f
 import { pickLang, parseAcceptLanguage } from '../src/shared/locales'
 import { PRESETS } from '../src/shared/effects'
 
-// Локализация (2026-10-09): сервер не пишет пользователю по-русски — отдаёт коды причин,
-// текст выбирает страница на языке человека. Единственная страница самого сервера (404) — по Accept-Language.
-describe('сервер и языки', () => {
+// Localization (2026-10-09): the server does not write to the user in Russian — it returns reason codes,
+// the page picks the text in the person's language. The only page of the server itself (404) follows Accept-Language.
+describe('server and languages', () => {
   let s: RunningServer
   afterEach(async () => { await s?.stop() })
 
-  it('Accept-Language → язык интерфейса: по q, по основному подтегу, иначе английский', () => {
+  it('Accept-Language → interface language: by q, by primary subtag, otherwise English', () => {
     expect(pickLang(parseAcceptLanguage('be-BY,be;q=0.9,ru;q=0.8'))).toBe('be')
     expect(pickLang(parseAcceptLanguage('xx, uk;q=0.5, pl;q=0.7'))).toBe('pl')
     expect(pickLang(parseAcceptLanguage('zh-TW'))).toBe('zh')
@@ -18,7 +18,7 @@ describe('сервер и языки', () => {
     expect(pickLang(parseAcceptLanguage(undefined))).toBe('en')
   })
 
-  it('отказ загрузки — с кодом: без звука → no_audio', async () => {
+  it('an upload rejection has a code: no audio → no_audio', async () => {
     s = await startServer()
     const { execSync } = await import('node:child_process')
     const { mkdtempSync } = await import('node:fs')
@@ -30,7 +30,7 @@ describe('сервер и языки', () => {
     expect(r.json.code).toBe('no_audio')
   })
 
-  it('неудачная обработка → reason_code в статусе', async () => {
+  it('failed processing → reason_code in the status', async () => {
     s = await startServer({ HOLO_WORKER_DELAY_MS: '20000' })
     const p = await postForm(`${s.base}/api/v1/previews`, { mode: 'flat' }, { name: 'video', filename: 'a.webm', type: 'video/webm', data: readFileSync('fixtures/short.webm') })
     await waitStatus(s.base, p.json.id, (j) => j.status === 'processing')
@@ -42,7 +42,7 @@ describe('сервер и языки', () => {
     expect(st.json.reason_code).toBe('cancelled')
   })
 
-  it('404 страницы получателя — на языке браузера', async () => {
+  it('the recipient page 404 is in the browser language', async () => {
     s = await startServer()
     const be = await get(`${s.base}/m/zzzzzzzzzzzz`, { 'Accept-Language': 'be-BY,be;q=0.9' })
     expect(be.status).toBe(404)
@@ -53,14 +53,14 @@ describe('сервер и языки', () => {
     expect(en.body.toString()).toContain('wasn')
   })
 
-  // Вирусность: истёкшая ссылка — вход для нового человека. Страница в стиле сервиса и с кнопкой «записать своё»
-  it('404 — оформленная страница с кнопкой «Записать своё сообщение»', async () => {
+  // Virality: an expired link is an entry point for a new person. A page in the service style with a "record your own" button
+  it('404 is a styled page with a "Record your own message" button', async () => {
     s = await startServer()
     const html = (await get(`${s.base}/m/zzzzzzzzzzzz`, { 'Accept-Language': 'pl' })).body.toString()
     const pl = JSON.parse(readFileSync('src/client/i18n/locales/pl.json', 'utf8'))
     expect(html).toMatch(/<style>[^<]*background/)
     expect(html).toMatch(new RegExp(`<a class="cta" href="/">${pl['view.recordOwn']}</a>`))
     expect(html).toContain('name="viewport"')
-    expect(html, 'без сторонних ресурсов (docs/09)').not.toMatch(/https?:\/\//)
+    expect(html, 'no third-party resources (docs/09)').not.toMatch(/https?:\/\//)
   })
 })

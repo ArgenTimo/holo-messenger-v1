@@ -1,6 +1,6 @@
-// Общение (docs/mobile/03-data-model.md): друзья, беседы (личные и группы), сообщения, медиа чата.
-// Хранилище — JSON-файлы, как у аккаунтов; интерфейс узкий, чтобы переезд на Postgres (docs/mobile/02) менял только
-// этот файл. Правила (кто кому пишет) — здесь же, маршруты только переводят их в HTTP (api-social.ts).
+// Social (docs/mobile/03-data-model.md): friends, chats (direct and groups), messages, chat media.
+// Storage is JSON files, like accounts; the interface is narrow so that moving to Postgres (docs/mobile/02) changes only
+// this file. The rules (who may write to whom) live here too; routes only translate them to HTTP (api-social.ts).
 import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, appendFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -30,7 +30,7 @@ export interface ChatMessage {
   holo_id?: string
   created_at: string
   deleted_at?: string
-  /** ключ повтора от клиента (Idempotency-Key): тот же запрос второй раз не создаёт второе сообщение */
+  /** client retry key (Idempotency-Key): the same request a second time does not create a second message */
   client_id?: string
 }
 
@@ -38,7 +38,7 @@ export interface Media { id: string; owner: string; kind: 'voice' | 'video_note'
 
 export const LIMITS = { text: 4000, title: 64, groupMembers: 50, voiceS: 300, noteS: 60 }
 
-/** Жалоба (модерация, docs/mobile/09 №4): на человека или сообщение; содержимое — снимок на момент жалобы */
+/** A report (moderation, docs/mobile/09 #4): on a person or a message; the content is a snapshot taken at report time */
 export type ReportReason = 'spam' | 'abuse' | 'nudity' | 'violence' | 'other'
 export const REPORT_REASONS: ReportReason[] = ['spam', 'abuse', 'nudity', 'violence', 'other']
 export interface Report {
@@ -92,7 +92,7 @@ export class Social {
     }
   }
 
-  // ---------------- друзья ----------------
+  // ---------------- friends ----------------
   private edgesPath(a: string) { return join(this.friendsDir, `${a}.json`) }
   edges(a: string): Record<string, FriendEdge> { return readJson(this.edgesPath(a), {}) }
   edge(a: string, b: string): FriendEdge | undefined { return this.edges(a)[b] }
@@ -103,10 +103,10 @@ export class Social {
     writeJson(this.edgesPath(a), e)
   }
   areFriends(a: string, b: string) { return this.edge(a, b)?.state === 'friends' }
-  /** b заблокировал a или a — b: друг друга не видят и не пишут */
+  /** b blocked a or a blocked b: they neither see nor write to each other */
   blockedBetween(a: string, b: string) { return this.edge(a, b)?.state === 'blocked' || this.edge(b, a)?.state === 'blocked' }
 
-  /** Заявка от a к b. Встречная уже есть — сразу друзья. */
+  /** Request from a to b. If there is already one the other way — friends at once. */
   request(a: string, b: string): 'outgoing' | 'friends' | 'blocked' | 'self' {
     if (a === b) return 'self'
     if (this.blockedBetween(a, b)) return 'blocked'
@@ -122,7 +122,7 @@ export class Social {
     this.setEdge(a, b, 'friends'); this.setEdge(b, a, 'friends')
     return true
   }
-  /** Отклонить заявку, отменить свою или удалить из друзей — связь исчезает с обеих сторон (блокировку не трогает) */
+  /** Decline a request, cancel your own or unfriend — the link disappears on both sides (a block is left as is) */
   unfriend(a: string, b: string): boolean {
     const s = this.edge(a, b)?.state
     if (!s || s === 'blocked') return false
@@ -136,7 +136,7 @@ export class Social {
   }
   unblock(a: string, b: string) { if (this.edge(a, b)?.state === 'blocked') this.setEdge(a, b, undefined) }
 
-  // ---------------- беседы ----------------
+  // ---------------- chats ----------------
   private convPath(id: string) { return join(this.convDir, `${id}.json`) }
   private index(c: Conversation) {
     this.convs.set(c.id, c)
@@ -145,7 +145,7 @@ export class Social {
   }
   private saveConv(c: Conversation) {
     writeJson(this.convPath(c.id), c)
-    // участники могли уйти: пересобираем их принадлежность
+    // members may have left: rebuild their membership
     for (const set of this.byMember.values()) set.delete(c.id)
     this.index(c)
   }
@@ -153,7 +153,7 @@ export class Social {
   member(c: Conversation, a: string) { return c.members.find((m) => m.account === a) }
   conversationsOf(a: string): Conversation[] { return [...(this.byMember.get(a) ?? [])].map((id) => this.convs.get(id)!).filter(Boolean) }
 
-  /** Личная беседа — одна на пару: второй вызов вернёт ту же */
+  /** A direct chat — one per pair: a second call returns the same one */
   directWith(a: string, b: string): Conversation {
     const id = this.direct.get(directKey(a, b))
     if (id) return this.convs.get(id)!
@@ -177,7 +177,7 @@ export class Social {
     c.members.push({ account: a, role: 'member', joined_at: new Date().toISOString() })
     this.saveConv(c)
   }
-  /** Ушёл владелец — владельцем становится самый давний участник; ушли все — беседа остаётся без участников */
+  /** If the owner leaves, the longest-standing member becomes owner; if everyone leaves, the chat stays without members */
   removeMember(c: Conversation, a: string) {
     const was = this.member(c, a)
     if (!was) return
@@ -192,9 +192,9 @@ export class Social {
     this.saveConv(c)
   }
 
-  // ---------------- сообщения ----------------
+  // ---------------- messages ----------------
   private msgPath(cid: string) { return join(this.msgDir, `${cid}.jsonl`) }
-  /** Лента беседы: файл — журнал (сообщения и пометки «удалено»), в памяти — свёртка */
+  /** Chat feed: the file is a log (messages and "deleted" marks), memory holds the folded result */
   messages(cid: string): ChatMessage[] {
     let list = this.msgs.get(cid)
     if (list) return list
@@ -206,13 +206,13 @@ export class Social {
         try {
           const x = JSON.parse(line)
           if (x.deleted) { const m = byId.get(x.deleted); if (m) m.deleted_at = x.at } else { byId.set(x.id, x); list.push(x) }
-        } catch { /* оборванная строка после сбоя */ }
+        } catch { /* a truncated line after a crash */ }
       }
     }
     this.msgs.set(cid, list)
     return list
   }
-  /** Монотонный id: время + счётчик — порядок ленты по id, а не по часам клиента */
+  /** Monotonic id: time + counter — the feed is ordered by id, not by the client's clock */
   private nextId() {
     let id = `g${Date.now().toString(36).padStart(9, '0')}0000`
     if (id <= this.lastId) {
@@ -232,12 +232,12 @@ export class Social {
     appendFileSync(this.msgPath(c.id), JSON.stringify(message) + '\n')
     list.push(message)
     c.last_message_at = message.created_at
-    this.markRead(c, author, message.id) // своё — прочитано
+    this.markRead(c, author, message.id) // your own message counts as read
     this.saveConv(c)
     return { message, repeated: false }
   }
   message(c: Conversation, id: string) { return this.messages(c.id).find((m) => m.id === id) }
-  /** Удалить у всех: в ленте — пометка, медиа — физически */
+  /** Delete for everyone: a mark in the feed, media removed physically */
   remove(c: Conversation, m: ChatMessage) {
     if (m.deleted_at) return
     m.deleted_at = new Date().toISOString()
@@ -246,8 +246,8 @@ export class Social {
   }
 
   /**
-   * Удаление аккаунта: связи с друзьями (у обеих сторон, включая чужие блокировки), его сообщения — у всех,
-   * из групп — выходит, личные беседы остаются собеседнику с пометками «удалено». → беседы, где он был
+   * Account deletion: friend links (on both sides, including other people's blocks), their messages — for everyone,
+   * leaves groups, direct chats stay with the other person with "deleted" marks. → the chats they were in
    */
   removeAccount(a: string): Conversation[] {
     for (const f of readdirSync(this.friendsDir)) {
@@ -262,7 +262,7 @@ export class Social {
       for (const m of this.messages(c.id)) if (m.author === a) this.remove(c, m)
       this.removeMember(c, a)
     }
-    // загруженное, но не отправленное
+    // uploaded but never sent
     for (const f of readdirSync(this.mediaDir)) {
       if (!f.endsWith('.json')) continue
       const m = this.media(f.slice(0, -5))
@@ -271,7 +271,7 @@ export class Social {
     return convs
   }
 
-  /** Уборка: загруженное и не отправленное за сутки — прочь (как черновики студии) */
+  /** Cleanup: anything uploaded and not sent within a day goes (like studio drafts) */
   sweepMedia(now = Date.now()): number {
     let n = 0
     for (const f of readdirSync(this.mediaDir)) {
@@ -282,7 +282,7 @@ export class Social {
     return n
   }
 
-  // ---------------- жалобы ----------------
+  // ---------------- reports ----------------
   private reportsPath() { return join(this.friendsDir, '..', 'reports.json') }
   reports(): Report[] { return readJson<Report[]>(this.reportsPath(), []) }
   addReport(r: Omit<Report, 'id' | 'created_at' | 'status'>): Report {
@@ -299,7 +299,7 @@ export class Social {
     writeJson(this.reportsPath(), list)
     return r
   }
-  /** Страница ленты назад: до before (не включая), последние limit — по возрастанию */
+  /** A page of the feed going back: before `before` (exclusive), the last `limit` — ascending */
   page(cid: string, before: string | undefined, limit: number): ChatMessage[] {
     const list = this.messages(cid)
     const end = before ? list.findIndex((m) => m.id >= before) : -1
@@ -311,7 +311,7 @@ export class Social {
     return this.messages(c.id).filter((m) => m.id > last && m.author !== a && !m.deleted_at).length
   }
 
-  // ---------------- медиа ----------------
+  // ---------------- media ----------------
   mediaPath(id: string) { return join(this.mediaDir, `${id}.bin`) }
   private mediaMeta(id: string) { return join(this.mediaDir, `${id}.json`) }
   addMedia(m: Omit<Media, 'id' | 'created_at'>, file: string): Media {
@@ -321,7 +321,7 @@ export class Social {
     return media
   }
   media(id: string): Media | undefined { return MEDIA_RE.test(id) ? readJson<Media | undefined>(this.mediaMeta(id), undefined) : undefined }
-  /** Медиа прикрепляется к одной беседе — дальше его видят только её участники */
+  /** Media is attached to one chat — from then on only its members see it */
   attachMedia(m: Media, cid: string) { writeJson(this.mediaMeta(m.id), { ...m, conversation_id: cid }) }
   removeMedia(id: string) { rmSync(this.mediaPath(id), { force: true }); rmSync(this.mediaMeta(id), { force: true }) }
 }

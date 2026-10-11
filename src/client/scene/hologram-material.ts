@@ -1,15 +1,15 @@
-// Один шейдер на два места: превью у отправителя и просмотр у получателя (docs/04, docs/07).
-// Эффект — идентификатор и числа из манифеста; в файл ничего не запекается (решение 1).
+// One shader for two places: the sender's preview and the recipient's view (docs/04, docs/07).
+// An effect is an id and numbers from the manifest; nothing is baked into the file (decision 1).
 import * as THREE from 'three'
 import { EFFECT_INDEX, EFFECT_STAGE, effectParam, type Effect, type Stage } from '../../shared/effects'
 
-/** Индекс сцены для шейдера: стиль появления и рамки */
+/** Stage index for the shader: reveal style and frame */
 export const STAGE_INDEX: Record<Stage, number> = { coin: 0, pentagram: 1, mist: 2, frost: 3, tesla: 4, pedestal: 5, grid: 6 }
 import { BOX_OVAL, SHAPE_INDEX, TILE_HEIGHT, TILE_WIDTH, type Shape, type ShapeView } from '../../shared/manifest'
 import { SHAPES_GLSL } from './shapes-glsl'
 import { CONTACT_GLSL, CONTACT_VERTEX, attachContact } from './contact'
 
-/** Откуда шейдер берёт каналы. atlas — бандл COLOR|ALPHA|DEPTH. raw — сырой кружок в превью: альфа = овал заглушки. */
+/** Where the shader takes channels from. atlas — a COLOR|ALPHA|DEPTH bundle. raw — the raw circle clip in the preview: alpha = the stub oval. */
 export type SourceKind = 'atlas' | 'raw'
 
 const vertex = /* glsl */ `
@@ -18,12 +18,12 @@ const vertex = /* glsl */ `
   uniform int uMode;
   uniform int uShell;
   uniform float uDepthScale;
-  uniform vec2 uGridStep;   // шаг сетки в uv
-  uniform float uCellM;     // шаг сетки в метрах сцены
+  uniform vec2 uGridStep;   // grid step in uv
+  uniform float uCellM;     // grid step in scene meters
   varying vec2 vUv;
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
-  varying float vStretch;   // 0 — честная поверхность, 1 — сильно растянутый треугольник (скачок глубины)
+  varying float vStretch;   // 0 — true surface, 1 — heavily stretched triangle (depth jump)
   ${CONTACT_VERTEX}
 
   float depthAt(vec2 uv) { return textureLod(uAtlas, vec2((clamp(uv, 0.0, 1.0).x + 2.0) / 3.0, uv.y), 0.0).r; }
@@ -33,13 +33,13 @@ const vertex = /* glsl */ `
     vec3 p = position;
     vStretch = 0.0;
     if (uMode == 1 && uSource == 0) {
-      // объёмный режим: смещение по тайлу DEPTH. 0 — near (к зрителю), 1 — far.
+      // volumetric mode: displacement from the DEPTH tile. 0 — near (toward the viewer), 1 — far.
       float d = depthAt(uv);
       float off = (0.5 - d) * uDepthScale;
-      // Задняя оболочка — тонкий слой за фигурой, слабо повторяющий её форму: спина не важна,
-      // она только закрывает пустоту при взгляде сбоку и целиком рисуется глитчем
+      // Back shell — a thin layer behind the figure, loosely following its shape: the back does not matter,
+      // it only covers the void when seen from the side and is drawn entirely as glitch
       p.z += uShell == 1 ? 0.2 * off - 0.3 * uDepthScale : off;
-      // крутизна поверхности: где глубина скачет (рука перед телом, край силуэта), сетка рвётся в «занавес»
+      // surface steepness: where depth jumps (hand in front of the body, silhouette edge) the grid tears into a "curtain"
       float gx = abs(depthAt(uv + vec2(uGridStep.x, 0.0)) - depthAt(uv - vec2(uGridStep.x, 0.0)));
       float gy = abs(depthAt(uv + vec2(0.0, uGridStep.y)) - depthAt(uv - vec2(0.0, uGridStep.y)));
       float slope = max(gx, gy) * 0.5 * uDepthScale / uCellM;
@@ -49,7 +49,7 @@ const vertex = /* glsl */ `
     vWorldPos = world.xyz;
     vNormalW = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0));
     vec4 viewPos = viewMatrix * world;
-    vViewZ = -viewPos.z; // глубина пикселя в метрах — для касания с реальными предметами (contact.ts)
+    vViewZ = -viewPos.z; // pixel depth in meters — for contact with real objects (contact.ts)
     gl_Position = projectionMatrix * viewPos;
   }
 `
@@ -58,19 +58,19 @@ const fragment = /* glsl */ `
   uniform sampler2D uAtlas;
   uniform int uSource;
   uniform int uShell;
-  uniform int uShape;     // 0 — силуэт из атласа (или овал заглушки), иначе форма — SHAPE_INDEX
-  uniform vec3 uView;     // форма: видео под ней — сдвиг (x, y) и увеличение (z)
-  uniform vec4 uCrop;      // raw: масштаб и сдвиг uv, чтобы кадрировать как воркер (cover 512×910)
+  uniform int uShape;     // 0 — silhouette from the atlas (or the stub oval), otherwise a shape — SHAPE_INDEX
+  uniform vec3 uView;     // shape: the video under it — offset (x, y) and zoom (z)
+  uniform vec4 uCrop;      // raw: uv scale and offset to crop like the worker (cover 512×910)
   uniform vec4 uOval;      // cx, cy, rx, ry
   uniform vec2 uTexel;
   uniform float uTime;
   uniform int uEffect;
   uniform vec3 uTint;
   uniform float uOpacity, uScanDensity, uScanSpeed, uScanStrength, uFlicker, uGlitch, uRim, uChroma, uNoise, uSparks;
-  // слои из студии holo-effects (core/fx/layers.js), перенесённые на плоскость сообщения
+  // layers from the holo-effects studio (core/fx/layers.js), moved onto the message plane
   uniform vec3 uTint2;
   uniform float uChar, uCharGlow, uCrackScale, uHeat, uHeatHeight, uDissolve, uFrost, uMetal, uPixel, uPixelPx, uRain, uWobble;
-  // появление: 0 — ещё не видно, 1 — целиком; стиль — по сцене эффекта (STAGE_INDEX)
+  // reveal: 0 — not visible yet, 1 — fully visible; style follows the effect's stage (STAGE_INDEX)
   uniform float uReveal;
   uniform int uStage;
   uniform int uMode;
@@ -81,14 +81,14 @@ const fragment = /* glsl */ `
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float vnoise(float x) { float i = floor(x); float f = fract(x); return mix(hash(vec2(i, 0.0)), hash(vec2(i + 1.0, 0.0)), f * f * (3.0 - 2.0 * f)); }
-  // 2D-шум и fbm (как fxNoise/fxFbm ядра студии, только на плоскости)
+  // 2D noise and fbm (like the studio core's fxNoise/fxFbm, but on a plane)
   float noise2(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
   }
   float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise2(p); p *= 2.03; a *= 0.5; } return v; }
-  /** Вороной: расстояние до границы ячейки — трещины корки */
+  /** Voronoi: distance to the cell border — cracks in the crust */
   float voronoiEdge(vec2 p) {
     vec2 g = floor(p), f = fract(p);
     float d1 = 8.0, d2 = 8.0;
@@ -102,52 +102,52 @@ const fragment = /* glsl */ `
   }
   const float ASPECT = ${(TILE_HEIGHT / TILE_WIDTH).toFixed(6)};
 
-  /** Рамка формы (плоский режим): свой вид у каждой сцены эффекта. f — 0 у края формы, 1 — снаружи рамки */
+  /** Shape frame (flat mode): each effect stage has its own look. f — 0 at the shape edge, 1 — outside the frame */
   vec4 frameColor(vec2 uv, float f) {
     float t = uTime;
     float inner = 1.0 - f;
-    if (uStage == 1) { // огонь: языки пламени наружу
+    if (uStage == 1) { // fire: flame tongues outward
       float n = fbm(vec2(uv.x * 9.0 + uv.y * 3.0, uv.y * 6.0 - t * 2.2));
       float flame = smoothstep(0.15, 0.95, inner * (0.55 + n));
       vec3 c = mix(uTint2 * 1.6, vec3(1.0, 0.92, 0.55), smoothstep(0.55, 1.0, inner + n * 0.3));
       return vec4(c, flame);
     }
-    if (uStage == 2) { // туман: мягкое свечение
+    if (uStage == 2) { // mist: soft glow
       float n = fbm(uv * 6.0 + vec2(t * 0.1, -t * 0.07));
       return vec4(mix(uTint, vec3(1.0), 0.5), inner * inner * (0.35 + 0.5 * n));
     }
-    if (uStage == 3) { // лёд: кристаллы
+    if (uStage == 3) { // ice: crystals
       float v = voronoiEdge(uv * vec2(28.0, 28.0 * ASPECT));
       float spark = step(0.985, hash(floor(uv * 300.0) + floor(t * 6.0)));
       vec3 c = mix(uTint2 * 1.1, vec3(1.0), smoothstep(0.08, 0.0, v) * 0.7) + spark;
       return vec4(c, smoothstep(0.0, 0.35, inner) * 0.95);
     }
-    if (uStage == 4) { // электричество: трескучая кромка
+    if (uStage == 4) { // electricity: crackling edge
       float crack = smoothstep(0.06, 0.0, abs(noise2(vec2(uv.x * 40.0 + uv.y * 25.0, t * 9.0)) - 0.5));
       float flash = 0.6 + 0.4 * step(0.6, hash(vec2(floor(t * 14.0), 3.0)));
       return vec4(mix(uTint, vec3(1.0), crack) * 1.4 * flash, max(inner * 0.5, crack) * flash);
     }
-    if (uStage == 5) { // золото: металлическая кромка с бегущим бликом
+    if (uStage == 5) { // gold: metallic edge with a running highlight
       float band = smoothstep(0.08, 0.0, abs(fract((uv.x + uv.y * 0.6) * 1.2 - t * 0.25) - 0.5) - 0.42);
       vec3 c = uTint * (0.55 + 0.6 * inner) + vec3(1.0, 0.95, 0.75) * band * 0.9;
       return vec4(c, smoothstep(0.0, 0.25, inner));
     }
-    if (uStage == 6) { // цифра: пиксельные блоки
+    if (uStage == 6) { // digital: pixel blocks
       vec2 cell = floor(uv * vec2(70.0, 70.0 * ASPECT));
       float on = step(0.35, hash(cell + floor(t * 8.0))) * step(0.15, inner);
       return vec4(uTint * 1.3, on * 0.95);
     }
-    // голограмма: светящаяся кромка с бегущими полосами
+    // hologram: glowing edge with running stripes
     float s = fract(vWorldPos.y * max(uScanDensity, 80.0) + t * 1.5);
     return vec4(uTint * (1.1 + 0.5 * smoothstep(0.3, 0.7, s)), smoothstep(0.0, 0.3, inner) * (0.75 + 0.25 * sin(t * 6.0)));
   }
 
   vec3 colorAt(vec2 uv) {
-    if (uShape > 0) uv = (uv - 0.5) / uView.z + 0.5 - uView.xy; // форма на месте, видео под ней двигается
+    if (uShape > 0) uv = (uv - 0.5) / uView.z + 0.5 - uView.xy; // the shape stays put, the video moves under it
     uv = clamp(uv, 0.0, 1.0);
     if (uSource == 0) return texture2D(uAtlas, vec2(clamp(uv.x, 1.5 * uTexel.x, 1.0 - 1.5 * uTexel.x) / 3.0, uv.y)).rgb;
     vec2 suv = uv * uCrop.xy + uCrop.zw;
-    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) return vec3(0.0); // поля «весь кадр», как у воркера
+    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) return vec3(0.0); // "whole frame" margins, as in the worker
     return texture2D(uAtlas, suv).rgb;
   }
 
@@ -155,27 +155,27 @@ const fragment = /* glsl */ `
 
   float alphaAt(vec2 uv) {
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
-    if (uShape > 0) return shapeAlpha(uv, uShape); // форма вырезает кадр целиком, с фоном
+    if (uShape > 0) return shapeAlpha(uv, uShape); // the shape cuts out the whole frame, background included
     if (uSource == 0) {
-      // Тайлы атласа лежат вплотную: сжатие и билинейная выборка «протекают» через границу,
-      // и у краёв маски появляется слабая ненулевая альфа — тонкие линии по краям кадра.
-      // Полоса у края тайла считается пустой, выборка не подходит к границе ближе 1,5 текселя.
+      // Atlas tiles sit edge to edge: compression and bilinear sampling "leak" across the border,
+      // and faint non-zero alpha appears at the mask edges — thin lines along the frame edges.
+      // A band at the tile edge counts as empty; sampling stays at least 1.5 texels from the border.
       vec2 edge = 2.0 * uTexel;
       if (uv.x < edge.x || uv.x > 1.0 - edge.x || uv.y < edge.y || uv.y > 1.0 - edge.y) return 0.0;
       float x = clamp(uv.x, 1.5 * uTexel.x, 1.0 - 1.5 * uTexel.x);
       float a = texture2D(uAtlas, vec2((x + 1.0) / 3.0, uv.y)).r;
-      return a * smoothstep(0.04, 0.12, a); // остаточный шум сжатия → 0
+      return a * smoothstep(0.04, 0.12, a); // residual compression noise → 0
     }
-    // тот же овал, что рисует BoxSegmentation (uv.y в three снизу вверх, в кадре — сверху вниз; овал симметричен)
+    // the same oval BoxSegmentation draws (uv.y in three goes bottom-up, in the frame top-down; the oval is symmetric)
     vec2 d = (uv - uOval.xy) / uOval.zw;
     float r = length(d);
     float e = 4.0 / (uOval.z * ${TILE_WIDTH.toFixed(1)});
     return clamp((1.0 + e - r) / (2.0 * e), 0.0, 1.0);
   }
 
-  // То, чего камера не видела (задняя оболочка, изнанка), не дорисовывается цветом — оно «глитчит»:
-  // полосы, шум, выпадающие блоки и срывы в оттенке эффекта. Формы — да, содержимого — нет.
-  /** Голограммный глитч в оттенке эффекта: полосы, шум, мерцание. Альфа — множитель. */
+  // What the camera never saw (back shell, underside) is not filled in with color — it "glitches":
+  // stripes, noise, dropped blocks and tears in the effect's tint. Shape — yes, content — no.
+  /** Hologram glitch in the effect's tint: stripes, noise, flicker. Alpha is a multiplier. */
   vec4 glitchColor() {
     float band = floor(vUv.y * 40.0);
     float s = fract(vWorldPos.y * max(uScanDensity, 60.0) * 1.3 + uTime * (uScanSpeed + 0.8));
@@ -186,23 +186,23 @@ const fragment = /* glsl */ `
   }
 
   ${CONTACT_GLSL}
-  // Глитч касания (contact.ts): 1 — у самого чистого зазора вокруг предмета, 0 — за полосой. Цвета — выбранного эффекта.
+  // Contact glitch (contact.ts): 1 — right at the clear gap around the object, 0 — past the band. Colors follow the chosen effect.
   float gContact = 0.0;
   vec4 contactGlitch(vec4 c) {
     if (gContact <= 0.0) return c;
     float tick = floor(uTime * 14.0);
-    float px = uPixelPx > 0.0 ? max(uPixelPx, 4.0) : 5.0; // «Цифра» — своими пикселями
+    float px = uPixelPx > 0.0 ? max(uPixelPx, 4.0) : 5.0; // "Digital" uses its own pixel size
     vec2 blk = floor(gl_FragCoord.xy / px);
-    if (hash(blk + tick) < 0.5 * gContact) discard;                                  // блоки выпадают
-    if (hash(vec2(floor(gl_FragCoord.y / 3.0), tick + 5.0)) < 0.25 * gContact) discard; // строки рвутся
+    if (hash(blk + tick) < 0.5 * gContact) discard;                                  // blocks drop out
+    if (hash(vec2(floor(gl_FragCoord.y / 3.0), tick + 5.0)) < 0.25 * gContact) discard; // rows tear
     vec3 g = mix(uTint, uTint2, hash(blk * 1.7 + tick));
-    float edge = smoothstep(0.75, 1.0, gContact); // светящийся край у самого зазора
+    float edge = smoothstep(0.75, 1.0, gContact); // glowing edge right at the gap
     vec3 col = mix(c.rgb, g * 1.3, 0.65 * gContact) + uTint2 * edge * 0.9;
     return vec4(col, max(c.a, 0.6 * gContact));
   }
 
   vec4 unseenFill() {
-    if (uReveal < 1.0 && vUv.y > uReveal * 1.15 - 0.08) discard; // проявляется вместе с фигурой
+    if (uReveal < 1.0 && vUv.y > uReveal * 1.15 - 0.08) discard; // revealed together with the figure
     float tick = floor(uTime * 14.0);
     float band = floor(vUv.y * 40.0);
     float shift = step(0.78, hash(vec2(band, tick))) * (hash(vec2(tick, band)) - 0.5) * 0.18;
@@ -214,7 +214,7 @@ const fragment = /* glsl */ `
   }
 
   void main() {
-    // касание реального предмета: закрытое им и ~1 см вокруг не рисуется, дальше — полоса глитча
+    // contact with a real object: what it covers and ~1 cm around is not drawn, then a glitch band
     if (uContactOn > 0.5) {
       float cd = contactDistance();
       if (cd <= uContactClear + 1e-4) discard;
@@ -227,26 +227,26 @@ const fragment = /* glsl */ `
     }
     vec2 uv = vUv;
     float t = uTime;
-    // полоса касания: строки сдвигаются вбок
+    // contact band: rows shift sideways
     if (gContact > 0.0) uv.x += (hash(vec2(floor(gl_FragCoord.y / 4.0), floor(t * 14.0))) - 0.5) * 0.04 * gContact;
 
-    // колыхание (призрак): искажение по высоте вместо смещения вершин
+    // wobble (ghost): distortion along the height instead of moving vertices
     if (uWobble > 0.0) uv.x += sin(uv.y * 11.0 + t * 1.7) * 0.006 * uWobble;
-    // пикселизация (цифра): мигающие блоки
+    // pixelation (digital): flickering blocks
     if (uPixel > 0.0) {
       vec2 q = vec2(max(uPixelPx, 2.0) / ${TILE_WIDTH.toFixed(1)}) * vec2(1.0, 1.0 / ASPECT) * 2.0;
       vec2 blk = floor(uv / q);
       if (hash(blk + floor(t * 10.0)) < uPixel * 0.55) uv = (blk + 0.5) * q;
     }
 
-    // форма: внутри — видео, снаружи полосой — рамка с эффектом сцены
+    // shape: video inside, a band outside — the frame with the stage effect
     if (uShape > 0) {
       float dd = shapeDistance(vUv, uShape);
       if (dd > 0.0) {
-        float fw = uStage == 1 ? 0.085 : uStage == 2 ? 0.06 : 0.035; // огню и туману — шире: языкам и дымке нужно место
+        float fw = uStage == 1 ? 0.085 : uStage == 2 ? 0.06 : 0.035; // wider for fire and mist: the flames and haze need room
         if (dd > fw) discard;
         vec4 fc = frameColor(vUv, dd / fw);
-        // рамка проявляется вместе с сообщением
+        // the frame is revealed together with the message
         if (vUv.y > uReveal * 1.2 - 0.1 && uReveal < 1.0) discard;
         if (fc.a < 0.02) discard;
         gl_FragColor = contactGlitch(vec4(fc.rgb, fc.a * uOpacity));
@@ -255,20 +255,20 @@ const fragment = /* glsl */ `
       }
     }
 
-    // появление: у каждой сцены свой способ
+    // reveal: each stage has its own way
     vec3 revealGlow = vec3(0.0);
     if (uReveal < 1.0) {
       float n = fbm(uv * 5.0 + 3.1);
-      if (uStage == 2) { // туман — сгущается из шума
+      if (uStage == 2) { // mist — condenses out of noise
         if (n > uReveal * 1.1) discard;
-      } else if (uStage == 4) { // электричество — вспышками
+      } else if (uStage == 4) { // electricity — in flashes
         if (hash(vec2(floor(t * 16.0), 7.0)) > uReveal * 1.3) discard;
         revealGlow = uTint2 * (1.0 - uReveal) * 2.0;
-      } else if (uStage == 6) { // цифра — из крупных пикселей
+      } else if (uStage == 6) { // digital — from big pixels
         vec2 q = vec2(mix(0.12, 0.004, uReveal)) * vec2(1.0, 1.0 / ASPECT);
         uv = (floor(uv / q) + 0.5) * q;
         if (hash(floor(uv / q) + 1.7) > uReveal * 1.4) discard;
-      } else { // снизу вверх: голограмма — с полосой помех, огонь — с горящим краем, лёд и золото — со своим краем
+      } else { // bottom-up: hologram with an interference band, fire with a burning edge, ice and gold with their own edge
         float front = uReveal * 1.15 - 0.08 + (uStage == 1 ? (n - 0.5) * 0.14 : 0.0);
         if (uv.y > front) discard;
         float band = 1.0 - smoothstep(0.0, uStage == 1 ? 0.09 : 0.05, front - uv.y);
@@ -278,17 +278,17 @@ const fragment = /* glsl */ `
       }
     }
 
-    // срывы: горизонтальный сдвиг полос
+    // tears: horizontal shift of stripes
     float band = floor(uv.y * 28.0);
     float tick = floor(uTime * 12.0);
     if (hash(vec2(band, tick)) < uGlitch * 0.35) uv.x += (hash(vec2(tick, band)) - 0.5) * 0.12 * (0.3 + uGlitch);
-    if (uEffect == 4) uv.x += (vnoise(uv.y * 40.0 + uTime * 30.0) - 0.5) * 0.004; // vhs: дрожание строк
+    if (uEffect == 4) uv.x += (vnoise(uv.y * 40.0 + uTime * 30.0) - 0.5) * 0.004; // vhs: line jitter
 
     float a = alphaAt(uv);
-    if (uEffect == 2) a *= smoothstep(0.15, 0.6, a + (hash(floor(uv * 90.0) + tick) - 0.5) * 0.5); // демон: рваный контур
+    if (uEffect == 2) a *= smoothstep(0.15, 0.6, a + (hash(floor(uv * 90.0) + tick) - 0.5) * 0.5); // demon: ragged outline
     if (a < 0.02) discard;
 
-    // растворение (горение, пепел): дыры по шуму, медленно открываются и затягиваются, край светится
+    // dissolve (burn, ash): holes from noise slowly open and close, the edge glows
     float dissolveEdge = 0.0;
     if (uDissolve > 0.0) {
       float n = fbm(uv * vec2(6.0, 6.0 * ASPECT) + vec2(0.0, -t * 0.12));
@@ -306,11 +306,11 @@ const fragment = /* glsl */ `
     if (uEffect == 0 || uEffect == 1) col = mix(col, vec3(lum), 0.55) * uTint * 1.35;
     else if (uEffect == 2) col = mix(col, vec3(lum), 0.7) * uTint * 1.5;
     else if (uEffect == 3) col = vec3(lum) * uTint * 1.2;
-    else if (uEffect == 12 || uEffect == 13) col = mix(col, vec3(lum), 0.6) * uTint * 1.4; // цифра, голо-дождь
-    else if (uEffect == 8) col = mix(col, vec3(lum), 0.75) * uTint; // пепел — почти без цвета
+    else if (uEffect == 12 || uEffect == 13) col = mix(col, vec3(lum), 0.6) * uTint * 1.4; // digital, holo rain
+    else if (uEffect == 8) col = mix(col, vec3(lum), 0.75) * uTint; // ash — almost colorless
     else col = col * uTint;
 
-    // обугливание: корка по шуму, в корке — тлеющие трещины, пульсируют
+    // charring: a noise crust with pulsing smoldering cracks
     if (uChar > 0.0) {
       float crust = smoothstep(uChar - 0.08, uChar + 0.08, 1.0 - fbm(uv * vec2(3.0, 3.0 * ASPECT) + 11.0));
       float crack = smoothstep(0.08, 0.0, voronoiEdge(uv * vec2(1.0, ASPECT) * max(uCrackScale, 2.0)));
@@ -318,27 +318,27 @@ const fragment = /* glsl */ `
       col = mix(col, col * 0.15, crust * 0.85);
       col += uTint2 * crack * crust * uCharGlow * pulse;
     }
-    // жар от низа
+    // heat from below
     if (uHeat > 0.0) {
       float h = 1.0 - smoothstep(0.0, max(uHeatHeight, 0.02), uv.y);
       col += uTint2 * h * uHeat * (0.75 + 0.25 * vnoise(t * 7.0 + uv.x * 5.0));
     }
-    // иней
+    // frost
     if (uFrost > 0.0) {
       float f = fbm(uv * vec2(14.0, 14.0 * ASPECT));
       float cr = smoothstep(0.06, 0.0, voronoiEdge(uv * vec2(22.0, 22.0 * ASPECT)));
-      col = mix(col, uTint2 * 1.1, uFrost * (0.12 + 0.3 * f)); // иней поверх картинки, а не вместо неё
+      col = mix(col, uTint2 * 1.1, uFrost * (0.12 + 0.3 * f)); // frost over the picture, not instead of it
       col += vec3(0.9, 0.97, 1.0) * cr * uFrost * 0.22 + step(0.993, hash(floor(uv * 400.0) + floor(t * 4.0))) * uFrost;
     }
-    // металл: «окружение» шумом по миру + бегущий блик
+    // metal: noise "environment" in world space + a running highlight
     if (uMetal > 0.0) {
       float env = fbm(vec2(uv.x * 3.0 + vWorldPos.x * 2.0, uv.y * 2.0) + t * 0.05);
       float glint = smoothstep(0.06, 0.0, abs(fract((uv.x * 0.7 + uv.y) * 1.3 - t * 0.2) - 0.5) - 0.44);
-      float lc = smoothstep(0.08, 0.95, lum); // контраст: на светлом фоне фигура не должна тонуть
+      float lc = smoothstep(0.08, 0.95, lum); // contrast: the figure must not drown on a light background
       vec3 m = uTint * (0.06 + 0.9 * lc * lc) * (0.65 + 0.45 * env) + uTint2 * glint * 0.5;
       col = mix(col, m, uMetal);
     }
-    // голо-дождь: светящиеся полосы стекают по фигуре
+    // holo rain: glowing streaks run down the figure
     if (uRain > 0.0) {
       float colx = floor(uv.x * 70.0);
       float sp = 0.25 + hash(vec2(colx, 1.0)) * 0.6;
@@ -348,18 +348,18 @@ const fragment = /* glsl */ `
     }
     col += uTint2 * dissolveEdge * 2.2 + revealGlow;
 
-    // полосы развёртки — в мировых координатах, не в текстурных (docs/07)
+    // scanlines are in world coordinates, not texture coordinates (docs/07)
     float s = fract(vWorldPos.y * uScanDensity + uTime * uScanSpeed);
     float line = smoothstep(0.0, 0.5, s) * smoothstep(1.0, 0.5, s);
     col *= 1.0 - uScanStrength * (1.0 - line);
 
-    // контур из градиента альфы
+    // outline from the alpha gradient
     float gx = alphaAt(uv + vec2(uTexel.x * 3.0, 0.0)) - alphaAt(uv - vec2(uTexel.x * 3.0, 0.0));
     float gy = alphaAt(uv + vec2(0.0, uTexel.y * 3.0)) - alphaAt(uv - vec2(0.0, uTexel.y * 3.0));
     float edge = clamp(length(vec2(gx, gy)) * 1.5, 0.0, 1.0);
     col += uTint * edge * uRim;
 
-    // искры вверх (демон)
+    // sparks rising (demon)
     if (uSparks > 0.0) {
       vec2 g = vec2(uv.x * 40.0, uv.y * 22.0 - uTime * 3.0);
       vec2 cell = floor(g);
@@ -372,8 +372,8 @@ const fragment = /* glsl */ `
     float flick = 1.0 - uFlicker * 0.6 * vnoise(uTime * 9.0);
     float alpha = a * uOpacity * mix(1.0, flick, 0.6);
 
-    // Спереди — честная картинка. Чем сильнее растянута сетка и чем дальше вбок смотрит зритель,
-    // тем больше глитча и прозрачности: 2.5D-форма не держит бок, и это прикрывается подачей.
+    // From the front — the true picture. The more the grid is stretched and the further to the side the viewer looks,
+    // the more glitch and transparency: a 2.5D shape cannot hold up from the side, and the presentation covers that.
     if (uMode == 1) {
       float side = 1.0 - abs(dot(normalize(vNormalW), normalize(cameraPosition - vWorldPos)));
       float degrade = clamp(vStretch * (0.4 + 1.4 * side) + smoothstep(0.55, 0.97, side) * 0.45, 0.0, 1.0);
@@ -425,7 +425,7 @@ export function createHologramMaterial(texture: THREE.Texture, source: SourceKin
       uFlicker: { value: 0 }, uGlitch: { value: 0 }, uRim: { value: 0 }, uChroma: { value: 0 }, uNoise: { value: 0 }, uSparks: { value: 0 },
     },
   })
-  attachContact(material) // по умолчанию: касание включается само, когда есть карта глубины (AR) или пробник
+  attachContact(material) // by default: contact turns on by itself when there is a depth map (AR) or the probe
   return material
 }
 
@@ -455,14 +455,14 @@ export function setEffect(material: THREE.ShaderMaterial, effect: Effect) {
 }
 
 /**
- * Сырой кружок кадрируется так же, как воркер (pipeline.frameFilter): zoom 0 — весь кадр (вписать, поля),
- * 1 — заполнение (обрезать края), между — по степени.
+ * The raw circle clip is cropped the same way as in the worker (pipeline.frameFilter): zoom 0 — whole frame (fit, margins),
+ * 1 — fill (crop the edges), in between — by a power curve.
  */
 export function setRawCrop(material: THREE.ShaderMaterial, videoW: number, videoH: number, zoom = 0) {
   const contain = Math.min(TILE_WIDTH / videoW, TILE_HEIGHT / videoH)
   const cover = Math.max(TILE_WIDTH / videoW, TILE_HEIGHT / videoH)
   const s = contain * (cover / contain) ** Math.min(1, Math.max(0, zoom))
-  const sx = TILE_WIDTH / (videoW * s), sy = TILE_HEIGHT / (videoH * s) // доля видео на ширину/высоту тайла
+  const sx = TILE_WIDTH / (videoW * s), sy = TILE_HEIGHT / (videoH * s) // fraction of the video per tile width/height
   ;(material.uniforms.uCrop.value as THREE.Vector4).set(sx, sy, 0.5 - sx / 2, 0.5 - sy / 2)
 }
 

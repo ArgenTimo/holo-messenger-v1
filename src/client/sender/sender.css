@@ -43,19 +43,19 @@
 .quality-title { margin: 0; color: var(--muted); font-size: 13px; }
 .quality button { display: grid; gap: 2px; padding: 8px 10px; border-radius: 14px; }
 .quality button small { color: var(--muted); font-size: 11px; }
-/* что вырезать: пять коротких кнопок — в два ряда на узком экране */
+/* what to cut out: five short buttons — two rows on a narrow screen */
 .subject { width: 100%; display: grid; gap: 8px; }
 .subject .row > button { flex: 1 1 28%; min-height: 40px; padding: 8px 10px; font-size: 14px; }
 .knobs-title { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .knob-value { color: var(--text); font-variant-numeric: tabular-nums; }
 .studio-fit .wide { grid-column: 1 / -1; }
-/* пауза превью — в углу, поверх обоих превью и полосы прогресса не закрывает */
+/* preview pause — in the corner, above both previews, without covering the progress bar */
 .preview-pause { position: absolute; left: 8px; bottom: 8px; z-index: 3; width: 44px; height: 44px; padding: 0; border-radius: 50%;
   border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.55); color: #fff; font-size: 18px; line-height: 1; }
-/* прямые кнопки мессенджеров (ссылки в виде кнопок) */
+/* direct messenger buttons (links styled as buttons) */
 a.button { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 0; min-height: 48px; padding: 12px 20px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--fill); color: var(--text); text-decoration: none; }
-/* одна строка «что это» на первом экране; при записи и после — убирается */
+/* a one-line "what is this" on the first screen; hidden while recording and after */
 .pitch { margin: -8px 0 0; color: var(--muted); font-size: 15px; text-align: center; max-width: 340px; }
 body:not([data-state="ready"]) .pitch { display: none; }
 .field input[type=text], .field input:not([type]) { font: inherit; color: var(--text); background: var(--fill); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }

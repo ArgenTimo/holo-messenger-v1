@@ -1,4 +1,4 @@
-import { inApp, toApp } from '../net' // первым: заголовок для ngrok на всех запросах
+import { inApp, toApp } from '../net' // first: the ngrok header on every request
 import { CircleRecorder, MIN_S, MAX_S, openCamera, NoAudioError, type Recording } from './recorder'
 import { DEFAULT_EFFECT, NEUTRAL_KNOBS, applyKnobs, isEffectId, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { setupStudio, type Studio } from './studio'
@@ -17,8 +17,8 @@ initTheme()
 applyDom()
 mountPrefs(document.getElementById('prefs')!)
 
-/** Причина отказа сервера — на языке человека: по коду, иначе как прислал сервер */
-/** fetch без сети падает TypeError («Failed to fetch», «Load failed» у Safari) — человеку нужен не он */
+/** Why the server refused — in the person's language: by code, otherwise as the server sent it */
+/** fetch without a network throws TypeError ("Failed to fetch", "Load failed" in Safari) — not what a person needs to see */
 const isNetworkError = (e: unknown) => e instanceof TypeError || !navigator.onLine
 
 function reasonText(body: { reason_code?: string; reason?: string; code?: string; errors?: string[]; error?: string; retry_after_s?: number }, status?: number): string {
@@ -32,15 +32,15 @@ const REASONS: Record<string, true> = Object.fromEntries(['no_audio', 'not_video
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
-// Студия помнит выбор между заходами (на этом устройстве): эффект, форма, срок ссылки, качество.
-// Режим не помнится — «объёмный» запускал бы пересчёт на GPU на каждую новую запись; «Ультра» — тоже (до получаса).
+// The studio remembers choices between visits (on this device): effect, shape, link lifetime, quality.
+// Mode is not remembered — "volumetric" would start GPU recomputation for every new recording; same for "Ultra" (up to half an hour).
 const STUDIO_PREFS = 'holo.studio'
 const saved: { effect?: string; shape?: string; lifetime?: string; quality?: string; subject?: string } = (() => {
   try { return JSON.parse(localStorage.getItem(STUDIO_PREFS) ?? '{}') ?? {} } catch { return {} }
 })()
 const remember = (patch: typeof saved) => {
   Object.assign(saved, patch)
-  try { localStorage.setItem(STUDIO_PREFS, JSON.stringify(saved)) } catch { /* приватный режим — не запомним */ }
+  try { localStorage.setItem(STUDIO_PREFS, JSON.stringify(saved)) } catch { /* private mode — not remembered */ }
 }
 const LIFETIMES = ['days_7', 'days_30', 'once']
 
@@ -53,19 +53,19 @@ const state = {
   knobs: { ...NEUTRAL_KNOBS } as StudioKnobs,
   shape: 'silhouette' as Shape,
   shapeView: { ...DEFAULT_SHAPE_VIEW } as ShapeView,
-  /** кадр: 0 — весь (по умолчанию), 1 — заполнение */
+  /** framing: 0 — full frame (default), 1 — fill */
   frameZoom: 0,
-  /** Черновики на сервере для текущей записи — по режиму. Готовый черновик и уходит при отправке */
-  /** ключ — режим, у объёмного ещё и качество: каждый пересчёт помнится */
+  /** Server drafts for the current recording — per mode. The finished draft is what gets sent */
+  /** key — mode, plus quality for volumetric: every recomputation is remembered */
   drafts: {} as Record<string, Draft>,
   quality: (isQuality(saved.quality) && !QUALITY[saved.quality].ultra ? saved.quality : 'standard') as Quality,
-  /** что вырезать (shared/subject.ts): помнится — «голова» для калибровки, «предмет» для товаров */
+  /** what to cut out (shared/subject.ts): remembered — "head" for calibration, "object" for products */
   subject: (isSubject(saved.subject) ? saved.subject : DEFAULT_SUBJECT) as Subject,
 }
 type Mode = 'flat' | 'volumetric'
 interface Draft { mode: Mode; quality: Quality; blob: Blob; id?: string; status: 'uploading' | 'processing' | 'ready' | 'failed'; reason?: string; atlasUrl?: string; manifest?: Manifest }
 let studio: Studio | undefined
-// Настоящая сегментация на сервере → плоский результат — силуэт, а не круг. Превью тогда тоже с сервера.
+// Real segmentation on the server → the flat result is a silhouette, not a circle. The preview then comes from the server too.
 const health = fetch('/api/v1/health').then((r) => r.json()).catch(() => ({})) as Promise<{ segmentation?: string; gpu?: boolean | string; qualities?: Quality[] }>
 const serverSegments = health.then((h) => !!h.segmentation && h.segmentation !== 'box')
 const draftKey = (mode: Mode, quality: Quality = state.quality, zoom = state.frameZoom, subject = state.subject) => `${mode === 'volumetric' ? `volumetric:${quality}` : 'flat'}:${zoom}:${subject}`
@@ -78,7 +78,7 @@ function show(id: 'record' | 'studio' | 'sent') {
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-// ---------------- запись ----------------
+// ---------------- recording ----------------
 const live = $<HTMLVideoElement>('live')
 const recorded = $<HTMLVideoElement>('recorded')
 const circle = $('circle')
@@ -114,7 +114,7 @@ async function startRecording() {
   }
   circle.classList.add('recording')
   setText(btnRecord, 'rec.stop')
-  navigator.vibrate?.(30) // отклик: запись пошла
+  navigator.vibrate?.(30) // feedback: recording started
   $<HTMLButtonElement>('btn-flip').disabled = true
   document.body.dataset.state = 'recording'
 }
@@ -144,16 +144,16 @@ async function stopRecording() {
 }
 
 btnRecord.onclick = () => (recorder.recording ? stopRecording() : startRecording())
-// пробел на компьютере — записать/стоп, пока на экране записи (на кнопке и в поле пробел делает своё)
+// Space on a computer — record/stop while on the recording screen (on a button or input Space does its own thing)
 addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || e.repeat || $('screen-record').hidden) return
-  if (!['ready', 'recording'].includes(document.body.dataset.state ?? '')) return // записано — пробел ничего не перезаписывает
+  if (!['ready', 'recording'].includes(document.body.dataset.state ?? '')) return // recorded — Space does not re-record anything
   if ((e.target as HTMLElement).closest?.('button, a, input, select, textarea')) return
   e.preventDefault()
   btnRecord.click()
 })
 
-// ответ на голограмму (кнопка «Записать ответ» у получателя): так и называется, и текст «поделиться» — про ответ
+// a reply to a hologram (the recipient's "Record a reply" button): titled as such, and the share text is about a reply
 const isReply = new URLSearchParams(location.search).has('reply')
 if (isReply) setText(document.querySelector('#screen-record h1')!, 'rec.replyTitle')
 const shareText = () => t(isReply ? 'share.replyText' : 'share.text')
@@ -166,7 +166,7 @@ $('btn-flip').onclick = async () => {
 }
 
 $('btn-rerecord').onclick = () => {
-  // Перезапись без ограничений: предыдущая просто выбрасывается (docs/04)
+  // Re-recording without limits: the previous one is simply discarded (docs/04)
   if (recorded.src) URL.revokeObjectURL(recorded.src)
   recorded.pause(); recorded.removeAttribute('src'); recorded.hidden = true
   state.recording = undefined
@@ -181,7 +181,7 @@ $('btn-rerecord').onclick = () => {
   document.body.dataset.state = 'ready'
 }
 
-// Пауза превью — одна кнопка на оба превью (плоское и объёмное): видео и звук стоят, эффект живёт
+// Preview pause — one button for both previews (flat and volumetric): video and sound stop, the effect keeps animating
 let previewPaused = false
 function setPreviewPaused(p: boolean) {
   previewPaused = p
@@ -198,7 +198,7 @@ $('btn-next').onclick = () => {
   recorded.pause()
   show('studio')
   studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs; remember({ effect: id }); volume?.setEffect(currentEffect()) }, state.effectId)
-  setPreviewPaused(false) // в студию — всегда с движением
+  setPreviewPaused(false) // entering the studio — always in motion
   studio.setSource(state.recording.blob, state.facing === 'user')
   studio.setHeight(Number($<HTMLInputElement>('height').value))
   studio.setShape(state.shape)
@@ -206,7 +206,7 @@ $('btn-next').onclick = () => {
   studio.setFrameZoom(state.frameZoom)
 }
 
-// ---------------- режим, эффект, отправка ----------------
+// ---------------- mode, effect, sending ----------------
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
   b.onclick = () => {
     state.mode = b.dataset.mode as 'flat' | 'volumetric'
@@ -218,7 +218,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
   }
 }
 
-// ---------------- форма плоского сообщения ----------------
+// ---------------- shape of a flat message ----------------
 function selectShape(shape: Shape) {
   state.shape = shape
   remember({ shape })
@@ -230,10 +230,10 @@ function selectShape(shape: Shape) {
   studio?.setShape(shape)
   if (state.mode === 'flat') volume?.setShape(shape)
   setShapeView(state.shapeView)
-  if (state.recording) void showMode() // форма — сразу 2D-превью; силуэт — черновик с сервера
+  if (state.recording) void showMode() // shape — immediate 2D preview; silhouette — a draft from the server
 }
 
-// ---------------- подгонка видео внутри формы ----------------
+// ---------------- fitting the video inside the shape ----------------
 function setShapeView(v: ShapeView) {
   state.shapeView = clampShapeView(state.shape, v)
   studio?.setShapeView(state.shapeView)
@@ -248,7 +248,7 @@ function setShapeView(v: ShapeView) {
 $<HTMLInputElement>('shape-zoom').oninput = (e) => setShapeView({ ...state.shapeView, zoom: Number((e.target as HTMLInputElement).value) })
 
 {
-  // Перетаскивание видео под формой (как аватарку) и щипок — масштаб
+  // Drag the video under the shape (like an avatar) and pinch to zoom
   const el = $('preview')
   const pts = new Map<number, { x: number; y: number }>()
   let start: { view: ShapeView; x: number; y: number; dist: number } | null = null
@@ -263,7 +263,7 @@ $<HTMLInputElement>('shape-zoom').oninput = (e) => setShapeView({ ...state.shape
     const r = el.getBoundingClientRect()
     const c = center()
     const zoom = start.dist > 0 && pts.size > 1 ? start.view.zoom * (dist() / start.dist) : start.view.zoom
-    // видео едет за пальцем: сдвиг в долях кадра, y — вверх
+    // the video follows the finger: offset in frame fractions, y — up
     setShapeView({ x: start.view.x + (c.x - start.x) / r.width / zoom, y: start.view.y - (c.y - start.y) / r.height / zoom, zoom })
   })
   const up = (e: PointerEvent) => { pts.delete(e.pointerId); restart() }
@@ -280,7 +280,7 @@ for (const s of SHAPES) {
 }
 selectShape(isShape(saved.shape) ? saved.shape : 'silhouette')
 
-// ---------------- что вырезать ----------------
+// ---------------- what to cut out ----------------
 for (const sub of SUBJECTS) {
   const b = document.createElement('button')
   b.dataset.subject = sub
@@ -301,7 +301,7 @@ function renderSubject() {
 }
 renderSubject()
 
-// ---------------- качество объёма (эксперимент) ----------------
+// ---------------- volume quality (experimental) ----------------
 const minutes = (q: Quality) => num(QUALITY[q].minutes, Number.isInteger(QUALITY[q].minutes) ? 0 : 1)
 for (const q of QUALITIES) {
   const b = document.createElement('button')
@@ -309,7 +309,7 @@ for (const q of QUALITIES) {
   b.setAttribute('role', 'radio')
   const label = document.createElement('span'), hint = document.createElement('small')
   setText(label, `quality.${q}` as I18nKey)
-  // «Ультра» — время зависит от длины ролика: «до 30 мин», а не «≈»
+  // "Ultra" — time depends on the clip length: "up to 30 min", not "≈"
   if (QUALITY[q].upToMinutes) setText(hint, 'quality.upTo', { m: num(QUALITY[q].upToMinutes!) })
   else setText(hint, 'quality.minutes', { m: minutes(q) })
   b.append(label, hint)
@@ -324,7 +324,7 @@ async function renderQuality() {
     const on = q === state.quality
     b.classList.toggle('selected', on)
     b.setAttribute('aria-checked', String(on))
-    // выше обычного — только с видеокартой и скачанными весами
+    // above standard — only with a GPU and downloaded weights
     b.disabled = q !== 'standard' && (!gpuOk || !(h.qualities ?? ['standard']).includes(q))
   }
   if (!gpuOk) setText($('quality-hint'), 'quality.noGpu')
@@ -334,7 +334,7 @@ async function renderQuality() {
 }
 void renderQuality()
 
-// ---------------- черновик на сервере: прогресс и готовый результат в 3D ----------------
+// ---------------- server draft: progress and the finished result in 3D ----------------
 const DRAFT_TEXT: Record<Mode, { title: I18nKey; failed: I18nKey }> = {
   flat: { title: 'draft.flat.title', failed: 'draft.flat.failed' },
   volumetric: { title: 'draft.volumetric.title', failed: 'draft.volumetric.failed' },
@@ -342,13 +342,13 @@ const DRAFT_TEXT: Record<Mode, { title: I18nKey; failed: I18nKey }> = {
 
 async function showMode() {
   const mode = state.mode
-  // форме сегментация не нужна — сразу точное 2D-превью; силуэт плоского с настоящими моделями — с сервера
+  // a shape needs no segmentation — an exact 2D preview right away; a flat silhouette with real models comes from the server
   const useDraft = mode === 'volumetric' || (state.shape === 'silhouette' && (await serverSegments))
   if (mode !== state.mode) return
   $('preview').hidden = useDraft
   $('volume-preview').hidden = !useDraft
   $('preview-note').hidden = mode !== 'volumetric'
-  $('shapes').hidden = mode !== 'flat' // форма — только у плоского
+  $('shapes').hidden = mode !== 'flat' // shape — flat only
   $('quality').hidden = mode !== 'volumetric'
   setShapeView(state.shapeView)
   $('volume-progress').hidden = true
@@ -367,15 +367,15 @@ async function showMode() {
   await buildDraft(rec, mode)
 }
 
-/** Готовый черновик в 3D — с текущими эффектом, размером и подъёмом из студии */
+/** The finished draft in 3D — with the studio's current effect, size and lift */
 function showDraft(d: Draft) {
   const h = Number($<HTMLInputElement>('height').value)
   volume!.show({ ...d.manifest!, effect: currentEffect(), shape: d.mode === 'flat' ? state.shape : 'silhouette', geometry: { ...d.manifest!.geometry, world_height_m: h, lift_m: Number($<HTMLInputElement>('lift').value) } }, d.atlasUrl!)
 }
 
-/** Прогресс черновика: текст — ключ с подстановками, либо готовая строка (ошибка с причиной от сервера) */
+/** Draft progress: the text is a key with substitutions, or a ready string (an error with the server's reason) */
 function draftProgress(mode: Mode, p: number, key: I18nKey | { raw: string }, vars?: Record<string, string | number>) {
-  if (state.mode !== mode) return // прогресс другого режима не перекрывает текущий вид
+  if (state.mode !== mode) return // another mode's progress does not cover the current view
   $('volume-progress').hidden = false
   setText($('vp-title'), DRAFT_TEXT[mode].title)
   $('volume-bar').style.width = `${Math.round(p * 100)}%`
@@ -392,15 +392,15 @@ async function buildDraft(rec: Recording, mode: Mode) {
   const subject = state.subject
   const key = draftKey(mode, quality, zoom, subject)
   const draft: Draft = { mode, quality, blob: rec.blob, status: 'uploading' }
-  // Очередь на сервере одна: недостроенные черновики, которые уже не смотрят, отменяем — выбранный не ждёт их.
-  // Готовые остаются: назад к ним — без пересчёта.
+  // The server has one queue: unfinished drafts nobody is looking at are cancelled — the chosen one does not wait for them.
+  // Finished ones stay: going back to them needs no recomputation.
   for (const [k, d] of Object.entries(state.drafts)) {
     if (d.status !== 'uploading' && d.status !== 'processing') continue
     delete state.drafts[k]
-    if (d.id) cancelDraft(d.id) // ещё грузится — отменит сам, когда получит id (stale)
+    if (d.id) cancelDraft(d.id) // still uploading — it cancels itself once it gets an id (stale)
   }
   state.drafts[key] = draft
-  // «устарел» — перезаписали, или человек уже смотрит другой режим/качество (прогресс этого не показываем)
+  // "stale" — re-recorded, or the person is already looking at another mode/quality (its progress is not shown)
   const stale = () => state.drafts[key] !== draft
   const current = () => draftKey(state.mode) === key
   if (current()) draftProgress(mode, 0.03, 'draft.uploading')
@@ -450,7 +450,7 @@ height.oninput = () => {
   studio?.setHeight(Number(height.value))
   volume?.setHeight(Number(height.value))
 }
-// кадр: превью формы — сразу; черновики (объём, силуэт) — пересчёт, когда палец отпущен
+// framing: the shape preview updates at once; drafts (volume, silhouette) recompute when the finger is released
 const frameZoomEl = $<HTMLInputElement>('frame-zoom')
 const frameLabel = (z: number) => (z <= 0.02 ? setText($('frame-label'), 'studio.frameWhole') : z >= 0.98 ? setText($('frame-label'), 'studio.frameFill') : setText($('frame-label'), 'studio.framePct', { p: Math.round(z * 100) }))
 frameLabel(0)
@@ -464,7 +464,7 @@ frameZoomEl.onchange = () => { if (state.recording) void showMode() }
 const lift = $<HTMLInputElement>('lift')
 const liftLabel = () => setText($('lift-label'), 'studio.cm', { v: num(Math.round(Number(lift.value) * 100)) })
 liftLabel()
-// число в подписи — по правилам языка (0,42 / 0.42): при смене языка — заново
+// the number in the label follows the language's rules (0,42 / 0.42): redone on a language change
 onLang(() => { heightLabel(); liftLabel(); setRaw($('shape-zoom-label'), `${num(state.shapeView.zoom, 1)}×`) })
 lift.oninput = () => {
   liftLabel()
@@ -484,7 +484,7 @@ $('btn-send').onclick = async () => {
   $('send-error').textContent = ''
   const form = new FormData()
   const draft = state.drafts[draftKey(state.mode)]
-  // черновик уже строится или готов — отправляем его же, без повторной загрузки и обработки
+  // the draft is already building or ready — send it, without uploading and processing again
   if (draft?.id && draft.blob === rec.blob && draft.status !== 'failed') form.append('preview_id', draft.id)
   else {
     if (state.mode === 'volumetric' && state.quality !== 'standard') form.append('quality', state.quality)
@@ -496,7 +496,7 @@ $('btn-send').onclick = async () => {
   form.append('effect_id', state.effectId)
   form.append('effect', JSON.stringify(applyKnobs(state.effectId, state.knobs)))
   form.append('lifetime', $<HTMLSelectElement>('lifetime').value)
-  form.append('lang', lang()) // карточка ссылки в мессенджере — на языке отправителя
+  form.append('lang', lang()) // the link card in messengers — in the sender's language
   const name = $<HTMLInputElement>('sender-name').value.trim()
   if (name) form.append('sender_name', name)
   form.append('height_m', height.value)
@@ -537,10 +537,10 @@ function showLink(url: string, qrUrl: string) {
   $('link-box').hidden = false
   $('link-hint').hidden = false
   const qr = $<HTMLImageElement>('qr')
-  // через fetch, а не <img src>: картинке не добавить заголовок для ngrok
+  // via fetch, not <img src>: an image cannot carry the ngrok header
   void fetch(qrUrl).then((r) => r.blob()).then((b) => { qr.src = URL.createObjectURL(b) }).catch(() => { qr.src = qrUrl })
   qr.hidden = false
-  // готовый текст на языке отправителя: голую ссылку в чате открывают реже
+  // ready-made text in the sender's language: a bare link in a chat gets opened less often
   if ('share' in navigator) $('btn-share').hidden = false
   else {
     const text = shareText()
@@ -552,7 +552,7 @@ function showLink(url: string, qrUrl: string) {
 }
 
 async function pollStatus(id: string) {
-  // 2 с, после минуты — замедление до 10 с (docs/08)
+  // 2 s, after a minute — slowing down to 10 s (docs/08)
   const t0 = Date.now()
   let delay = 2000
   for (;;) {
@@ -574,7 +574,7 @@ $('btn-copy').onclick = async () => {
   const input = $<HTMLInputElement>('link')
   let ok = false
   try { await navigator.clipboard.writeText(input.value); ok = true }
-  catch { input.select(); ok = document.execCommand('copy') } // нет доступа к буферу — старый способ; подтверждение то же
+  catch { input.select(); ok = document.execCommand('copy') } // no clipboard access — the old way; same confirmation
   if (!ok) return
   setText($('btn-copy'), 'sent.copied')
   setTimeout(() => setText($('btn-copy'), 'sent.copy'), 2000)
@@ -582,21 +582,21 @@ $('btn-copy').onclick = async () => {
 $('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), text: shareText(), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
 $('btn-new').onclick = () => { location.href = '/' }
 
-// срок ссылки — тоже запоминается
+// link lifetime — remembered too
 {
   const el = $<HTMLSelectElement>('lifetime')
   if (saved.lifetime && LIFETIMES.includes(saved.lifetime)) el.value = saved.lifetime
   el.onchange = () => remember({ lifetime: el.value })
 }
 
-// имя отправителя — запоминается на этом устройстве (localStorage может быть недоступен — тогда просто не запомним)
+// sender name — remembered on this device (localStorage may be unavailable — then simply not remembered)
 {
   const el = $<HTMLInputElement>('sender-name')
-  try { el.value = localStorage.getItem('holo.name') ?? '' } catch { /* приватный режим */ }
-  el.oninput = () => { try { localStorage.setItem('holo.name', el.value.trim()) } catch { /* не беда */ } }
+  try { el.value = localStorage.getItem('holo.name') ?? '' } catch { /* private mode */ }
+  el.oninput = () => { try { localStorage.setItem('holo.name', el.value.trim()) } catch { /* no harm */ } }
 }
 
-// В эмуляторе приложения (docs/mobile/08): замок на том, чего у аккаунта нет. Только подсказка — закрывает сервер (402)
+// In the app emulator (docs/mobile/08): a lock on what the account does not have. Only a hint — the server enforces it (402)
 if (inApp) {
   void fetch('/api/v2/me/entitlements').then((r) => r.json()).then(async (mine: { features?: string[] }) => {
     const cat = await (await fetch('/api/v2/catalog')).json() as { products: { features: string[] }[]; enforced?: boolean }
@@ -614,6 +614,6 @@ if (inApp) {
 document.body.dataset.state = 'ready'
 show('record')
 
-// Проверка C2 (tests/e2e/studio.e2e.ts): полосы развёртки в мировых координатах
+// Check C2 (tests/e2e/studio.e2e.ts): scanlines in world coordinates
 ;((window as any).__holo ??= {}).scanlineProbe = scanlineProbe
-;((window as any).__holo ??= {}).voiceFx = voiceFx // проверка ресинтеза голоса (tests/e2e/voice.e2e.ts)
+;((window as any).__holo ??= {}).voiceFx = voiceFx // voice resynthesis check (tests/e2e/voice.e2e.ts)

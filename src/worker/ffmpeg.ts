@@ -3,11 +3,11 @@ import { spawn } from 'node:child_process'
 export interface RunOptions {
   onProgress?: (seconds: number) => void
   signal?: AbortSignal
-  /** Предел накопленного stdout; при превышении процесс убивается. По умолчанию 4 МБ. */
+  /** Limit on accumulated stdout; the process is killed when exceeded. 4 MB by default. */
   maxOutputBytes?: number
 }
 
-/** Запуск ffmpeg/ffprobe. Ошибка — с хвостом stderr, без стектрейса наружу. */
+/** Runs ffmpeg/ffprobe. Errors carry the stderr tail, never a stack trace. */
 export function run(cmd: 'ffmpeg' | 'ffprobe', args: string[], opts: RunOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const full = cmd === 'ffmpeg' ? ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...(opts.onProgress ? ['-progress', 'pipe:1'] : []), ...args] : args
@@ -19,7 +19,7 @@ export function run(cmd: 'ffmpeg' | 'ffprobe', args: string[], opts: RunOptions 
     p.stdout.on('data', (d: Buffer) => {
       const s = d.toString()
       if (out.length + s.length > limit) { overflow = true; p.kill('SIGKILL'); return }
-      if (opts.onProgress) out = out.slice(-4096) // для прогресса нужен только хвост
+      if (opts.onProgress) out = out.slice(-4096) // progress needs only the tail
       out += s
       if (opts.onProgress) {
         const m = [...s.matchAll(/out_time_us=(\d+)/g)].pop()
@@ -29,9 +29,9 @@ export function run(cmd: 'ffmpeg' | 'ffprobe', args: string[], opts: RunOptions 
     p.stderr.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-8192) })
     p.on('error', reject)
     p.on('close', (code, sig) => {
-      if (overflow) reject(new Error(`${cmd}: вывод больше ${limit} байт, процесс остановлен`))
+      if (overflow) reject(new Error(`${cmd}: output exceeded ${limit} bytes, process stopped`))
       else if (code === 0) resolve(out)
-      else reject(new Error(`${cmd} завершился ${sig ? `сигналом ${sig}` : `с кодом ${code}`}: ${err.trim().split('\n').slice(-3).join(' | ')}`))
+      else reject(new Error(`${cmd} exited ${sig ? `with signal ${sig}` : `with code ${code}`}: ${err.trim().split('\n').slice(-3).join(' | ')}`))
     })
   })
 }
@@ -46,7 +46,7 @@ export interface ProbeInfo {
 
 export const probe = (path: string) => probeArgs([path])
 
-/** ffprobe с произвольными аргументами входа (например, явный демуксер для недоверенного файла). */
+/** ffprobe with arbitrary input arguments (e.g. an explicit demuxer for an untrusted file). */
 export async function probeArgs(input: string[], opts: RunOptions = {}): Promise<ProbeInfo> {
   const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...input], opts))
   const v = json.streams?.find((s: any) => s.codec_type === 'video')
@@ -62,12 +62,12 @@ export async function probeArgs(input: string[], opts: RunOptions = {}): Promise
 }
 
 /**
- * Длительность, которой можно верить. MediaRecorder в Chrome пишет WebM без длительности в заголовке
- * (ffprobe отдаёт 0 или N/A) — тогда считаем по последней метке времени пакетов. Только демуксинг, без декодирования.
+ * A duration that can be trusted. Chrome's MediaRecorder writes WebM without a duration in the header
+ * (ffprobe returns 0 or N/A), so it is computed from the last packet timestamp. Demuxing only, no decoding.
  */
 export async function measureDuration(input: string[], info: ProbeInfo, opts: RunOptions = {}): Promise<number> {
   if (Number.isFinite(info.duration) && info.duration > 0) return info.duration
-  // только первая звуковая дорожка: ~50 пакетов в секунду, 30 с — пара тысяч строк. Больше — значит файл не тот.
+  // first audio stream only: ~50 packets per second, 30 s is a couple thousand lines. More means the file is wrong.
   const out = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', ...input], { maxOutputBytes: 256 * 1024, ...opts })
   let end = 0
   for (const line of out.split('\n')) {

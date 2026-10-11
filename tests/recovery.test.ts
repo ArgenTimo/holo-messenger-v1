@@ -5,14 +5,14 @@ import { Store, type MessageRecord } from '../src/server/store'
 import { startServer, getJson, waitStatus, type RunningServer } from './helpers/server'
 import { PRESETS } from '../src/shared/effects'
 
-// Сбой машины посреди обработки (2026-10-09, несколько раз за день). Исходник на диске остаётся —
-// отправленное сообщение доделывается после перезапуска, а не «запишите ещё раз». Один раз: если обработка
-// сама роняет машину, бесконечного круга перезапусков не будет. Черновик студии не доделывается — человек ушёл.
-describe('после сбоя сервера', () => {
+// The machine crashed mid-processing (2026-10-09, several times a day). The source stays on disk —
+// a sent message is finished after the restart instead of "record it again". Only once: if processing itself
+// crashes the machine, there is no endless restart loop. A studio draft is not finished — the person has left.
+describe('after a server crash', () => {
   let s: RunningServer
   afterEach(async () => { await s?.stop() })
 
-  it('отправленное — обрабатывается заново; черновик и повторно прерванное — «прервалась», исходник удалён', async () => {
+  it('a sent message is processed again; a draft and a twice-interrupted one become "interrupted", source removed', async () => {
     const root = mkdtempSync(join('tests', '.tmp-recover-'))
     const store = new Store(root)
     const mk = (id: string, over: Partial<MessageRecord>) => {
@@ -20,9 +20,9 @@ describe('после сбоя сервера', () => {
         effect: { id: 'clean', params: PRESETS.clean }, lifetime: 'days_7', height_m: 0.42, created_at: new Date().toISOString(), views: 0, ...over })
       copyFileSync('fixtures/short.webm', store.sourcePath(id))
     }
-    mk('m_00000000000000a1', {})                                  // отправленное, прервано впервые
-    mk('m_00000000000000a2', { published: false })                // черновик
-    mk('m_00000000000000a3', { recovered: 1 })                    // уже перезапускали — второй раз не будем
+    mk('m_00000000000000a1', {})                                  // sent, interrupted for the first time
+    mk('m_00000000000000a2', { published: false })                // draft
+    mk('m_00000000000000a3', { recovered: 1 })                    // already restarted once — not a second time
     s = await startServer({ HOLO_STORAGE: root })
 
     const a1 = await waitStatus(s.base, 'm_00000000000000a1', (j) => j.status === 'ready' || j.status === 'failed', 60000)
@@ -33,7 +33,7 @@ describe('после сбоя сервера', () => {
       const st = (await getJson(`${s.base}/api/v1/messages/${id}/status`)).json
       expect(st.status, id).toBe('failed')
       expect(st.reason_code, id).toBe('interrupted')
-      expect(existsSync(store.sourcePath(id)), `${id}: исходник`).toBe(false)
+      expect(existsSync(store.sourcePath(id)), `${id}: source`).toBe(false)
     }
   }, 90000)
 })

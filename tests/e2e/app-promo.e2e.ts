@@ -6,12 +6,12 @@ import { startServer, postForm, waitStatus, type RunningServer } from '../helper
 import { PRESETS } from '../../src/shared/effects'
 import { launch, phoneContext } from './browser'
 
-// Веб-просмотрщик и приложение (docs/mobile/05): пока магазинов нет — ни слова; есть — ссылки на свой магазин,
-// на Android ещё «Открыть в приложении» (intent с откатом в магазин).
+// Web viewer and the app (docs/mobile/05): no stores configured — not a word; configured — links to the right store,
+// and on Android also "Open in the app" (an intent that falls back to the store).
 const IOS_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1'
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36'
 
-describe('приложение на веб-просмотрщике', () => {
+describe('the app on the web viewer', () => {
   let browser: Browser
   beforeAll(async () => {
     if (!process.env.SKIP_BUILD) execSync('npm run build', { stdio: 'ignore' })
@@ -28,12 +28,12 @@ describe('приложение на веб-просмотрщике', () => {
     return page
   }
 
-  it('магазинов нет — блока нет', async () => {
+  it('no stores — no block', async () => {
     const s = await startServer()
     try { expect(await (await open(s, ANDROID_UA)).isVisible('#app-promo')).toBe(false) } finally { await s.stop() }
   }, 60000)
 
-  it('iPhone — App Store; Android — Google Play и «Открыть в приложении» с откатом в магазин', async () => {
+  it('iPhone — App Store; Android — Google Play and "Open in the app" falling back to the store', async () => {
     const s = await startServer({ HOLO_APP_IOS_ID: '1234567890', HOLO_APP_IOS_URL: 'https://apps.apple.com/app/id1234567890',
       HOLO_APP_ANDROID_PACKAGE: 'app.holo.messenger', HOLO_APP_ANDROID_URL: 'https://play.google.com/store/apps/details?id=app.holo.messenger' })
     try {

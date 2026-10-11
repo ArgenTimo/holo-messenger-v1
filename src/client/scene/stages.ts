@@ -1,21 +1,21 @@
-// Сцены появления: на чём стоит сообщение и как оно появляется — своё у каждого эффекта (EFFECT_STAGE).
-//   coin      — монетка-проектор, конус, лучи (голограмма)
-//   pentagram — огненная пентаграмма прорисовывается на полу, фигура поднимается из неё (огонь)
-//   mist      — клубящийся туман у пола (призрак, пепел)
-//   frost     — снежинка в ледяном круге (лёд)
-//   tesla     — металлическое кольцо с катушкой, к фигуре бьют молнии (электричество)
-//   pedestal  — золотой диск (золото)
-//   grid      — светящаяся пиксельная платформа (цифра, VHS)
-// Всё рисуется шейдерами, без текстур. Ничего не поворачивается к зрителю (решение 3).
+// Reveal stages: what the message stands on and how it appears — each effect has its own (EFFECT_STAGE).
+//   coin      — projector coin, cone, rays (hologram)
+//   pentagram — a fiery pentagram is drawn on the floor, the figure rises out of it (fire)
+//   mist      — swirling mist at the floor (ghost, ash)
+//   frost     — a snowflake in an ice circle (ice)
+//   tesla     — a metal ring with a coil, lightning strikes the figure (electric)
+//   pedestal  — a golden disc (gold)
+//   grid      — a glowing pixel platform (digital, VHS)
+// Everything is drawn by shaders, no textures. Nothing turns toward the viewer (decision 3).
 import * as THREE from 'three'
 import type { Stage } from '../../shared/effects'
 
-/** Длительности вступления, с: сначала прорисовывается сцена, потом появляется фигура */
+/** Intro durations, s: first the stage is drawn, then the figure appears */
 export const INTRO = { stage: 1.3, reveal: 1.7 }
 
 export interface StageObject {
   group: THREE.Group
-  /** draw — доля прорисовки сцены 0..1 */
+  /** draw — how much of the stage is drawn, 0..1 */
   update(t: number, draw: number): void
 }
 
@@ -26,7 +26,7 @@ const GLOW_VS = /* glsl */ `
   void main() { vS = aS; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `
 
-/** Светящиеся линии по пути, прорисовываются по мере draw (aS — доля длины пути) */
+/** Glowing lines along a path, drawn as draw grows (aS — fraction of the path length) */
 function sigil(paths: THREE.Vector2[][], width: number, color: THREE.Color, y: number): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const pos: number[] = [], s: number[] = [], idx: number[] = []
   let total = 0
@@ -59,7 +59,7 @@ function sigil(paths: THREE.Vector2[][], width: number, color: THREE.Color, y: n
       uniform float uDraw; uniform vec3 uColor; uniform float uTime; varying float vS;
       void main() {
         if (vS > uDraw) discard;
-        float head = smoothstep(0.04, 0.0, uDraw - vS) * step(uDraw, 0.999); // яркая «голова» рисующей линии
+        float head = smoothstep(0.04, 0.0, uDraw - vS) * step(uDraw, 0.999); // bright "head" of the drawing line
         float flick = 0.8 + 0.2 * sin(uTime * 11.0 + vS * 40.0);
         gl_FragColor = vec4(uColor * (1.2 * flick + 2.5 * head), 1.0);
       }`,
@@ -69,7 +69,7 @@ function sigil(paths: THREE.Vector2[][], width: number, color: THREE.Color, y: n
   return mesh
 }
 
-/** Диск на полу с процедурным шейдером (туман, лёд, сетка, свечение) */
+/** A floor disc with a procedural shader (mist, ice, grid, glow) */
 function disc(radius: number, fragment: string, uniforms: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.AdditiveBlending) {
   const g = new THREE.CircleGeometry(radius, 64)
   g.rotateX(-Math.PI / 2)
@@ -85,7 +85,7 @@ function disc(radius: number, fragment: string, uniforms: Record<string, THREE.I
       float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise2(p); p *= 2.03; a *= 0.5; } return v; }
       ${fragment}`,
   })
-  // над полом на пару миллиметров и со сдвигом глубины: иначе диск «дерётся» с полом 3D-просмотра — звезда из лучей
+  // a couple of millimeters above the floor with a depth offset: otherwise the disc z-fights with the 3D view floor — a star of streaks
   m.polygonOffset = true
   m.polygonOffsetFactor = -2
   m.polygonOffsetUnits = -2
@@ -99,7 +99,7 @@ const circlePath = (r: number, n = 96, start = Math.PI / 2) =>
   Array.from({ length: n + 1 }, (_, i) => new THREE.Vector2(Math.cos(start + (i / n) * Math.PI * 2) * r, Math.sin(start + (i / n) * Math.PI * 2) * r))
 
 function pentagramPaths(r: number) {
-  // звезда одним росчерком: вершины через одну
+  // the star in one stroke: every other vertex
   const star = [0, 2, 4, 1, 3, 0].map((k) => { const a = Math.PI / 2 + (k * 2 * Math.PI) / 5; return new THREE.Vector2(Math.cos(a) * r * 0.92, Math.sin(a) * r * 0.92) })
   return [circlePath(r), star, circlePath(r * 0.82)]
 }
@@ -110,7 +110,7 @@ function snowflakePaths(r: number) {
     const a = (k * Math.PI) / 3
     const dir = new THREE.Vector2(Math.cos(a), Math.sin(a))
     paths.push([new THREE.Vector2(0, 0), dir.clone().multiplyScalar(r * 0.9)])
-    for (const f of [0.45, 0.68]) { // ветки
+    for (const f of [0.45, 0.68]) { // branches
       const p = dir.clone().multiplyScalar(r * f)
       for (const side of [-1, 1]) {
         const b = new THREE.Vector2(Math.cos(a + side * 0.6), Math.sin(a + side * 0.6)).multiplyScalar(r * 0.2)
@@ -121,11 +121,11 @@ function snowflakePaths(r: number) {
   return paths
 }
 
-/** Сцена эффекта. radius — радиус проектора из манифеста; tint/tint2 — цвета эффекта */
+/** Effect stage. radius — projector radius from the manifest; tint/tint2 — effect colors */
 export function createStage(stage: Stage, radius: number, tint: THREE.Color, tint2: THREE.Color): StageObject | null {
   const group = new THREE.Group()
   group.name = `stage-${stage}`
-  const R = radius * 2.2 // знаки на полу шире монетки
+  const R = radius * 2.2 // floor signs are wider than the coin
   const updates: ((t: number, draw: number) => void)[] = []
   const add = (o: THREE.Mesh, u = true) => {
     group.add(o)
@@ -135,7 +135,7 @@ export function createStage(stage: Stage, radius: number, tint: THREE.Color, tin
 
   if (stage === 'pentagram') {
     add(sigil(pentagramPaths(R), 0.0035, tint2.clone().multiplyScalar(1.1), 0.003))
-    // жар внутри круга
+    // heat inside the circle
     add(disc(R, `uniform vec3 uColor; void main(){ vec2 p = vUv - 0.5; float r = length(p) * 2.0;
       float n = fbm(p * 6.0 + vec2(0.0, -uTime * 0.6));
       gl_FragColor = vec4(uColor * (1.0 - r) * (0.25 + 0.5 * n) * uDraw, 1.0); }`, { uColor: { value: tint2.clone() } }))
@@ -178,7 +178,7 @@ export function createStage(stage: Stage, radius: number, tint: THREE.Color, tin
       float reveal = step(r, uDraw * 1.05);
       gl_FragColor = vec4(uColor * (line * 0.9 + cell * 0.35) * smoothstep(1.0, 0.7, r) * reveal, 1.0); }`, { uColor: { value: tint.clone() } }))
   } else {
-    return null // coin — монетка, конус и лучи собирает hologram-scene
+    return null // coin — hologram-scene builds the coin, cone and rays
   }
   return { group, update: (t, draw) => { for (const u of updates) u(t, draw) } }
 }

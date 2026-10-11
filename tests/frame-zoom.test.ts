@@ -7,9 +7,9 @@ import { processMessage } from '../src/worker/pipeline'
 import { PRESETS } from '../src/shared/effects'
 import { TILE_HEIGHT, TILE_WIDTH } from '../src/shared/manifest'
 
-// «Кадр»: 0 — весь кадр (ничего не обрезается, поля), 1 — заполнение (как было: края срезаются).
-// Горизонтальный источник: красная полоса у левого края, синяя у правого, зелёная середина.
-describe('кадр: весь или ближе', () => {
+// "Frame": 0 — full frame (nothing cropped, padding), 1 — fill (as before: the edges are cut off).
+// Horizontal source: a red stripe at the left edge, a blue one at the right, a green middle.
+describe('frame: full or closer', () => {
   let src: string
   beforeAll(async () => {
     mkdirSync('tests/.tmp', { recursive: true })
@@ -31,17 +31,17 @@ describe('кадр: весь или ближе', () => {
     return { at, w: png.width, h: png.height }
   }
 
-  it('весь кадр (0): обе полосы на месте, сверху и снизу — поля', async () => {
+  it('full frame (0): both stripes present, padding at the top and bottom', async () => {
     const t = await colorTile(0)
     const mid = Math.round(t.h / 2)
     const [lr, lg] = t.at(8, mid), [rr, , rb] = t.at(t.w - 8, mid)
-    expect(lr).toBeGreaterThan(150); expect(lg).toBeLessThan(90) // красная слева
-    expect(rb).toBeGreaterThan(150); expect(rr).toBeLessThan(90) // синяя справа
+    expect(lr).toBeGreaterThan(150); expect(lg).toBeLessThan(90) // red on the left
+    expect(rb).toBeGreaterThan(150); expect(rr).toBeLessThan(90) // blue on the right
     const top = t.at(t.w / 2, 10)
-    expect(top[0] + top[1] + top[2]).toBeLessThan(60) // поле
+    expect(top[0] + top[1] + top[2]).toBeLessThan(60) // padding
   }, 60000)
 
-  it('ближе (1): как было — только середина, без полей', async () => {
+  it('closer (1): as before — only the middle, no padding', async () => {
     const t = await colorTile(1)
     const mid = Math.round(t.h / 2)
     for (const x of [8, t.w - 8]) { const [r, g, b] = t.at(x, mid); expect(g).toBeGreaterThan(120); expect(r + b).toBeLessThan(120) }
@@ -49,7 +49,7 @@ describe('кадр: весь или ближе', () => {
     expect(top[1]).toBeGreaterThan(120)
   }, 60000)
 
-  it('по умолчанию — весь кадр', async () => {
+  it('the default is the full frame', async () => {
     const t = await colorTile(undefined)
     const [lr] = t.at(8, Math.round(t.h / 2))
     expect(lr).toBeGreaterThan(150)

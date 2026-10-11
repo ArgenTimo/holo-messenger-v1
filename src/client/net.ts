@@ -1,15 +1,15 @@
-// Бесплатный ngrok без куки «Visit Site» отвечает на запрос сам — страницей-предупреждением вместо наших данных.
-// На iPhone у знакомых до нас доходила только страница по ссылке (2026-10-09). Поэтому каждый запрос страницы
-// к своему серверу несёт заголовок, с которым ngrok пропускает без куки. Импортируется первым в обеих страницах.
+// Free ngrok without the "Visit Site" cookie answers requests itself — with a warning page instead of our data.
+// On friends' iPhones only the linked page reached us (2026-10-09). So every request from the page to its own
+// server carries the header that lets ngrok pass without the cookie. Imported first on both pages.
 export const NGROK_SKIP = { 'ngrok-skip-browser-warning': '1' }
 
-// Внутри эмулятора приложения (docs/mobile/08: /emu.html → /app.html → студия или просмотр с ?app=1) страница
-// ведёт себя как экран приложения: запросы к API — от аккаунта (права, автор), о событиях — сообщение «приложению».
+// Inside the app emulator (docs/mobile/08: /emu.html → /app.html → studio or viewer with ?app=1) the page acts
+// as an app screen: API requests go as the account (rights, authorship), events are posted to the "app".
 const appToken = (() => {
   try {
     const q = new URLSearchParams(location.search)
     if (q.get('app') !== '1' || window.parent === window) return null
-    // профиль — «телефон» эмулятора (у каждого свой аккаунт); пишет src/client/app/main.ts
+    // profile — an emulator "phone" (each has its own account); written by src/client/app/main.ts
     const profile = (q.get('profile') ?? 'a').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'a'
     const v = JSON.parse(localStorage.getItem(`holo.app.${profile}.token`) ?? 'null')
     return typeof v === 'string' ? v : null

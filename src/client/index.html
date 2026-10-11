@@ -1,20 +1,20 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <title data-i18n-title="meta.senderTitle">Голо-сообщение</title>
+  <title data-i18n-title="meta.senderTitle">Holo message</title>
   <meta name="theme-color" content="#07090d">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%235ec8ff%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./ui/base.css">
   <link rel="stylesheet" href="./sender/sender.css">
 </head>
 <body>
-  <!-- «страница дошла»: обычный встроенный скрипт, раньше основного. Если в журнале есть boot, а снимка нет —
-       основной скрипт на телефоне не запустился (iPhone у знакомых, 2026-10-09) -->
+  <!-- "page arrived": a plain inline script that runs before the main one. If the log has a boot entry but no snapshot,
+       the main script did not start on the phone (friends' iPhones, 2026-10-09) -->
   <script>
-    // тема — до первой отрисовки, иначе светлая мигнёт тёмной (выбор — ui/prefs.ts)
+    // theme before first paint, otherwise light flashes dark (the choice lives in ui/prefs.ts)
     try {
       var th = localStorage.getItem('holo.theme')
       if (th !== 'light' && th !== 'dark') th = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
@@ -32,11 +32,11 @@
     } catch (e) {}
   </script>
   <div class="prefs" id="prefs"></div>
-  <!-- 1. Запись: готов — пишет — записано (docs/04) -->
+  <!-- 1. Recording: ready — recording — recorded (docs/04) -->
   <section class="screen" id="screen-record">
-    <h1 data-i18n="rec.title">Голо-сообщение</h1>
-    <!-- новый человек (из ролика, по ссылке) сразу понимает, что это; во время записи не мешает -->
-    <p class="pitch" id="record-pitch" data-i18n="rec.pitch">Запишите видео — друг увидит вас голограммой у себя в комнате</p>
+    <h1 data-i18n="rec.title">Holo message</h1>
+    <!-- a newcomer (from a video, via a link) gets it at once; hidden while recording -->
+    <p class="pitch" id="record-pitch" data-i18n="rec.pitch">Record a video — your friend will see you as a hologram in their room</p>
     <div class="circle" id="circle">
       <video id="live" playsinline muted autoplay></video>
       <video id="recorded" playsinline loop hidden></video>
@@ -45,104 +45,104 @@
     <p class="timer" id="timer">0:00</p>
     <p class="error" id="record-error" role="alert"></p>
     <div class="row" id="record-controls">
-      <button class="primary" id="btn-record" data-i18n="rec.record">Записать</button>
-      <button id="btn-flip" aria-label="Сменить камеру" data-i18n-aria="rec.flipAria" data-i18n="rec.flip">Камера ⟲</button>
+      <button class="primary" id="btn-record" data-i18n="rec.record">Record</button>
+      <button id="btn-flip" aria-label="Switch camera" data-i18n-aria="rec.flipAria" data-i18n="rec.flip">Camera ⟲</button>
     </div>
     <div class="row" id="recorded-controls" hidden>
-      <button id="btn-rerecord" data-i18n="rec.rerecord">Перезаписать</button>
-      <button class="primary" id="btn-next" data-i18n="rec.next">Дальше</button>
+      <button id="btn-rerecord" data-i18n="rec.rerecord">Record again</button>
+      <button class="primary" id="btn-next" data-i18n="rec.next">Next</button>
     </div>
-    <p class="hint" id="record-hint" data-i18n="rec.hint">5–30 секунд, со звуком</p>
+    <p class="hint" id="record-hint" data-i18n="rec.hint">5–30 seconds, with sound</p>
   </section>
 
-  <!-- 2–3. Режим и эффект -->
+  <!-- 2–3. Mode and effect -->
   <section class="screen" id="screen-studio" hidden>
     <div class="preview-wrap">
       <div class="preview" id="preview"></div>
       <div class="preview volume" id="volume-preview" hidden></div>
-      <button type="button" class="preview-pause" id="btn-preview-pause" aria-label="Пауза" data-i18n-aria="studio.pause">⏸</button>
+      <button type="button" class="preview-pause" id="btn-preview-pause" aria-label="Pause" data-i18n-aria="studio.pause">⏸</button>
       <div class="volume-progress" id="volume-progress" role="status" hidden>
-        <p class="vp-title" id="vp-title" data-i18n="draft.volumetric.title">Строим объём</p>
+        <p class="vp-title" id="vp-title" data-i18n="draft.volumetric.title">Building the 3D</p>
         <div class="progress" aria-hidden="true"><div id="volume-bar"></div></div>
-        <p class="hint" id="volume-text" data-i18n="draft.uploading">Загружаем запись…</p>
+        <p class="hint" id="volume-text" data-i18n="draft.uploading">Uploading the recording…</p>
       </div>
     </div>
-    <!-- Размер и подъём над проектором — сразу под превью: видно, как меняется -->
+    <!-- Size and lift above the projector — right under the preview, so the change is visible -->
     <div class="studio-fit">
-      <label><span data-i18n="studio.size">Размер</span> <span id="height-label">0,42 м</span>
+      <label><span data-i18n="studio.size">Size</span> <span id="height-label">0.42 m</span>
         <input type="range" id="height" min="0.25" max="0.8" step="0.01" value="0.42">
       </label>
-      <label><span data-i18n="studio.lift">Над проектором</span> <span id="lift-label">0 см</span>
+      <label><span data-i18n="studio.lift">Above the projector</span> <span id="lift-label">0 cm</span>
         <input type="range" id="lift" min="0" max="0.5" step="0.01" value="0">
       </label>
-      <label class="wide"><span data-i18n="studio.frame">Кадр</span> <span id="frame-label">весь кадр</span>
+      <label class="wide"><span data-i18n="studio.frame">Framing</span> <span id="frame-label">full frame</span>
         <input type="range" id="frame-zoom" min="0" max="1" step="0.05" value="0">
       </label>
     </div>
-    <p class="hint" id="preview-note" data-i18n="studio.previewNote" hidden>Объём строится на сервере — здесь то, что увидит друг. Покрутите пальцем</p>
-    <div class="row" role="radiogroup" aria-label="Режим" data-i18n-aria="studio.mode">
-      <button id="mode-flat" class="selected" data-mode="flat" role="radio" aria-checked="true" data-i18n="studio.flat">Плоский</button>
-      <button id="mode-volumetric" data-mode="volumetric" role="radio" aria-checked="false" data-i18n="studio.volumetric">Объёмный</button>
+    <p class="hint" id="preview-note" data-i18n="studio.previewNote" hidden>The 3D is built on the server — this is what your friend will see. Spin it with your finger</p>
+    <div class="row" role="radiogroup" aria-label="Mode" data-i18n-aria="studio.mode">
+      <button id="mode-flat" class="selected" data-mode="flat" role="radio" aria-checked="true" data-i18n="studio.flat">Flat</button>
+      <button id="mode-volumetric" data-mode="volumetric" role="radio" aria-checked="false" data-i18n="studio.volumetric">3D</button>
     </div>
-    <p class="hint" data-i18n="studio.modeHint">Объёмный интереснее, если друг будет ходить вокруг</p>
-    <!-- Что вырезать: голова, по пояс, целиком или предмет — для плоского и объёмного (обработка на сервере) -->
+    <p class="hint" data-i18n="studio.modeHint">3D is more fun if your friend walks around it</p>
+    <!-- What to cut out: head, waist up, full body or an object — flat and volumetric (processed on the server) -->
     <div class="subject" id="subject">
-      <p class="quality-title" data-i18n="studio.subject">Что вырезать</p>
-      <div class="row" id="subject-buttons" role="radiogroup" aria-label="Что вырезать" data-i18n-aria="studio.subject"></div>
+      <p class="quality-title" data-i18n="studio.subject">What to cut out</p>
+      <div class="row" id="subject-buttons" role="radiogroup" aria-label="What to cut out" data-i18n-aria="studio.subject"></div>
       <p class="hint" id="subject-hint" hidden></p>
     </div>
-    <!-- Качество объёма (эксперимент): пересчёт на сервере, дольше — точнее -->
+    <!-- Volume quality (experimental): recomputed on the server, slower is more accurate -->
     <div class="quality" id="quality" hidden>
-      <p class="quality-title" data-i18n="studio.quality">Качество объёма · эксперимент</p>
-      <div class="row" id="quality-buttons" role="radiogroup" aria-label="Качество объёма" data-i18n-aria="studio.qualityAria"></div>
+      <p class="quality-title" data-i18n="studio.quality">3D quality · experimental</p>
+      <div class="row" id="quality-buttons" role="radiogroup" aria-label="3D quality" data-i18n-aria="studio.qualityAria"></div>
       <p class="hint" id="quality-hint"></p>
     </div>
-    <!-- Форма плоского сообщения: силуэт человека или фигура-рамка. Применяется на просмотре, как эффект -->
-    <div class="shapes" id="shapes" role="radiogroup" aria-label="Форма" data-i18n-aria="studio.shape"></div>
-    <!-- Подгонка видео в форме: перетаскивание по превью + масштаб -->
+    <!-- Shape of a flat message: the person's silhouette or a frame shape. Applied at view time, like an effect -->
+    <div class="shapes" id="shapes" role="radiogroup" aria-label="Shape" data-i18n-aria="studio.shape"></div>
+    <!-- Fitting the video into the shape: drag on the preview + zoom -->
     <div class="shape-fit" id="shape-fit" hidden>
-      <label><span data-i18n="studio.shapeZoom">Масштаб в форме</span> <span id="shape-zoom-label">1,0×</span>
+      <label><span data-i18n="studio.shapeZoom">Zoom inside the shape</span> <span id="shape-zoom-label">1,0×</span>
         <input type="range" id="shape-zoom" min="1" max="3" step="0.01" value="1">
       </label>
-      <p class="hint" data-i18n="studio.shapeHint">Двигайте видео пальцем по превью, чтобы лицо встало в форму</p>
+      <p class="hint" data-i18n="studio.shapeHint">Drag the video on the preview to fit your face into the shape</p>
     </div>
-    <div class="effects" id="effects" role="radiogroup" aria-label="Эффект" data-i18n-aria="studio.effect"></div>
+    <div class="effects" id="effects" role="radiogroup" aria-label="Effect" data-i18n-aria="studio.effect"></div>
     <div class="knobs" id="knobs"></div>
-    <!-- «Голограмма от Анны» открывают охотнее безличного; запоминается на этом устройстве -->
-    <label class="field"><span data-i18n="studio.name">Ваше имя (необязательно)</span>
+    <!-- "A hologram from Anna" gets opened more than an anonymous one; remembered on this device -->
+    <label class="field"><span data-i18n="studio.name">Your name (optional)</span>
       <input id="sender-name" maxlength="40" autocomplete="nickname" enterkeyhint="done">
     </label>
-    <label class="field"><span data-i18n="studio.lifetime">Срок жизни ссылки</span>
+    <label class="field"><span data-i18n="studio.lifetime">Link lifetime</span>
       <select id="lifetime">
-        <option value="days_7" selected data-i18n="lifetime.days_7">7 дней</option>
-        <option value="days_30" data-i18n="lifetime.days_30">30 дней</option>
-        <option value="once" data-i18n="lifetime.once">Один просмотр</option>
+        <option value="days_7" selected data-i18n="lifetime.days_7">7 days</option>
+        <option value="days_30" data-i18n="lifetime.days_30">30 days</option>
+        <option value="once" data-i18n="lifetime.once">One view</option>
       </select>
     </label>
     <p class="error" id="send-error" role="alert"></p>
     <div class="row">
-      <button id="btn-back" data-i18n="studio.back">Назад</button>
-      <button class="primary" id="btn-send" data-i18n="studio.send">Отправить</button>
+      <button id="btn-back" data-i18n="studio.back">Back</button>
+      <button class="primary" id="btn-send" data-i18n="studio.send">Send</button>
     </div>
   </section>
 
-  <!-- 4. Прогресс, ссылка, QR -->
+  <!-- 4. Progress, link, QR -->
   <section class="screen" id="screen-sent" hidden>
-    <h1 id="sent-title" data-i18n="sent.sending">Отправляем…</h1>
+    <h1 id="sent-title" data-i18n="sent.sending">Sending…</h1>
     <div class="progress" aria-hidden="true"><div id="progress-bar"></div></div>
-    <p class="hint" id="progress-text" data-i18n="sent.upload">Загрузка</p>
-    <img id="qr" alt="QR-код ссылки" data-i18n-alt="sent.qrAlt" width="256" height="256" hidden>
+    <p class="hint" id="progress-text" data-i18n="sent.upload">Uploading</p>
+    <img id="qr" alt="QR code of the link" data-i18n-alt="QR code of the link" width="256" height="256" hidden>
     <div class="link" id="link-box" hidden>
-      <input id="link" readonly aria-label="Ссылка на сообщение" data-i18n-aria="sent.linkAria">
-      <button id="btn-copy" data-i18n="sent.copy">Копировать</button>
+      <input id="link" readonly aria-label="Link to the message" data-i18n-aria="sent.linkAria">
+      <button id="btn-copy" data-i18n="sent.copy">Copy</button>
     </div>
-    <p class="hint" id="link-hint" data-i18n="sent.linkHint" hidden>Ссылку можно отправить уже сейчас — друг увидит экран ожидания, пока сообщение готовится</p>
+    <p class="hint" id="link-hint" data-i18n="sent.linkHint" hidden>You can send the link right away — your friend will see a waiting screen while the message is being prepared</p>
     <p class="error" id="sent-error" role="alert"></p>
     <div class="row">
-      <button id="btn-share" data-i18n="sent.share" hidden>Поделиться</button>
-      <button id="btn-new" data-i18n="sent.new">Записать ещё</button>
+      <button id="btn-share" data-i18n="sent.share" hidden>Share</button>
+      <button id="btn-new" data-i18n="sent.new">Record another</button>
     </div>
-    <!-- без системного меню «Поделиться» (компьютер) — прямо в мессенджер, с готовым текстом -->
+    <!-- without the system Share menu (desktop) — straight to a messenger, with ready-made text -->
     <div class="row" id="share-direct" hidden>
       <a class="button" id="share-telegram" target="_blank" rel="noopener noreferrer">Telegram</a>
       <a class="button" id="share-whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>

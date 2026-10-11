@@ -19,7 +19,7 @@ async function build(fixture: string, mode: 'flat' | 'volumetric' = 'flat') {
   return { dir, src, out }
 }
 
-/** Копия бандла с поправленным манифестом и/или пересобранным атласом. */
+/** A copy of the bundle with a patched manifest and/or a re-encoded atlas. */
 async function variant(from: string, patch: (m: Manifest) => void, ffmpegArgs?: (input: string, output: string) => string[]) {
   const dir = tmp()
   const m: Manifest = JSON.parse(readFileSync(join(from, 'manifest.json'), 'utf8'))
@@ -30,12 +30,12 @@ async function variant(from: string, patch: (m: Manifest) => void, ffmpegArgs?: 
   return dir
 }
 
-describe('S1 воркер на заглушках box/flat', () => {
+describe('S1 worker on the box/flat stubs', () => {
   let good: Awaited<ReturnType<typeof build>>
 
   beforeAll(async () => { good = await build('short.webm') }, 120000)
 
-  it('собирает atlas.mp4 + manifest.json по docs/03', async () => {
+  it('builds atlas.mp4 + manifest.json per docs/03', async () => {
     expect(existsSync(join(good.out, 'atlas.mp4'))).toBe(true)
     const m: Manifest = JSON.parse(readFileSync(join(good.out, 'manifest.json'), 'utf8'))
     expect(m.version).toBe(1)
@@ -50,25 +50,25 @@ describe('S1 воркер на заглушках box/flat', () => {
     expect(Math.abs(m.duration_ms - 6000)).toBeLessThan(150)
   })
 
-  it('исходное видео удалено после сборки', () => {
+  it('the source video is removed after the build', () => {
     expect(existsSync(good.src)).toBe(false)
   })
 
-  it('валидатор принимает правильный бандл', async () => {
+  it('the validator accepts a correct bundle', async () => {
     expect(await validateBundle(good.out)).toEqual([])
   })
 
-  it('B1: атлас из двух тайлов — отказ', async () => {
+  it('B1: an atlas of two tiles — rejected', async () => {
     const d = await variant(good.out, () => {}, (i, o) => ['-i', i, '-vf', 'crop=1024:910:0:0', '-c:a', 'copy', o])
     expect((await validateBundle(d)).join()).toMatch(/B1/)
   }, 60000)
 
-  it('B2: tile_width врёт на 1 пиксель — отказ', async () => {
+  it('B2: tile_width off by 1 pixel — rejected', async () => {
     const d = await variant(good.out, (m) => { m.atlas.tile_width = 511 })
     expect((await validateBundle(d)).join()).toMatch(/B2/)
   })
 
-  it('B3: шум в тайле DEPTH плоского режима — отказ', async () => {
+  it('B3: noise in the DEPTH tile in flat mode — rejected', async () => {
     const d = await variant(good.out, () => {}, (i, o) => [
       '-i', i, '-filter_complex',
       '[0:v]split[a][b];[b]crop=512:910:1024:0,noise=alls=80:allf=t[n];[a][n]overlay=1024:0,format=yuv420p[v]',
@@ -77,22 +77,22 @@ describe('S1 воркер на заглушках box/flat', () => {
     expect((await validateBundle(d)).join()).toMatch(/B3/)
   }, 60000)
 
-  it('B4: near_m и far_m поменяны местами — отказ', async () => {
+  it('B4: near_m and far_m swapped — rejected', async () => {
     const d = await variant(good.out, (m) => { [m.geometry.near_m, m.geometry.far_m] = [m.geometry.far_m, m.geometry.near_m] })
     expect((await validateBundle(d)).join()).toMatch(/B4/)
   })
 
-  it('B5: duration_ms врёт на секунду — отказ', async () => {
+  it('B5: duration_ms off by a second — rejected', async () => {
     const d = await variant(good.out, (m) => { m.duration_ms += 1000 })
     expect((await validateBundle(d)).join()).toMatch(/B5/)
   })
 
-  it('B6: геометка в атласе — отказ', async () => {
+  it('B6: a geotag in the atlas — rejected', async () => {
     const d = await variant(good.out, () => {}, (i, o) => ['-i', i, '-c', 'copy', '-metadata', 'location=+55.7558+037.6173/', '-movflags', '+use_metadata_tags', o])
     expect((await validateBundle(d)).join()).toMatch(/B6/)
   }, 60000)
 
-  it('B6: бандл из файла с геометкой чистый', async () => {
+  it('B6: a bundle built from a geotagged file is clean', async () => {
     const b = await build('geotag.mp4')
     expect(await validateBundle(b.out)).toEqual([])
     const info = await probe(join(b.out, 'atlas.mp4'))
@@ -100,12 +100,12 @@ describe('S1 воркер на заглушках box/flat', () => {
     rmSync(b.dir, { recursive: true })
   }, 120000)
 
-  it('звука нет — сборка падает, полуфабрикатов не остаётся', async () => {
+  it('no audio — the build fails, no leftovers remain', async () => {
     const dir = tmp()
     const src = join(dir, 'mute.webm')
     await run('ffmpeg', ['-f', 'lavfi', '-i', 'testsrc2=s=720x1280:r=30:d=6', '-c:v', 'libvpx', src])
     const out = join(dir, 'bundle')
-    await expect(processMessage({ id: 'm_mute', sourcePath: src, outDir: out, mode: 'flat', effect, heightM: 0.42 })).rejects.toThrow(/звук/)
+    await expect(processMessage({ id: 'm_mute', sourcePath: src, outDir: out, mode: 'flat', effect, heightM: 0.42 })).rejects.toThrow(/no audio/)
     expect(existsSync(out)).toBe(false)
     expect(existsSync(src)).toBe(false)
   }, 60000)

@@ -1,5 +1,5 @@
-// Готовый объём у отправителя: тот же бандл и та же сцена, что увидит друг. Крутится пальцем,
-// пока не трогают — медленно облетает сам. Эффект и высота меняются на лету: в бандл они не запечены.
+// The finished volume on the sender's side: the same bundle and scene the friend will see. Rotated with a finger,
+// no auto-orbit (see below). Effect and height change on the fly: they are not baked into the bundle.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Manifest, Shape } from '../../shared/manifest'
@@ -28,12 +28,12 @@ export class VolumePreview {
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
     this.controls.enablePan = false
-    // без автоповорота (просьба 2026-10-09): крутит только палец
+    // no auto-rotation (request 2026-10-09): only the finger rotates it
     this.controls.minDistance = 0.3
     this.controls.maxDistance = 3
     new ResizeObserver(() => this.resize()).observe(container)
     this.resize()
-    // не на экране — не рисуем (как превью студии)
+    // off screen — do not render (like the studio preview)
     let onScreen = true
     new IntersectionObserver(([e]) => { onScreen = e.isIntersecting }).observe(container)
     this.renderer.setAnimationLoop(() => {
@@ -68,11 +68,11 @@ export class VolumePreview {
     tex.generateMipmaps = false
     this.texture = tex
     this.build()
-    // начинаем под углом, чтобы объём читался сразу, а не после первого поворота
+    // start at an angle so the volume reads right away, not after the first turn
     this.camera.position.set(Math.sin(0.6), 0.12, Math.cos(0.6))
     this.reframe()
     this.controls.update()
-    this.holo?.startIntro(performance.now() / 1000) // отправитель видит появление, как у получателя
+    this.holo?.startIntro(performance.now() / 1000) // the sender sees the reveal just like the recipient
     this.running = true
     if (!this.paused) void v.play().catch(() => {})
   }
@@ -90,7 +90,7 @@ export class VolumePreview {
     const before = this.holo?.state.stage
     this.manifest = { ...this.manifest, effect }
     this.holo?.setEffect(effect)
-    // другая сцена появления — показать её заново
+    // a different reveal stage — show it again
     if (this.holo && this.holo.state.stage !== before) this.holo.startIntro(performance.now() / 1000)
   }
 
@@ -102,8 +102,8 @@ export class VolumePreview {
   }
 
   /**
-   * В кадре — вся композиция от монетки до верха сообщения: иначе подъём над проектором не виден.
-   * Направление взгляда, которое выбрал человек, сохраняется; меняются только центр и расстояние.
+   * The frame holds the whole composition from the coin to the top of the message: otherwise the lift above the projector is not visible.
+   * The view direction chosen by the person is kept; only the center and distance change.
    */
   private reframe() {
     if (!this.manifest) return
@@ -114,12 +114,12 @@ export class VolumePreview {
     dir.normalize()
     const fov = THREE.MathUtils.degToRad(this.camera.fov)
     const dist = Math.max(0.3, ((top * 1.25) / 2 / Math.tan(fov / 2)) * Math.max(1, 0.75 / this.camera.aspect) * 0.62)
-    this.controls.target.set(0, top * 0.46, 0) // чуть ниже середины: монетке нужен воздух снизу
+    this.controls.target.set(0, top * 0.46, 0) // slightly below the middle: the coin needs room below
     this.camera.position.copy(this.controls.target).addScaledVector(dir, dist)
     this.controls.update()
   }
 
-  /** Подъём над проектором; камера следит за сообщением, чтобы оно не уезжало из кадра */
+  /** Lift above the projector; the camera follows the message so it does not leave the frame */
   setLift(lift: number) {
     if (!this.manifest || !this.holo) return
     this.manifest = { ...this.manifest, geometry: { ...this.manifest.geometry, lift_m: lift } }
@@ -139,7 +139,7 @@ export class VolumePreview {
 
   pause() { this.running = false; this.video?.pause() }
   resume() { if (this.holo) { this.running = true; if (!this.paused) void this.video?.play().catch(() => {}) } }
-  /** Кнопка паузы студии: видео стоит, сцена (эффекты, вращение пальцем) живёт */
+  /** The studio pause button: the video stops, the scene (effects, finger rotation) stays alive */
   paused = false
   setPaused(p: boolean) {
     this.paused = p

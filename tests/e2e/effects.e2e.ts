@@ -11,8 +11,8 @@ const still = async (page: Page, t = 2) => Uint8Array.from(Buffer.from(await pag
 const coverage = (px: Uint8Array) => { let n = 0; for (let i = 3; i < px.length; i += 4) if (px[i] > 20) n++; return n / (px.length / 4) }
 const diff = (a: Uint8Array, b: Uint8Array) => { let s = 0, n = 0; for (let i = 0; i < a.length; i += 4) { if (a[i + 3] < 8 && b[i + 3] < 8) continue; s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); n += 3 } return s / Math.max(1, n) }
 
-// Перенесённые из holo-effects эффекты: шейдер собирается, картинка есть, и у каждого свой вид.
-describe('эффекты из студии holo-effects', () => {
+// Effects ported from holo-effects: the shader compiles, there is a picture, and each one looks different.
+describe('effects from the holo-effects studio', () => {
   let s: RunningServer
   let browser: Browser
   let page: Page
@@ -37,13 +37,13 @@ describe('эффекты из студии holo-effects', () => {
   }, 120000)
   afterAll(async () => { await browser?.close(); await s?.stop() })
 
-  it('все 14: шейдер без ошибок, картинка не пустая, каждый отличается от «Чистого»', async () => {
+  it('all 14: shader without errors, picture not empty, each differs from "Clean"', async () => {
     const shots: Record<string, Uint8Array> = {}
     for (const id of EFFECT_IDS) {
       await page.click(`[data-effect="${id}"]`)
       shots[id] = await still(page)
     }
-    const report = EFFECT_IDS.map((id) => `${id}: покрытие ${(coverage(shots[id]) * 100).toFixed(0)}%, отличие от «Чистого» ${diff(shots[id], shots.clean).toFixed(1)}`)
+    const report = EFFECT_IDS.map((id) => `${id}: coverage ${(coverage(shots[id]) * 100).toFixed(0)}%, difference from "Clean" ${diff(shots[id], shots.clean).toFixed(1)}`)
     console.log(report.join('\n'))
     expect(shaderErrors).toEqual([])
     for (const id of EFFECT_IDS) expect(coverage(shots[id]), id).toBeGreaterThan(0.1)

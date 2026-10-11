@@ -33,8 +33,8 @@ a.button.primary { background: var(--accent); color: var(--accent-ink); border-c
 .fit label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
 .fit input { width: 100%; accent-color: var(--accent); }
 .fit button { padding: 8px 12px; min-height: 40px; }
-/* Слой жестов — под всем остальным в оверлее. Абсолютно позиционированный слой рисуется поверх
-   непозиционированной панели, даже если стоит в разметке раньше: после постановки в AR кнопки не нажимались */
+/* The gesture layer sits under everything else in the overlay. An absolutely positioned layer is drawn above
+   a non-positioned panel even if it comes earlier in the markup: after placement in AR the buttons could not be pressed */
 .gestures { position: absolute; inset: 0; z-index: 0; touch-action: none; background: transparent; }
 #overlay > :not(.gestures) { position: relative; z-index: 1; }
 #debug { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; margin: 0; padding: 8px 10px; z-index: 50;

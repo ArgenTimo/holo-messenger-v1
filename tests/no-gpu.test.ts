@@ -6,10 +6,10 @@ import { validateBundle } from '../src/worker/validate-bundle'
 import { RvmSegmentation, SapiensDepth } from '../src/worker/models'
 import { PRESETS } from '../src/shared/effects'
 
-// CUDA пропала (драйвер обновился без перезагрузки): модели на процессоре не укладываются в таймаут, и сообщение
-// падало через 5 минут. Должно — сразу собраться на запасном пути, а не висеть и падать.
-describe('нет GPU', () => {
-  it('даже процессор недоступен — сразу запасной круг, а не таймаут', async () => {
+// CUDA disappeared (the driver updated without a reboot): the models on the CPU miss the timeout, and the message
+// failed after 5 minutes. It must be built on the fallback path right away instead of hanging and failing.
+describe('no GPU', () => {
+  it('even the CPU is unavailable — the fallback circle right away, not a timeout', async () => {
     process.env.HOLO_PYTHON = resolve('tests/helpers/python-no-gpu.sh')
     process.env.NO_GPU_HARD = '1'
     try {
