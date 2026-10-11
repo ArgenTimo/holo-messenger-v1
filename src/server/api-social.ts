@@ -103,6 +103,16 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     }
   }
   const memberIds = (c: Conversation) => c.members.map((m) => m.account)
+  /**
+   * May a reach the others in this chat (messages, typing, read receipts)? In a one-to-one chat — only while they are
+   * friends: an unfriended or blocked person keeps the chat history but sends nothing into it, not even signals.
+   * The same rule for every route that delivers something to the other side.
+   */
+  const mayReach = (c: Conversation, a: string) => {
+    if (c.kind !== 'direct') return true
+    const other = c.members.find((m) => m.account !== a)?.account
+    return !!other && social.areFriends(a, other)
+  }
   const convOf = (req: express.Request, res: express.Response, a: Account): Conversation | undefined => {
     const c = social.conversation(String(req.params.id))
     if (!c || !social.member(c, a.id)) { err(res, 404, 'not_found', 'chat not found'); return undefined }
@@ -295,7 +305,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     const c = a && convOf(req, res, a)
     if (!c) return
     const others = c.members.filter((m) => m.account !== a!.id).map((m) => m.account)
-    if (c.kind === 'direct' && (!others.length || !social.areFriends(a!.id, others[0]))) return err(res, 403, 'not_friends', 'you can only write to friends')
+    if (!mayReach(c, a!.id)) return err(res, 403, 'not_friends', 'you can only write to friends')
     const key = req.get('idempotency-key')
     if (key !== undefined && !/^[\w.-]{1,64}$/.test(key)) return err(res, 422, 'invalid', 'Idempotency-Key: up to 64 characters [A-Za-z0-9_.-]')
     if (key) {
@@ -353,7 +363,8 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     const m = typeof req.body?.message_id === 'string' ? social.message(c, req.body.message_id) : undefined
     if (!m) return err(res, 422, 'invalid', 'message_id: a message in this chat')
     social.markRead(c, a!.id, m.id)
-    events.emit(memberIds(c), 'read', { conversation_id: c.id, nick: a!.nick, message_id: social.member(c, a!.id)!.last_read })
+    // own other devices always learn it; the other side — only if a may still reach them
+    events.emit(mayReach(c, a!.id) ? memberIds(c) : [a!.id], 'read', { conversation_id: c.id, nick: a!.nick, message_id: social.member(c, a!.id)!.last_read })
     res.json({ ok: true, unread: social.unread(c, a!.id) })
   })
 
@@ -441,6 +452,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     const a = me(req, res)
     const c = a && convOf(req, res, a)
     if (!c) return
+    if (!mayReach(c, a!.id)) return err(res, 403, 'not_friends', 'you can only write to friends')
     // at most once per 2 s per person and chat: the app may call it on every key press
     const key = `${a!.id}|${c.id}`, now = Date.now()
     if (now - (typingAt.get(key) ?? 0) >= 2000) {

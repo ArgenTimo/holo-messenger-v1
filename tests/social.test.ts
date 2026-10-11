@@ -93,10 +93,17 @@ describe('social', () => {
     const [a, b] = [await account(s.base, na), await account(s.base, nb)]
     await friends(a, b, nb, na)
     const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'before the block' }, a)
     expect((await api(s.base, 'POST', `/api/v2/friends/${nb}/block`, undefined, a)).status).toBe(200)
     expect((await api(s.base, 'GET', `/api/v2/users/${na}`, undefined, b)).status).toBe(404)
     expect((await api(s.base, 'GET', `/api/v2/users/${na}`)).status, 'visible to everyone else').toBe(200)
     expect((await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'hey' }, b)).json.code).toBe('not_friends')
+    // no signals into the chat either: typing is refused, a read receipt does not reach the one who blocked
+    expect((await api(s.base, 'POST', `/api/v2/conversations/${cid}/typing`, undefined, b)).json.code).toBe('not_friends')
+    const ca = (await api(s.base, 'GET', '/api/v2/events', undefined, a)).json.cursor
+    const last = (await api(s.base, 'GET', `/api/v2/conversations/${cid}/messages`, undefined, b)).json.messages
+    expect((await api(s.base, 'POST', `/api/v2/conversations/${cid}/read`, { message_id: last[last.length - 1].id }, b)).status).toBe(200)
+    expect((await api(s.base, 'GET', `/api/v2/events?after=${ca}&wait=0`, undefined, a)).json.events).toEqual([])
     expect((await api(s.base, 'POST', '/api/v2/friends', { nick: na }, b)).status).toBe(404)
     expect((await api(s.base, 'GET', '/api/v2/friends', undefined, b)).json.friends).toEqual([])
     expect((await api(s.base, 'GET', '/api/v2/friends', undefined, a)).json.blocked.map((x: any) => x.nick)).toEqual([nb])
