@@ -1,25 +1,38 @@
 import '../net' // first: the ngrok header on every request
-// Prototype of the mobile app screens for the in-browser emulator (docs/mobile/08). Not the app itself — that is built
-// separately (docs/mobile/02). Everything runs on the real API: account and nick, friends, chats and groups, text, voice,
-// video notes, holo messages (recording — studio /?app=1, viewing — /m/<token>?app=1), once per recipient,
-// long-poll events, rights, store (test receipts), promo codes, referrals.
+// Prototype of the mobile app screens for the in-browser emulator (docs/mobile/08) — it defines how the native app looks
+// and behaves (docs/ux-upgrade-2026-10-11.md, A1–A9). Everything runs on the real API: account and nick, friends, chats
+// and groups, text, replies, voice, video notes, holo messages (recording — studio /?app=1, viewing — /m/<token>?app=1),
+// one-time per recipient, read marks, typing, long-poll events, rights, store (test receipts), promo codes, referrals.
 // Profile (?profile=a|b) — a "phone": each has its own account; the emulator shows two side by side.
+// UI strings are English for now: the real app takes them from the dictionaries. ?dev=1 shows technical details.
+import QRCode from 'qrcode'
 import { initTheme } from '../ui/prefs'
 import { t, type I18nKey } from '../i18n'
+import { PRESETS, type EffectId } from '../../shared/effects'
 
 initTheme()
 
 // ---------------- device storage ----------------
-const PROFILE = (new URLSearchParams(location.search).get('profile') ?? 'a').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'a'
-const K = { token: `holo.app.${PROFILE}.token`, account: `holo.app.${PROFILE}.account`, receipts: `holo.app.${PROFILE}.receipts` }
+const Q = new URLSearchParams(location.search)
+const PROFILE = (Q.get('profile') ?? 'a').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'a'
+const DEV = Q.get('dev') === '1'
+const K = {
+  token: `holo.app.${PROFILE}.token`, account: `holo.app.${PROFILE}.account`, receipts: `holo.app.${PROFILE}.receipts`,
+  muted: `holo.app.${PROFILE}.muted`,
+}
 const get = <T>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v) as T } catch { return d } }
 const put = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private mode */ } }
 
 interface Account { account_id: string; nick: string | null; referral_code: string }
-interface HoloView { id: string; token?: string; url?: string; status: string; progress?: number; lifetime?: string; once?: boolean; viewed_at?: string }
-interface Message { id: string; conversation_id: string; author: string | null; kind: 'text' | 'voice' | 'video_note' | 'holo'; body?: string; media?: { id: string; duration_ms: number; url: string }; holo?: HoloView; created_at: string; deleted?: boolean }
-interface Conv { id: string; kind: 'direct' | 'group'; title?: string; peer?: string; members: { nick: string | null; role: string }[]; last_message: Message | null; unread: number }
-interface Friends { friends: { nick: string }[]; incoming: { nick: string }[]; outgoing: { nick: string }[]; blocked: { nick: string }[] }
+interface HoloView { id: string; token?: string; url?: string; status: string; progress?: number; lifetime?: string; once?: boolean; viewed_at?: string; duration_ms?: number; poster?: string }
+interface Quote { id: string; author?: string | null; kind?: string; body?: string; deleted?: boolean }
+interface Message {
+  id: string; conversation_id: string; author: string | null; kind: 'text' | 'voice' | 'video_note' | 'holo'; body?: string
+  media?: { id: string; duration_ms: number; url: string }; holo?: HoloView; reply_to?: Quote; created_at: string; deleted?: boolean
+}
+interface Member { nick: string | null; role: string; last_read?: string }
+interface Conv { id: string; kind: 'direct' | 'group'; title?: string; peer?: string; members: Member[]; last_message: Message | null; unread: number; created_at: string }
+interface Friends { friends: { nick: string; since: string }[]; incoming: { nick: string }[]; outgoing: { nick: string }[]; blocked: { nick: string }[] }
 interface Product { sku: string; features: string[]; kind: 'non_consumable' | 'subscription' }
 interface Catalog { free: string[]; products: Product[]; enforced?: boolean; test_purchases?: boolean }
 interface Ent { sku: string; source: string; granted_at: string; expires_at?: string }
@@ -27,15 +40,50 @@ interface Ent { sku: string; source: string; granted_at: string; expires_at?: st
 let token: string | null = get<string | null>(K.token, null)
 let account: Account | null = null
 const uid = () => Math.random().toString(36).slice(2, 10)
+const muted = new Set<string>(get<string[]>(K.muted, []))
+const saveMuted = () => put(K.muted, [...muted])
 
-// ---------------- requests ----------------
-async function api<T = any>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<{ status: number; body: T }> {
+// ---------------- requests and human errors ----------------
+interface Res<T> { status: number; body: T & { error?: string; code?: string } }
+async function api<T = any>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<Res<T>> {
   const headers = new Headers(init.headers)
   if (token) headers.set('authorization', `Bearer ${token}`)
   if (init.json !== undefined) headers.set('content-type', 'application/json')
-  const res = await fetch(path, { ...init, headers, body: init.json !== undefined ? JSON.stringify(init.json) : init.body })
-  return { status: res.status, body: await res.json().catch(() => ({})) as T }
+  try {
+    const res = await fetch(path, { ...init, headers, body: init.json !== undefined ? JSON.stringify(init.json) : init.body })
+    return { status: res.status, body: await res.json().catch(() => ({})) as Res<T>['body'] }
+  } catch {
+    return { status: 0, body: { code: 'network' } as Res<T>['body'] }
+  }
 }
+/** Server codes → words a person understands. The raw text — only with ?dev=1 */
+const HUMAN: Record<string, string> = {
+  network: 'No connection — check the internet and try again',
+  rate_limited: 'Too many attempts — wait a minute and try again',
+  not_friends: 'You can message only your friends',
+  not_found: 'Not found',
+  taken: 'This nick is already taken',
+  invalid: 'Something is off with what you entered',
+  no_nick: 'Choose a nick first',
+  used: 'Already sent',
+  unauthorized: 'You were signed out — open the app again',
+  too_large: 'The file is too big',
+  duration: 'The recording is too long',
+  unsupported: 'This file type is not supported',
+  not_media: 'The recording has no sound',
+  self: 'That is you',
+  forbidden: 'Only the group owner can do that',
+  too_many: 'A group can have up to 50 people',
+  not_configured: 'Purchases are not available yet',
+  mismatch: 'The purchase did not match — try again',
+  exhausted: 'This promo code has run out',
+}
+function human(r: Res<unknown>, fallback = 'Something went wrong — try again'): string {
+  const code = r.body?.code ?? (r.status === 0 ? 'network' : '')
+  const text = HUMAN[code] ?? (r.status >= 500 ? 'Server problem — try again in a moment' : fallback)
+  return DEV ? `${text} [${code || r.status}: ${r.body?.error ?? ''}]` : text
+}
+
 let catalog: Catalog = { free: [], products: [] }
 let features = new Set<string>()
 let ents: Ent[] = []
@@ -44,64 +92,212 @@ async function loadRights() {
   if (c.status === 200) catalog = c.body
   if (e.status === 200) { features = new Set(e.body.features); ents = e.body.entitlements }
 }
-/** Media needs the token (only chat members see it): into <audio>/<video> via a blob */
-const mediaCache = new Map<string, Promise<string>>()
-const mediaUrl = (url: string) => {
-  if (!mediaCache.has(url)) mediaCache.set(url, fetch(url, { headers: { authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => URL.createObjectURL(b)))
-  return mediaCache.get(url)!
+/** Media and posters need the token (only chat members see them): into <img>/<audio>/<video> via a blob */
+const blobCache = new Map<string, Promise<string>>()
+const authedUrl = (url: string) => {
+  if (!blobCache.has(url)) {
+    const p = fetch(url, { headers: { authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => URL.createObjectURL(b))
+    p.catch(() => blobCache.delete(url)) // a failure is not cached: next time try again
+    blobCache.set(url, p)
+  }
+  return blobCache.get(url)!
 }
 
-// ---------------- markup ----------------
+// ---------------- markup helpers ----------------
 type Child = Node | string | null | undefined | false
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...kids: (Child | Child[])[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === false) continue
+    if (v === undefined || v === false || v === null) continue
     if (k.startsWith('on')) (el as any)[k.toLowerCase()] = v
     else if (k === 'class') el.className = v
+    else if (k === 'style') el.setAttribute('style', v)
+    else if (k.startsWith('data-') || k.startsWith('aria-') || k === 'role') el.setAttribute(k, String(v))
     else (el as any)[k] = v
   }
-  for (const c of kids) if (c) el.append(c)
+  for (const c of kids.flat()) if (c) el.append(c)
   return el
 }
+
+/** Line icons (24×24, stroke = text color): one set for the whole app, no emoji as controls */
+const ICONS: Record<string, string> = {
+  chats: '<path d="M20.5 11.5a8 8 0 0 1-11.7 7.1L4 20l1.3-4.4a8 8 0 1 1 15.2-4.1z"/>',
+  contacts: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.4 14.6c1.6.9 2.6 2.7 3.1 5.4"/>',
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.4 4.2-6.5 8-6.5s7 2.1 8 6.5"/>',
+  back: '<path d="M15 4.5 7.5 12l7.5 7.5"/>',
+  more: '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>',
+  send: '<path d="M4.5 11.8 20 4.5l-5.6 15.4-3-6.5z"/><path d="m11.4 13.4 8.6-8.9"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  note: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/>',
+  holo: '<ellipse cx="12" cy="19.5" rx="7" ry="1.8"/><path d="M8 19 10 7.5M16 19 14 7.5" opacity=".6"/><circle cx="12" cy="6.8" r="2.4"/><path d="M9.3 15.5c.4-2.6 1.4-4.3 2.7-4.3s2.3 1.7 2.7 4.3"/>',
+  check: '<path d="m4.5 12.5 4.5 4.5L19.5 6.5"/>',
+  checks: '<path d="m1.8 12.6 4.4 4.4 9.6-10.5"/><path d="m10.8 16 1 1 9.6-10.5"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  compose: '<path d="M4 20h4.2L19.5 8.7a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="m14.5 7.7 3 3"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+  pause: '<rect x="7" y="5.5" width="3.5" height="13" rx="1" fill="currentColor"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1" fill="currentColor"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>',
+  reply: '<path d="M10 8 4 13l6 5"/><path d="M4 13h9a7 7 0 0 1 7 7"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  block: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+  bellOff: '<path d="M6 8a6 6 0 0 1 9.7-4.7M18 11v3l2 3H8M4 4l16 16"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0v4l2 3H4l2-3z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+  group: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2.5 19c.7-3 2.8-4.5 5.5-4.5s4.8 1.5 5.5 4.5M13 15c.9-.4 1.9-.5 3-.5 2.7 0 4.8 1.5 5.5 4.5"/>',
+  userPlus: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M19 8v6M16 11h6"/>',
+  share: '<path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+  gift: '<rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5V20h14v-7.5M12 8v12M12 8c-2-3.5-6-3.5-6-1.5S9 8 12 8zM12 8c2-3.5 6-3.5 6-1.5S15 8 12 8z"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+  ticket: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="2 2"/>',
+  chevron: '<path d="m9 5 7 7-7 7"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.5v.5"/>',
+  camera: '<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.6"/>',
+  spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+}
+function icon(name: keyof typeof ICONS | string, cls = ''): HTMLElement {
+  const s = h('span', { class: `ic ${cls}`.trim(), 'aria-hidden': 'true' })
+  s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>` // static markup only
+  return s
+}
+/** A round icon button with a spoken label (44×44 at least) */
+const iconBtn = (name: string, label: string, onClick: (e: Event) => void, cls = '') =>
+  h('button', { class: `icon ${cls}`.trim(), type: 'button', 'aria-label': label, title: label, onClick }, icon(name))
+
+/** Colored avatar: the same nick always gets the same color; two letters from the nick parts */
+const hue = (s: string) => { let x = 7; for (const ch of s) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x % 360 }
+function initials(name: string) {
+  const parts = name.replace(/^@/, '').split(/[_.\s-]+/).filter(Boolean)
+  return ((parts[0]?.[0] ?? '?') + (parts[1]?.[0] ?? '')).toUpperCase()
+}
+function avatar(name: string | null, size = 44, group = false): HTMLElement {
+  const n = name ?? '?'
+  const el = h('span', { class: `ava${group ? ' group' : ''}`, 'aria-hidden': 'true', style: `--h:${hue(n)};--s:${size}px` }, group ? icon('group') : initials(n))
+  return el
+}
+
+// ---------------- time ----------------
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
+function listTime(iso: string) {
+  const d = new Date(iso), now = new Date(), y = new Date(now.getTime() - 86400_000)
+  if (sameDay(d, now)) return fmtTime(iso)
+  if (sameDay(d, y)) return 'Yesterday'
+  if (now.getTime() - d.getTime() < 6 * 86400_000) return d.toLocaleDateString([], { weekday: 'short' })
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
+}
+function dayLabel(iso: string) {
+  const d = new Date(iso), now = new Date()
+  if (sameDay(d, now)) return 'Today'
+  if (sameDay(d, new Date(now.getTime() - 86400_000))) return 'Yesterday'
+  return d.toLocaleDateString([], { day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
+}
+const mmss = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+
+// ---------------- screens, banners, dialogs ----------------
 const root = document.getElementById('app')!
-type Screen = 'chats' | 'chat' | 'friends' | 'profile' | 'store' | 'other'
+type Screen = 'welcome' | 'chats' | 'chat' | 'contacts' | 'profile' | 'store' | 'other'
 let screen: Screen = 'other'
 let openChat: string | null = null
-const mount = (s: Screen, ...kids: Child[]) => { stopRecording(); screen = s; if (s !== 'chat') openChat = null; root.replaceChildren(...kids.filter(Boolean) as Node[]) }
-const top = (title: string, back?: () => void, ...right: Child[]) =>
-  h('header', { class: 'top' }, back && h('button', { class: 'icon', ariaLabel: 'Back', onClick: back }, '‹'), h('h2', {}, title), ...right)
-
-let toastTimer = 0
-function toast(text: string, action?: { label: string; run: () => void }) {
-  const el = document.getElementById('toast')!
-  el.replaceChildren(h('span', {}, text), ...(action ? [h('button', { onClick: () => { el.hidden = true; action.run() } }, action.label)] : []))
-  el.hidden = false
-  clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => { el.hidden = true }, 6000)
+let leaveScreen: (() => void) | null = null
+function mount(s: Screen, ...kids: Child[]) {
+  stopRecording(false)
+  leaveScreen?.()
+  leaveScreen = null
+  closeOverlay()
+  // a notice belongs to the screen it was about — not carried over to the next one; but a re-render right after the
+  // notice appeared (an event refreshes the list and shows the news) keeps it
+  if (Date.now() - bannerAt > 1500) hideBanner()
+  screen = s
+  if (s !== 'chat') openChat = null
+  root.replaceChildren(...kids.filter(Boolean) as Node[])
 }
-const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const top = (title: Child, back?: () => void, ...right: Child[]) =>
+  h('header', { class: 'top' }, back ? iconBtn('back', 'Back', back, 'back') : null, typeof title === 'string' ? h('h2', {}, title) : title, h('div', { class: 'top-actions' }, ...right))
+
+/** Banner at the top (like the system ones): never covers the composer, the tab bar or a button */
+let bannerTimer = 0
+let bannerAt = 0
+function banner(text: string, opts: { action?: { label: string; run: () => void }; kind?: 'error' | 'info'; ms?: number } = {}) {
+  const el = document.getElementById('toast')!
+  el.className = `toast${opts.kind === 'error' ? ' error' : ''}`
+  el.replaceChildren(h('span', {}, text), ...(opts.action ? [h('button', { type: 'button', onClick: () => { hideBanner(); opts.action!.run() } }, opts.action.label)] : []))
+  el.hidden = false
+  bannerAt = Date.now()
+  clearTimeout(bannerTimer)
+  bannerTimer = window.setTimeout(hideBanner, opts.ms ?? (opts.action ? 6000 : 3500))
+}
+function hideBanner() { const el = document.getElementById('toast'); if (el) el.hidden = true; clearTimeout(bannerTimer) }
+const failed = (r: Res<unknown>, fallback?: string) => banner(human(r, fallback), { kind: 'error' })
+
+/** Modal layer: one at a time (a dialog or an action sheet); Esc and the backdrop close it */
+let overlayClose: (() => void) | null = null
+function closeOverlay() { overlayClose?.(); overlayClose = null }
+function openOverlay(content: HTMLElement, label: string, onCancel: () => void) {
+  closeOverlay()
+  const back = h('div', { class: 'overlay', role: 'presentation' })
+  const box = h('div', { class: `${content.className} sheet-box`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label })
+  box.append(...content.childNodes)
+  back.append(box)
+  const prevFocus = document.activeElement as HTMLElement | null
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); prevFocus?.focus?.() }
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { closeOverlay(); onCancel() } }
+  back.onclick = (e) => { if (e.target === back) { closeOverlay(); onCancel() } }
+  document.addEventListener('keydown', onKey)
+  document.body.append(back)
+  overlayClose = close
+  requestAnimationFrame(() => box.querySelector<HTMLElement>('button, input')?.focus())
+}
+/** A real confirmation (instead of "tap again"): title, consequence, the dangerous button in red */
+function confirmDialog(o: { title: string; text?: string; ok: string; danger?: boolean }): Promise<boolean> {
+  return new Promise((done) => {
+    const finish = (v: boolean) => { closeOverlay(); done(v) }
+    openOverlay(h('div', { class: 'dialog' },
+      h('h3', {}, o.title), o.text ? h('p', {}, o.text) : null,
+      h('div', { class: 'dialog-actions' },
+        h('button', { type: 'button', onClick: () => finish(false) }, 'Cancel'),
+        h('button', { type: 'button', class: o.danger ? 'danger-fill' : 'primary', 'data-confirm': '1', onClick: () => finish(true) }, o.ok))), o.title, () => done(false))
+  })
+}
+interface SheetItem { label: string; icon?: string; danger?: boolean; run: () => void }
+/** Action sheet from the bottom (long press on a message, ⋯ menus) */
+function actionSheet(title: string | null, items: SheetItem[]) {
+  openOverlay(h('div', { class: 'action-sheet' },
+    title ? h('p', { class: 'as-title' }, title) : null,
+    ...items.map((it) => h('button', { type: 'button', class: `as-item${it.danger ? ' danger' : ''}`, onClick: () => { closeOverlay(); it.run() } }, it.icon ? icon(it.icon) : null, h('span', {}, it.label))),
+    h('button', { type: 'button', class: 'as-item cancel', onClick: () => closeOverlay() }, 'Cancel')), title ?? 'Actions', () => {})
+}
+
+async function copyText(text: string, done = 'Copied') {
+  try { await navigator.clipboard.writeText(text); banner(done) } catch { banner(text) }
+}
+/** System share sheet (native app: UIActivityViewController / Intent.ACTION_SEND); without it — copy */
+async function share(text: string, url: string) {
+  if (navigator.share) { try { await navigator.share({ title: 'HOLO', text, url }); return } catch { /* cancelled */ } }
+  await copyText(`${text} ${url}`, 'Invite copied — paste it into any chat')
+}
+const referralLink = () => `${location.origin}/emu.html?ref=${account?.referral_code ?? ''}`
+const INVITE_TEXT = 'Join me on HOLO — we send each other holograms. Sign up with my link and we both get 7 days of Pro:'
+
 const featureName = (f: string) => {
   const [k, id] = f.split(':')
-  return k === 'quality' ? `${t(`quality.${id}` as I18nKey)} (quality)` : t(`effect.${id}` as I18nKey)
-}
-const SKU_NAME: Record<string, string> = {
-  'quality.high': 'Quality "High"', 'quality.max': 'Quality "Max"', 'pack.fire': 'Fire pack',
-  'pack.elements': 'Elements pack', 'pack.digital': 'Digital pack', pro: 'Pro — everything, including "Ultra"',
+  return k === 'quality' ? `${t(`quality.${id}` as I18nKey)} quality` : t(`effect.${id}` as I18nKey)
 }
 const convTitle = (c: Conv) => (c.kind === 'group' ? c.title ?? 'Group' : `@${c.peer}`)
-async function copy(text: string) { try { await navigator.clipboard.writeText(text); toast('Copied') } catch { toast(text) } }
-const referralLink = () => `${location.origin}/emu.html?ref=${account?.referral_code ?? ''}`
 
-// ---------------- first launch: an account with no questions, then a nick ----------------
+// ---------------- first launch: welcome → nick (the account is created silently) ----------------
 async function boot() {
   if (!token) {
-    mount('other', top('holo'), h('div', { class: 'body' }, h('p', { class: 'empty' }, 'Creating an account on this device…')))
-    const ref = new URLSearchParams(location.search).get('ref') ?? undefined
-    let r = await api<{ token: string; error?: string }>('/api/v2/accounts', { method: 'POST', json: ref ? { referral_code: ref } : {} })
-    if (r.status === 422 && ref) { toast('Referral code not found — account created without it'); r = await api('/api/v2/accounts', { method: 'POST', json: {} }) }
+    mount('welcome', h('div', { class: 'welcome' }, holoDemo(), h('p', { class: 'hint center' }, 'Setting things up…')))
+    const ref = Q.get('ref') ?? undefined
+    let r = await api<{ token: string }>('/api/v2/accounts', { method: 'POST', json: ref ? { referral_code: ref } : {} })
+    if (r.status === 422 && ref) r = await api('/api/v2/accounts', { method: 'POST', json: {} }) // a wrong invite code must not block the start
     if (r.status !== 201) {
-      mount('other', top('holo'), h('div', { class: 'body' }, h('p', { class: 'error' }, r.body.error ?? `error ${r.status}`), h('button', { onClick: () => void boot() }, 'Retry')))
+      mount('welcome', h('div', { class: 'welcome' }, holoDemo(), h('p', { class: 'error center' }, human(r)), h('button', { class: 'primary wide', type: 'button', onClick: () => void boot() }, 'Try again')))
       return
     }
     token = r.body.token
@@ -109,265 +305,565 @@ async function boot() {
   }
   const me = await api<Account>('/api/v2/me')
   if (me.status === 401) { localStorage.removeItem(K.token); token = null; return void boot() } // the server forgot the account (different storage)
+  if (me.status !== 200) {
+    mount('welcome', h('div', { class: 'welcome' }, holoDemo(), h('p', { class: 'error center' }, human(me)), h('button', { class: 'primary wide', type: 'button', onClick: () => void boot() }, 'Try again')))
+    return
+  }
   account = me.body
   put(K.account, account)
-  await loadRights()
-  if (!account.nick) return nickScreen()
+  void loadRights()
+  if (!account.nick) return welcome()
   void listen()
   void chats()
 }
 
+/** A small looping hologram: shows in one glance what the app does */
+function holoDemo(): HTMLElement {
+  const d = h('div', { class: 'holo-demo', 'aria-hidden': 'true' })
+  d.innerHTML = `<svg viewBox="0 0 160 200"><defs>
+    <linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bff1ff"/><stop offset="1" stop-color="#3fb7ff" stop-opacity=".25"/></linearGradient>
+    <radialGradient id="pd"><stop offset="0" stop-color="#9fe6ff"/><stop offset="1" stop-color="#5ec8ff" stop-opacity="0"/></radialGradient>
+    <pattern id="sl" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" opacity=".22"/></pattern></defs>
+    <path class="cone" d="M48 182 L66 70 L94 70 L112 182 Z" fill="#5ec8ff" opacity=".10"/>
+    <g class="fig"><ellipse cx="80" cy="54" rx="15" ry="18" fill="url(#hg)"/><path d="M74 70h12v12h-12z" fill="url(#hg)"/>
+    <path d="M40 152c1-24 8-42 22-48 6-3 11-4 18-4s12 1 18 4c14 6 21 24 22 48z" fill="url(#hg)"/>
+    <rect x="44" y="36" width="72" height="116" fill="url(#sl)"/></g>
+    <ellipse cx="80" cy="184" rx="44" ry="9" fill="url(#pd)"/><ellipse cx="80" cy="184" rx="30" ry="5" fill="none" stroke="#9fe6ff" stroke-width="1.5"/></svg>`
+  return d
+}
+
+function welcome() {
+  mount('welcome', h('div', { class: 'welcome' },
+    holoDemo(),
+    h('h1', {}, 'Send yourself as a hologram'),
+    h('p', { class: 'lead' }, 'Record a short video — your friend sees you standing right in their room. Plus chats, voice and video notes.'),
+    h('button', { class: 'primary wide', type: 'button', onClick: () => nickScreen() }, 'Get started'),
+    h('button', { class: 'link', type: 'button', onClick: () => claimScreen() }, 'I already have an account')))
+}
+
+const NICK_RE = /^[a-z0-9_.]{3,20}$/
+/**
+ * Nick field with "@" and a live check before pressing anything. mode "new" — choosing your nick: ok when it is free;
+ * mode "find" — adding a friend: ok when such a person exists.
+ */
+function nickField(onState: (nick: string, ok: boolean) => void, mode: 'new' | 'find' = 'new', placeholder = 'yournick') {
+  const input = h('input', { placeholder, autocapitalize: 'off', autocomplete: 'off', spellcheck: false, maxLength: 20, 'aria-describedby': 'nick-state', inputMode: 'text' })
+  const state = h('p', { class: 'field-state', id: 'nick-state', 'aria-live': 'polite' }, '3–20 characters: a–z, 0–9, _ and .')
+  let seq = 0, timer = 0
+  input.oninput = () => {
+    const v = input.value.trim().toLowerCase().replace(/^@/, '')
+    if (input.value !== v) input.value = v
+    clearTimeout(timer)
+    const my = ++seq
+    onState(v, false)
+    if (!v) { state.className = 'field-state'; state.textContent = '3–20 characters: a–z, 0–9, _ and .'; return }
+    if (!NICK_RE.test(v)) { state.className = 'field-state bad'; state.textContent = v.length < 3 ? 'At least 3 characters' : 'Only a–z, 0–9, _ and .'; return }
+    state.className = 'field-state'; state.textContent = 'Checking…'
+    timer = window.setTimeout(async () => {
+      const r = await api(`/api/v2/users/${encodeURIComponent(v)}`)
+      if (my !== seq) return
+      if (r.status !== 200 && r.status !== 404) { state.className = 'field-state bad'; state.textContent = human(r); return onState(v, false) }
+      const exists = r.status === 200
+      const ok = mode === 'new' ? !exists : exists && v !== account?.nick
+      state.className = `field-state ${ok ? 'good' : 'bad'}`
+      state.textContent = mode === 'new'
+        ? (exists ? `@${v} is taken` : `@${v} is available`)
+        : (v === account?.nick ? 'That is you' : exists ? `@${v} found` : `No one with the nick @${v}`)
+      onState(v, ok)
+    }, 300)
+  }
+  return { el: h('div', { class: 'nick-field' }, h('span', { class: 'at' }, '@'), input), input, state }
+}
+
 function nickScreen() {
-  const input = h('input', { placeholder: 'nick: latin letters, digits, _ and .', autocapitalize: 'off', autocomplete: 'off', maxLength: 20 })
-  const err = h('p', { class: 'error' })
+  let nick = '', ok = false
+  const btn = h('button', { class: 'primary wide', type: 'button', disabled: true }, 'Continue')
+  const f = nickField((n, good) => { nick = n; ok = good; btn.disabled = !good })
   const save = async () => {
-    const r = await api<{ nick?: string; error?: string }>('/api/v2/me', { method: 'PATCH', json: { nick: input.value.trim().toLowerCase() } })
-    if (r.status !== 200) { err.textContent = r.body.error ?? `error ${r.status}`; return }
+    if (!ok) return
+    btn.disabled = true
+    const r = await api<{ nick?: string }>('/api/v2/me', { method: 'PATCH', json: { nick } })
+    if (r.status !== 200) { btn.disabled = false; f.state.className = 'field-state bad'; f.state.textContent = human(r); return }
     account!.nick = r.body.nick!
     put(K.account, account)
     void listen()
     void chats()
   }
-  input.onkeydown = (e) => { if (e.key === 'Enter') void save() }
-  const code = h('input', { placeholder: 'code from your old phone', autocapitalize: 'off', autocomplete: 'off', maxLength: 10 })
-  const claim = async () => {
-    const r = await api<{ token?: string; error?: string }>('/api/v2/accounts/claim', { method: 'POST', json: { code: code.value.trim() } })
-    if (r.status !== 200) return toast(r.body.error ?? `error ${r.status}`)
-    // this placeholder account without a nick is not needed: delete it and switch to the transferred one
+  btn.onclick = () => void save()
+  f.input.onkeydown = (e) => { if (e.key === 'Enter') void save() }
+  mount('welcome', top('', () => welcome()), h('div', { class: 'body narrow' },
+    h('h1', { class: 'screen-title' }, 'Pick a nickname'),
+    h('p', { class: 'lead' }, 'Friends find you by it. No phone number, no email.'),
+    f.el, f.state, btn))
+  f.input.focus()
+}
+
+function claimScreen() {
+  const code = h('input', { class: 'code-input', placeholder: 'abcde12345', autocapitalize: 'off', autocomplete: 'one-time-code', spellcheck: false, maxLength: 10, 'aria-label': 'Code from your old phone' })
+  const btn = h('button', { class: 'primary wide', type: 'button', disabled: true }, 'Sign in')
+  code.oninput = () => { code.value = code.value.toLowerCase().replace(/[^a-z0-9]/g, ''); btn.disabled = code.value.length !== 10 }
+  btn.onclick = async () => {
+    btn.disabled = true
+    const r = await api<{ token?: string }>('/api/v2/accounts/claim', { method: 'POST', json: { code: code.value } })
+    if (r.status !== 200) { btn.disabled = false; return banner(r.status === 404 ? 'The code did not match or has expired — get a new one on your old phone' : human(r), { kind: 'error' }) }
+    // the placeholder account of this device (no nick yet) is not needed: delete it, switch to the transferred one
     await api('/api/v2/me', { method: 'DELETE', json: { confirm: true } })
     token = r.body.token!
     put(K.token, token)
     void boot()
   }
-  mount('other', top('Your nick'), h('div', { class: 'body' },
-    h('p', { class: 'hint' }, 'Friends find you by your nick. Nothing else is asked: the account is already created on this device.'),
-    h('div', { class: 'field' }, input, h('button', { class: 'primary', onClick: () => void save() }, 'Done')), err,
-    h('div', { class: 'card' }, h('h3', {}, 'Already have an account?'), h('p', { class: 'sub' }, 'On your old phone: Profile → "Move to another phone". Enter the code:'),
-      h('div', { class: 'field' }, code, h('button', { onClick: () => void claim() }, 'Sign in')))))
-  input.focus()
+  mount('welcome', top('', () => welcome()), h('div', { class: 'body narrow' },
+    h('h1', { class: 'screen-title' }, 'Move your account here'),
+    h('ol', { class: 'steps' }, h('li', {}, 'On your old phone open Profile → Move to another phone'), h('li', {}, 'Enter the 10-character code here')),
+    code, btn,
+    h('p', { class: 'hint' }, 'Your chats and purchases come with you. The old phone will be signed out.')))
+  code.focus()
 }
 
 // ---------------- events: long polling ----------------
 let listening = false
 let incomingCount = 0
+const justAccepted = new Set<string>()
 async function listen() {
   if (listening) return
   listening = true
   let cursor = (await api<{ cursor: string }>('/api/v2/events')).body.cursor
   for (;;) {
-    const r = await api<{ cursor: string; events: { type: string; data: any }[]; reset: boolean }>(`/api/v2/events?after=${encodeURIComponent(cursor)}`).catch(() => undefined)
-    if (!r || r.status !== 200) { await new Promise((res) => setTimeout(res, 3000)); continue }
+    const r = await api<{ cursor: string; events: { type: string; data: any }[]; reset: boolean }>(`/api/v2/events?after=${encodeURIComponent(cursor)}`)
+    if (r.status !== 200) { await new Promise((res) => setTimeout(res, 3000)); continue }
     cursor = r.body.cursor
     if (r.body.reset) { refresh(); continue }
-    for (const e of r.body.events) onEvent(e.type, e.data)
+    for (const e of r.body.events) { try { onEvent(e.type, e.data) } catch (x) { console.error(x) } }
   }
 }
 function onEvent(type: string, d: any) {
   if (type === 'message.new') {
     const m = d.message as Message
     if ((screen === 'chat' && openChat === d.conversation_id) || loading?.id === d.conversation_id) { appendMessage(m); return }
-    if (m.author !== account?.nick) toast(`${m.author}: ${preview(m)}`, { label: 'Open', run: () => void chat(d.conversation_id) })
     if (screen === 'chats') void chats()
+    else if (m.author !== account?.nick && !muted.has(d.conversation_id)) banner(`${m.author}: ${preview(m)}`, { action: { label: 'Open', run: () => void chat(d.conversation_id) } })
   } else if (type === 'message.deleted') {
-    if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
+    if (screen === 'chat' && openChat === d.conversation_id) markDeleted(d.message_id)
     else if (screen === 'chats') void chats()
   } else if (type === 'read') {
-    if (screen === 'chats') void chats() // in an open chat a read receipt changes nothing on screen
+    if (screen === 'chat' && openChat === d.conversation_id) onRead(d.nick, d.message_id)
+    else if (screen === 'chats') void chats()
   } else if (type === 'conversation.updated') {
     if (screen === 'chats') void chats()
     else if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
   } else if (type === 'typing') {
     if (screen === 'chat' && openChat === d.conversation_id) showTyping(d.nick)
   } else if (type === 'holo.ready' || type === 'holo.failed') {
-    // holo ready — no need to wait for polling: redraw the bubble (the feed is rebuilt with the new status)
     if (screen === 'chat' && openChat === d.conversation_id) void chat(d.conversation_id, true)
     else if (screen === 'chats') void chats()
   } else if (type === 'friend.request') {
-    toast(`@${d.nick} wants to be friends`, { label: 'Friends', run: () => void friends() })
-    if (screen === 'friends') void friends(); else updateBadge()
-  } else if (type === 'friend.accepted' || type === 'friend.removed') {
-    if (screen === 'friends') void friends(); else updateBadge()
+    updateBadge()
+    if (screen === 'contacts') void contacts()
+    else banner(`@${d.nick} wants to be friends`, { action: { label: 'View', run: () => void contacts() } })
+  } else if (type === 'friend.accepted') {
+    const other = (d.nicks as string[]).find((n) => n !== account?.nick)
+    updateBadge()
+    if (screen === 'contacts') void contacts()
+    // the one who sent the request learns it was accepted; the one who accepted already knows
+    if (other && !justAccepted.delete(other)) banner(`@${other} accepted your request — you are friends now`, { action: { label: 'Message', run: () => void openDirect(other) } })
+  } else if (type === 'friend.removed') {
+    updateBadge()
+    if (screen === 'contacts') void contacts()
   }
 }
 function refresh() {
   if (screen === 'chats') void chats()
   else if (screen === 'chat' && openChat) void chat(openChat, true)
-  else if (screen === 'friends') void friends()
+  else if (screen === 'contacts') void contacts()
 }
 async function updateBadge() {
   const f = await api<Friends>('/api/v2/friends')
   incomingCount = f.body.incoming?.length ?? 0
-  const b = document.querySelector<HTMLElement>('.tabs [data-tab=friends]')
-  if (b) b.textContent = incomingCount ? `Friends · ${incomingCount}` : 'Friends'
+  const b = document.querySelector<HTMLElement>('.tabs [data-tab=contacts] .tab-badge')
+  if (b) { b.textContent = String(incomingCount); b.hidden = !incomingCount }
 }
 
 // ---------------- tabs ----------------
-type Tab = 'chats' | 'friends' | 'profile'
-const tabsEl = (on: Tab) => h('nav', { class: 'tabs' },
-  ...([['chats', 'Chats', chats], ['friends', incomingCount ? `Friends · ${incomingCount}` : 'Friends', friends], ['profile', 'Profile', profile]] as const)
-    .map(([id, label, go]) => { const b = h('button', { class: id === on ? 'on' : '', onClick: () => void go() }, label); b.dataset.tab = id; return b }))
+type Tab = 'chats' | 'contacts' | 'profile'
+const TABS: [Tab, string, string, () => void][] = [['chats', 'Chats', 'chats', () => void chats()], ['contacts', 'Contacts', 'contacts', () => void contacts()], ['profile', 'Profile', 'profile', () => void profile()]]
+const tabsEl = (on: Tab) => h('nav', { class: 'tabs', 'aria-label': 'Sections' },
+  ...TABS.map(([id, label, ic, go]) => {
+    const b = h('button', { type: 'button', class: id === on ? 'on' : '', onClick: go, 'aria-current': id === on ? 'page' : undefined, 'data-tab': id },
+      h('span', { class: 'tab-ic' }, icon(ic), id === 'contacts' ? h('span', { class: 'tab-badge', hidden: !incomingCount, 'aria-label': 'requests' }, String(incomingCount)) : null),
+      h('span', { class: 'tab-label' }, label))
+    return b
+  }))
 
-const preview = (m: Message) => m.deleted ? 'message deleted' : m.kind === 'text' ? m.body! : m.kind === 'voice' ? '🎤 voice message' : m.kind === 'video_note' ? '⏺ video message' : '◉ hologram'
+const preview = (m: Message): string => m.deleted ? 'Message deleted' : m.kind === 'text' ? m.body! : m.kind === 'voice' ? 'Voice message' : m.kind === 'video_note' ? 'Video message' : 'Hologram'
 
+// ---------------- chat list ----------------
+let chatFilter = ''
 async function chats() {
   const r = await api<{ conversations: Conv[] }>('/api/v2/conversations')
-  const list = r.body.conversations ?? []
-  const items = list.length
-    ? list.map((c) => h('button', { class: 'item', onClick: () => void chat(c.id) },
-      h('span', { class: 'ava' }, c.kind === 'group' ? '👥' : (c.peer ?? '?')[0].toUpperCase()),
-      h('span', { class: 'main' }, h('div', { class: 'name' }, convTitle(c)),
-        h('div', { class: 'sub' }, c.last_message ? `${c.last_message.author === account?.nick ? 'You' : c.last_message.author}: ${preview(c.last_message)}` : 'no messages')),
-      c.unread ? h('span', { class: 'badge' }, String(c.unread)) : null))
-    : [h('p', { class: 'empty' }, 'No chats yet. Add a friend by nick in the "Friends" tab — or record a hologram with the ◉ button and choose who gets it.')]
+  if (r.status !== 200 && r.status !== 0) return failed(r)
+  const all = r.body.conversations ?? []
+  const search = h('input', { type: 'search', class: 'search', placeholder: 'Search chats', value: chatFilter, 'aria-label': 'Search chats' })
+  const list = h('div', { class: 'list', role: 'list' })
+  const render = () => {
+    const q = chatFilter.trim().toLowerCase()
+    const shown = all.filter((c) => !q || convTitle(c).toLowerCase().includes(q))
+    list.replaceChildren(...shown.map(chatRow))
+    if (all.length && !shown.length) list.append(h('p', { class: 'empty small' }, `No chats with "${chatFilter}"`))
+  }
+  search.oninput = () => { chatFilter = search.value; render() }
+  render()
+  const empty = h('div', { class: 'empty-state' },
+    holoDemo(),
+    h('h3', {}, 'No chats yet'),
+    h('p', {}, 'Add a friend by nick — or record your first hologram and send it as a link.'),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'primary', onClick: () => void contacts(true) }, icon('userPlus'), 'Add a friend'),
+      h('button', { type: 'button', onClick: () => recordHolo() }, icon('holo'), 'Record a hologram')))
   mount('chats',
-    top('Chats', undefined, h('button', { class: 'icon', ariaLabel: 'New group', onClick: () => void newGroup() }, '👥+')),
+    top('Chats', undefined, iconBtn('compose', 'New chat', () => newChatMenu())),
     h('div', { class: 'screen-wrap' },
-      h('div', { class: 'body' }, ...items),
-      h('button', { class: 'fab', ariaLabel: 'Record a hologram', onClick: () => recordHolo() }, '◉')),
+      h('div', { class: 'body list-body' }, all.length ? [search, list] : empty),
+      all.length ? h('button', { class: 'fab', type: 'button', 'aria-label': 'Record a hologram', onClick: () => recordHolo() }, icon('holo'), h('span', {}, 'Hologram')) : null),
     tabsEl('chats'))
   void updateBadge()
 }
 
-async function friends() {
+function readByOthers(c: Conv, m: Message): boolean {
+  const others = c.members.filter((x) => x.nick !== account?.nick)
+  return others.length > 0 && others.every((x) => x.last_read && x.last_read >= m.id)
+}
+function chatRow(c: Conv): HTMLElement {
+  const m = c.last_message
+  const mine = m && m.author === account?.nick
+  const pre = m ? (c.kind === 'group' && !mine ? `${m.author}: ` : '') : ''
+  const holoPrev = m && !m.deleted && m.kind === 'holo'
+  return h('button', { type: 'button', class: `row-item${c.unread ? ' unread' : ''}`, role: 'listitem', onClick: () => void chat(c.id), 'data-chat': c.id },
+    avatar(c.kind === 'group' ? c.title ?? 'g' : c.peer ?? '?', 52, c.kind === 'group'),
+    h('span', { class: 'ri-main' },
+      h('span', { class: 'ri-top' }, h('span', { class: 'ri-name' }, convTitle(c)), muted.has(c.id) ? icon('bellOff', 'muted-ic') : null, h('span', { class: 'ri-time' }, m ? listTime(m.created_at) : listTime(c.created_at))),
+      h('span', { class: 'ri-bottom' },
+        mine && !m!.deleted ? icon(readByOthers(c, m!) ? 'checks' : 'check', `tick${readByOthers(c, m!) ? ' read' : ''}`) : null,
+        h('span', { class: `ri-prev${holoPrev ? ' holo-prev' : ''}` }, m ? `${pre}${holoPrev ? '◉ ' : ''}${preview(m)}` : c.kind === 'group' ? 'Group created' : 'Say hi 👋'),
+        c.unread ? h('span', { class: 'badge', 'aria-label': `${c.unread} unread` }, String(c.unread)) : null)))
+}
+
+function newChatMenu() {
+  actionSheet(null, [
+    { label: 'New chat', icon: 'chats', run: () => void pickPeople({ title: 'New chat', single: true, done: (n) => void openDirect(n[0]) }) },
+    { label: 'New group', icon: 'group', run: () => void newGroup() },
+    { label: 'Add a friend', icon: 'userPlus', run: () => void contacts(true) },
+  ])
+}
+
+// ---------------- contacts ----------------
+async function contacts(focusAdd = false) {
   const r = await api<Friends>('/api/v2/friends')
+  if (r.status !== 200) return failed(r)
   const f = r.body
   incomingCount = f.incoming?.length ?? 0
-  const input = h('input', { placeholder: 'friend nick', autocapitalize: 'off', autocomplete: 'off' })
-  const err = h('p', { class: 'error' })
-  const add = async () => {
-    const nick = input.value.trim().toLowerCase()
-    if (!nick) return
-    const x = await api<{ state?: string; error?: string; code?: string }>('/api/v2/friends', { method: 'POST', json: { nick } })
-    if (x.status >= 400) { err.textContent = x.body.code === 'self' ? 'That is you' : x.body.code === 'not_found' ? 'No such nick' : x.body.error ?? `error ${x.status}`; return }
-    toast(x.body.state === 'friends' ? `@${nick} is now a friend` : `Request sent to @${nick}`)
-    void friends()
+  let nick = '', ok = false
+  const add = h('button', { class: 'primary', type: 'button', disabled: true }, 'Add')
+  const field = nickField((n, found) => { nick = n; ok = found; add.disabled = !found }, 'find', 'friend nick')
+  const doAdd = async () => {
+    if (!ok || !nick) return
+    add.disabled = true
+    const x = await api<{ state?: string }>('/api/v2/friends', { method: 'POST', json: { nick } })
+    if (x.status >= 400 || x.status === 0) { add.disabled = false; field.state.className = 'field-state bad'; field.state.textContent = x.body.code === 'not_found' ? `No one with the nick @${nick}` : human(x); return }
+    banner(x.body.state === 'friends' ? `@${nick} is now your friend` : `Request sent to @${nick}`)
+    void contacts()
   }
-  input.onkeydown = (e) => { if (e.key === 'Enter') void add() }
-  const act = (label: string, run: () => Promise<unknown>) => h('button', { onClick: async (e: Event) => { e.stopPropagation(); await run(); void friends() } }, label)
-  const person = (nick: string, sub: string, ...actions: Child[]) => h('div', { class: 'item' },
-    h('span', { class: 'ava' }, nick[0].toUpperCase()), h('span', { class: 'main' }, h('div', { class: 'name' }, `@${nick}`), h('div', { class: 'sub' }, sub)), ...actions)
-  const section = (title: string, list: HTMLElement[]) => list.length ? [h('h3', { class: 'section' }, title), ...list] : []
-  mount('friends', top('Friends'), h('div', { class: 'body' },
-    h('div', { class: 'field' }, input, h('button', { class: 'primary', onClick: () => void add() }, 'Add')), err,
-    ...section('Want to be friends', f.incoming.map((x) => person(x.nick, 'request',
-      act('Accept', () => api(`/api/v2/friends/${x.nick}/accept`, { method: 'POST' })),
-      act('✕', () => api(`/api/v2/friends/${x.nick}/decline`, { method: 'POST' }))))),
-    ...section('Friends', f.friends.map((x) => {
-      const el = person(x.nick, 'message', act('…', async () => { personMenu(x.nick) }))
-      el.onclick = () => void openDirect(x.nick)
-      el.style.cursor = 'pointer'
-      return el
-    })),
-    ...section('Awaiting reply', f.outgoing.map((x) => person(x.nick, 'request sent', act('Cancel', () => api(`/api/v2/friends/${x.nick}`, { method: 'DELETE' }))))),
-    ...section('Blocked', f.blocked.map((x) => person(x.nick, 'cannot see you or message you', act('Unblock', () => api(`/api/v2/friends/${x.nick}/block`, { method: 'DELETE' }))))),
-    !f.friends.length && !f.incoming.length && !f.outgoing.length ? h('p', { class: 'empty' }, 'Nobody yet') : null,
-    h('div', { class: 'card' }, h('h3', {}, 'Invite'), h('p', { class: 'sub' }, 'When the invited person sends their first holo message, you both get a bonus (by default — Pro for 7 days).'),
-      h('div', { class: 'field' }, h('input', { readOnly: true, value: referralLink() }), h('button', { onClick: () => void copy(referralLink()) }, 'Copy')))),
-  tabsEl('friends'))
+  add.onclick = () => void doAdd()
+  field.input.onkeydown = (e) => { if (e.key === 'Enter') void doAdd() }
+  const section = (title: string, items: HTMLElement[]) => items.length ? [h('h3', { class: 'section' }, title, h('span', { class: 'count' }, String(items.length))), h('div', { class: 'list' }, items)] : []
+  const person = (n: string, sub: string, onClick: (() => void) | null, ...actions: Child[]) => {
+    const el = h('div', { class: 'row-item static', 'data-person': n },
+      h('button', { type: 'button', class: 'ri-hit', onClick: onClick ?? undefined, disabled: !onClick, 'aria-label': `@${n}` }, avatar(n, 44), h('span', { class: 'ri-main' }, h('span', { class: 'ri-name' }, `@${n}`), h('span', { class: 'ri-prev' }, sub))),
+      ...actions)
+    return el
+  }
+  const since = (iso: string) => `Friends since ${new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`
+  mount('contacts', top('Contacts'), h('div', { class: 'body' },
+    h('div', { class: 'card add-card' }, h('h3', {}, 'Add by nick'), h('div', { class: 'field' }, field.el, add), field.state),
+    ...section('Requests', f.incoming.map((x) => person(x.nick, 'wants to be friends', () => personScreen(x.nick, 'incoming'),
+      h('button', { type: 'button', class: 'primary sm', onClick: async () => { justAccepted.add(x.nick); const r2 = await api(`/api/v2/friends/${x.nick}/accept`, { method: 'POST' }); if (r2.status !== 200) failed(r2); void contacts() } }, 'Accept'),
+      iconBtn('close', `Decline @${x.nick}`, async () => { await api(`/api/v2/friends/${x.nick}/decline`, { method: 'POST' }); void contacts() })))),
+    ...section('Friends', f.friends.map((x) => person(x.nick, since(x.since), () => void openDirect(x.nick),
+      iconBtn('more', `More about @${x.nick}`, () => personMenu(x.nick))))),
+    ...section('Sent requests', f.outgoing.map((x) => person(x.nick, 'waiting for an answer', null,
+      h('button', { type: 'button', class: 'sm', onClick: async () => { await api(`/api/v2/friends/${x.nick}`, { method: 'DELETE' }); void contacts() } }, 'Cancel')))),
+    ...section('Blocked', f.blocked.map((x) => person(x.nick, 'cannot see you or message you', null,
+      h('button', { type: 'button', class: 'sm', onClick: async () => { await api(`/api/v2/friends/${x.nick}/block`, { method: 'DELETE' }); void contacts() } }, 'Unblock')))),
+    !f.friends.length && !f.incoming.length && !f.outgoing.length ? h('p', { class: 'empty small' }, 'No friends yet — add someone by nick or invite them.') : null,
+    inviteCard()),
+  tabsEl('contacts'))
+  if (focusAdd) field.input.focus()
 }
-/** A person: remove from friends, block, report */
+
+function inviteCard() {
+  return h('div', { class: 'card invite' },
+    h('div', { class: 'invite-head' }, icon('gift', 'big accent'), h('div', {}, h('h3', {}, 'Invite friends — you both get 7 days of Pro'), h('p', { class: 'sub' }, 'The bonus comes when your friend sends their first hologram.'))),
+    h('button', { type: 'button', class: 'primary wide', onClick: () => void share(INVITE_TEXT, referralLink()) }, icon('share'), 'Invite'))
+}
+
+/** ⋯ on a person: everything that can be done with them (A1: block and report always reachable) */
 function personMenu(nick: string) {
-  mount('other', top(`@${nick}`, () => void friends()), h('div', { class: 'body' },
-    h('button', { onClick: () => void openDirect(nick) }, 'Message'),
-    h('button', { onClick: async (e: Event) => { if (!confirmInline(e.currentTarget as HTMLElement, `Remove @${nick} from friends?`)) return; await api(`/api/v2/friends/${nick}`, { method: 'DELETE' }); void friends() } }, 'Remove from friends'),
-    h('button', { onClick: async (e: Event) => { if (!confirmInline(e.currentTarget as HTMLElement, `Block @${nick}? They will not know`)) return; await api(`/api/v2/friends/${nick}/block`, { method: 'POST' }); void friends() } }, 'Block'),
-    h('button', { onClick: () => reportSheet({ nick }, `@${nick}`) }, 'Report')))
+  actionSheet(`@${nick}`, [
+    { label: 'Message', icon: 'chats', run: () => void openDirect(nick) },
+    { label: 'Send a hologram', icon: 'holo', run: () => void openDirect(nick).then(() => recordHolo(openChat ?? undefined)) },
+    { label: 'View profile', icon: 'profile', run: () => personScreen(nick, 'friend') },
+    { label: 'Remove from friends', icon: 'close', run: () => void removeFriend(nick) },
+    { label: 'Block', icon: 'block', danger: true, run: () => void blockPerson(nick) },
+    { label: 'Report', icon: 'flag', danger: true, run: () => reportScreen({ nick }, `@${nick}`) },
+  ])
+}
+async function removeFriend(nick: string) {
+  if (!await confirmDialog({ title: `Remove @${nick} from friends?`, text: 'You will no longer be able to message each other. The chat history stays.', ok: 'Remove', danger: true })) return
+  const r = await api(`/api/v2/friends/${nick}`, { method: 'DELETE' })
+  if (r.status !== 200) return failed(r)
+  banner(`@${nick} removed from friends`)
+  void contacts()
+}
+async function blockPerson(nick: string) {
+  if (!await confirmDialog({ title: `Block @${nick}?`, text: 'They will not be able to find you or message you. They will not be notified.', ok: 'Block', danger: true })) return
+  const r = await api(`/api/v2/friends/${nick}/block`, { method: 'POST' })
+  if (r.status !== 200) return failed(r)
+  banner(`@${nick} is blocked`)
+  void contacts()
 }
 
-const REASONS: [string, string][] = [['spam', 'Spam'], ['abuse', 'Insults, harassment'], ['nudity', 'Nudity'], ['violence', 'Violence'], ['other', 'Other']]
-function reportSheet(target: { nick?: string; conversation_id?: string; message_id?: string }, label: string) {
-  const back = openChat ? (() => { const id = openChat!; return () => void chat(id) })() : () => void friends()
-  const comment = h('input', { placeholder: 'what is wrong (optional)', maxLength: 500 })
-  mount('other', top('Report', back), h('div', { class: 'body' },
-    h('p', { class: 'hint' }, `About ${label}. A moderator reviews the report; the person will not know about it.`),
-    h('div', { class: 'field' }, comment),
-    ...REASONS.map(([reason, text]) => h('button', { onClick: async () => {
-      const r = await api<{ error?: string }>('/api/v2/reports', { method: 'POST', json: { ...target, reason, ...(comment.value.trim() ? { comment: comment.value.trim() } : {}) } })
-      toast(r.status === 201 ? 'Report sent — thank you' : r.body.error ?? `error ${r.status}`)
-      back()
-    } }, text))))
+function personScreen(nick: string, rel: 'friend' | 'incoming' | 'group') {
+  const back = openChat ? (() => { const id = openChat!; return () => void chat(id) })() : () => void contacts()
+  mount('other', top('', back), h('div', { class: 'body person' },
+    h('div', { class: 'person-head' }, avatar(nick, 96), h('h2', {}, `@${nick}`)),
+    h('div', { class: 'row' },
+      rel === 'incoming'
+        ? h('button', { type: 'button', class: 'primary', onClick: async () => { justAccepted.add(nick); await api(`/api/v2/friends/${nick}/accept`, { method: 'POST' }); void openDirect(nick) } }, 'Accept request')
+        : h('button', { type: 'button', class: 'primary', onClick: () => void openDirect(nick) }, icon('chats'), 'Message'),
+      rel !== 'incoming' ? h('button', { type: 'button', onClick: () => void openDirect(nick).then(() => recordHolo(openChat ?? undefined)) }, icon('holo'), 'Hologram') : null),
+    h('div', { class: 'list menu-list' },
+      rel === 'friend' ? h('button', { type: 'button', class: 'menu-item', onClick: () => void removeFriend(nick) }, icon('close'), 'Remove from friends') : null,
+      h('button', { type: 'button', class: 'menu-item danger', onClick: () => void blockPerson(nick) }, icon('block'), 'Block'),
+      h('button', { type: 'button', class: 'menu-item danger', onClick: () => reportScreen({ nick }, `@${nick}`) }, icon('flag'), 'Report'))))
 }
 
-/** Confirmation without a system dialog (it blocks browser automation): a second tap means yes */
-const armed = new WeakSet<HTMLElement>()
-function confirmInline(el: HTMLElement, text: string) {
-  if (armed.has(el)) return true
-  armed.add(el)
-  toast(`${text} Tap again`)
-  setTimeout(() => armed.delete(el), 4000)
-  return false
+const REASONS: [string, string][] = [['spam', 'Spam or scam'], ['abuse', 'Insults or harassment'], ['nudity', 'Nudity or sexual content'], ['violence', 'Violence or threats'], ['other', 'Something else']]
+function reportScreen(target: { nick?: string; conversation_id?: string; message_id?: string }, label: string) {
+  const back = openChat ? (() => { const id = openChat!; return () => void chat(id, true) })() : () => void contacts()
+  let reason = ''
+  const comment = h('textarea', { placeholder: 'Anything else the moderator should know? (optional)', maxLength: 500, rows: 3 })
+  const send = h('button', { type: 'button', class: 'primary wide', disabled: true }, 'Send report')
+  const opts = REASONS.map(([id, text]) => h('label', { class: 'radio-row' }, h('input', { type: 'radio', name: 'reason', value: id, onChange: () => { reason = id; send.disabled = false } }), h('span', {}, text)))
+  send.onclick = async () => {
+    send.disabled = true
+    const r = await api('/api/v2/reports', { method: 'POST', json: { ...target, reason, ...(comment.value.trim() ? { comment: comment.value.trim() } : {}) } })
+    if (r.status !== 201) { send.disabled = false; return failed(r) }
+    back()
+    banner('Thank you — a moderator will review it. They will not know who reported.')
+  }
+  mount('other', top('Report', back), h('div', { class: 'body narrow' },
+    h('p', { class: 'lead' }, `What is wrong with ${label}?`),
+    h('div', { class: 'radios', role: 'radiogroup' }, opts), comment, send,
+    target.nick ? h('button', { type: 'button', class: 'link', onClick: () => void blockPerson(target.nick!) }, `Also block @${target.nick}`) : null))
 }
 
 async function openDirect(nick: string) {
-  const r = await api<Conv & { error?: string }>('/api/v2/conversations', { method: 'POST', json: { kind: 'direct', nick } })
-  if (r.status !== 200) return toast(r.body.error ?? `error ${r.status}`)
-  void chat(r.body.id)
+  const r = await api<Conv>('/api/v2/conversations', { method: 'POST', json: { kind: 'direct', nick } })
+  if (r.status !== 200) return failed(r)
+  await chat(r.body.id)
+}
+
+/** People picker with avatars, search and chips (new chat, new group, add to group) */
+async function pickPeople(o: { title: string; single?: boolean; exclude?: Set<string>; done: (nicks: string[]) => void; back?: () => void; next?: string }) {
+  const f = (await api<Friends>('/api/v2/friends')).body
+  const people = (f.friends ?? []).map((x) => x.nick).filter((n) => !o.exclude?.has(n))
+  const back = o.back ?? (() => void chats())
+  if (!people.length) {
+    mount('other', top(o.title, back), h('div', { class: 'body' }, h('div', { class: 'empty-state' },
+      h('h3', {}, o.exclude?.size ? 'Everyone is already here' : 'No friends yet'), h('p', {}, 'Add friends by nick first.'),
+      h('button', { type: 'button', class: 'primary', onClick: () => void contacts(true) }, icon('userPlus'), 'Add a friend'))))
+    return
+  }
+  const chosen = new Set<string>()
+  const chips = h('div', { class: 'chips', 'aria-live': 'polite' })
+  const next = h('button', { type: 'button', class: 'primary', disabled: true }, o.next ?? 'Next')
+  const search = h('input', { type: 'search', class: 'search', placeholder: 'Search', 'aria-label': 'Search friends' })
+  const list = h('div', { class: 'list' })
+  const render = () => {
+    chips.replaceChildren(...[...chosen].map((n) => h('button', { type: 'button', class: 'chip', onClick: () => { chosen.delete(n); render() }, 'aria-label': `Remove @${n}` }, avatar(n, 24), `@${n}`, icon('close'))))
+    next.disabled = !chosen.size
+    const q = search.value.trim().toLowerCase()
+    list.replaceChildren(...people.filter((n) => !q || n.includes(q)).map((n) => h('button', { type: 'button', class: `row-item pick${chosen.has(n) ? ' on' : ''}`, role: o.single ? 'button' : 'checkbox', 'aria-checked': o.single ? undefined : String(chosen.has(n)),
+      onClick: () => { if (o.single) return o.done([n]); chosen.has(n) ? chosen.delete(n) : chosen.add(n); render() } },
+    avatar(n, 44), h('span', { class: 'ri-main' }, h('span', { class: 'ri-name' }, `@${n}`)), o.single ? icon('chevron', 'chev') : h('span', { class: 'checkbox', 'aria-hidden': 'true' }, chosen.has(n) ? icon('check') : null))))
+  }
+  search.oninput = render
+  next.onclick = () => o.done([...chosen])
+  render()
+  mount('other', top(o.title, back, o.single ? null : next), h('div', { class: 'body' }, o.single ? null : chips, search, list))
 }
 
 async function newGroup() {
-  const f = (await api<Friends>('/api/v2/friends')).body
-  if (!f.friends.length) return toast('Add friends first', { label: 'Friends', run: () => void friends() })
-  const title = h('input', { placeholder: 'group name', maxLength: 64 })
-  const boxes = f.friends.map((x) => h('input', { type: 'checkbox', value: x.nick }))
-  mount('other', top('New group', () => void chats()), h('div', { class: 'body' }, h('div', { class: 'field' }, title),
-    h('div', { class: 'pick' }, ...boxes.map((b) => h('label', {}, b, `@${b.value}`))),
-    h('button', { class: 'primary', onClick: async () => {
-      const nicks = boxes.filter((b) => b.checked).map((b) => b.value)
-      if (!nicks.length) return toast('Choose members')
-      const r = await api<Conv & { error?: string }>('/api/v2/conversations', { method: 'POST', json: { kind: 'group', title: title.value.trim() || nicks.map((m) => `@${m}`).join(', ').slice(0, 64), nicks } })
-      if (r.status !== 201) return toast(r.body.error ?? `error ${r.status}`)
-      void chat(r.body.id)
-    } }, 'Create'),
-    h('p', { class: 'hint' }, 'In a group, a one-time hologram is one view per member.')))
+  await pickPeople({ title: 'New group', next: 'Next', done: (nicks) => groupName(nicks) })
+}
+function groupName(nicks: string[]) {
+  const title = h('input', { placeholder: 'Group name', maxLength: 64, 'aria-label': 'Group name' })
+  const create = h('button', { type: 'button', class: 'primary wide' }, 'Create group')
+  create.onclick = async () => {
+    create.disabled = true
+    const r = await api<Conv>('/api/v2/conversations', { method: 'POST', json: { kind: 'group', title: title.value.trim() || nicks.map((m) => `@${m}`).join(', ').slice(0, 64), nicks } })
+    if (r.status !== 201) { create.disabled = false; return failed(r) }
+    void chat(r.body.id)
+  }
+  title.onkeydown = (e) => { if (e.key === 'Enter') create.click() }
+  mount('other', top('New group', () => void newGroup()), h('div', { class: 'body narrow' },
+    h('div', { class: 'group-head' }, avatar(title.value || nicks.join(' '), 72, true), title),
+    h('p', { class: 'hint' }, `${nicks.length + 1} members: you, ${nicks.map((n) => `@${n}`).join(', ')}`),
+    h('p', { class: 'hint' }, 'A one-time hologram in a group can be viewed once by each member.'),
+    create))
+  title.focus()
 }
 
 // ---------------- chat ----------------
 let feedEl: HTMLElement | null = null
+let openConv: Conv | null = null
 let lastSeen: string | null = null
+let replyTo: Message | null = null
 /** While a chat feed loads, new messages from events accumulate here — otherwise they would land in the old feed and be lost */
 let loading: { id: string; msgs: Message[] } | null = null
+let renderedMsgs: Message[] = []
+
 async function chat(id: string, keepScroll = false) {
   const pending = { id, msgs: [] as Message[] }
   loading = pending
   const [c, m] = await Promise.all([api<Conv>(`/api/v2/conversations/${id}`), api<{ messages: Message[] }>(`/api/v2/conversations/${id}/messages?limit=100`)])
   if (loading === pending) loading = null
   else return // something else (or the same chat again) was opened while loading — the latest call renders
-  if (c.status !== 200) return void chats()
+  if (c.status !== 200) { if (c.status === 404) banner('This chat is no longer available'); return void chats() }
   const conv = c.body
   const prevScroll = keepScroll && feedEl && openChat === id ? feedEl.scrollTop : null
-  const feed = h('div', { class: 'feed' }, ...m.body.messages.map(bubble))
-  const input = h('input', { placeholder: 'Message', enterKeyHint: 'send', maxLength: 4000 })
-  const send = async () => {
-    const body = input.value.trim()
-    if (!body) return
-    input.value = ''
-    const r = await api<Message & { error?: string }>(`/api/v2/conversations/${id}/messages`, { method: 'POST', json: { kind: 'text', body }, headers: { 'Idempotency-Key': uid() } })
-    if (r.status !== 201) { input.value = body; toast(r.body.error ?? `error ${r.status}`) } // the reply also arrives as an event — the duplicate is dropped by id
-    else appendMessage(r.body)
-  }
-  input.onkeydown = (e) => { if (e.key === 'Enter') void send() }
-  // "typing…" for the others: the server sends it at most once per 2 s, the client does not ask more often either
-  let typedAt = 0
-  input.oninput = () => { if (Date.now() - typedAt > 2000) { typedAt = Date.now(); void api(`/api/v2/conversations/${id}/typing`, { method: 'POST' }) } }
-  const voice = h('button', { ariaLabel: 'Voice message', onClick: () => void toggleRecording(id, 'voice', voice) }, '🎤')
-  const note = h('button', { ariaLabel: 'Video message', onClick: () => void toggleRecording(id, 'video_note', note) }, '⏺')
-  const members = conv.kind === 'group' ? h('button', { class: 'icon', ariaLabel: 'Members', onClick: () => void groupInfo(conv) }, '👥') : null
-  mount('chat', top(convTitle(conv), () => void chats(), members), h('div', { class: 'typing', id: 'typing', hidden: true }), feed,
-    h('div', { class: 'compose' }, input, voice, note, h('button', { class: 'holo-btn', ariaLabel: 'Hologram', onClick: () => recordHolo(id) }, '◉')))
+  const keepDraft = keepScroll && openChat === id ? (document.getElementById('composer-input') as HTMLTextAreaElement | null)?.value ?? '' : ''
+  if (!(keepScroll && openChat === id)) replyTo = null
+  openConv = conv
+  renderedMsgs = m.body.messages ?? []
+  const feed = h('div', { class: 'feed', role: 'log', 'aria-live': 'polite', 'aria-label': 'Messages' })
+  renderFeed(feed, renderedMsgs, conv)
+  const peer = conv.kind === 'direct' ? conv.peer ?? '?' : null
+  const sub = h('span', { class: 'chat-sub', id: 'chat-sub', 'aria-live': 'polite' }, conv.kind === 'group' ? `${conv.members.length} members` : '')
+  const head = h('button', { type: 'button', class: 'chat-head', onClick: () => (conv.kind === 'group' ? void groupInfo(conv) : personScreen(peer!, 'friend')), 'aria-label': `About ${convTitle(conv)}` },
+    avatar(conv.kind === 'group' ? conv.title ?? 'g' : peer, 38, conv.kind === 'group'),
+    h('span', { class: 'chat-head-text' }, h('span', { class: 'chat-title' }, convTitle(conv)), sub))
+  mount('chat', top(head, () => void chats(), iconBtn('more', 'Chat menu', () => chatMenu(conv))), feed, composer(conv, keepDraft))
   openChat = id
   feedEl = feed
   feed.scrollTop = prevScroll ?? feed.scrollHeight
-  markRead(id, m.body.messages)
+  markRead(id, renderedMsgs)
   for (const x of pending.msgs) appendMessage(x)
 }
+
+function chatMenu(conv: Conv) {
+  const isMuted = muted.has(conv.id)
+  const toggleMute = { label: isMuted ? 'Unmute' : 'Mute', icon: isMuted ? 'bell' : 'bellOff', run: () => { isMuted ? muted.delete(conv.id) : muted.add(conv.id); saveMuted(); banner(isMuted ? 'Notifications are on' : 'Muted — no banners from this chat') } }
+  if (conv.kind === 'group') {
+    actionSheet(conv.title ?? 'Group', [
+      { label: 'Group info', icon: 'info', run: () => void groupInfo(conv) },
+      toggleMute,
+      { label: 'Leave the group', icon: 'close', danger: true, run: () => void leaveGroup(conv) },
+    ])
+  } else {
+    const peer = conv.peer!
+    actionSheet(`@${peer}`, [
+      { label: 'View profile', icon: 'profile', run: () => personScreen(peer, 'friend') },
+      toggleMute,
+      { label: 'Block', icon: 'block', danger: true, run: () => void blockPerson(peer) },
+      { label: 'Report', icon: 'flag', danger: true, run: () => reportScreen({ nick: peer }, `@${peer}`) },
+    ])
+  }
+}
+
+/** Day separators, runs of one author (name only in groups, only on the first), the empty state */
+function renderFeed(feed: HTMLElement, list: Message[], conv: Conv) {
+  feed.replaceChildren()
+  if (!list.length) {
+    const who = conv.kind === 'group' ? 'the group' : `@${conv.peer}`
+    feed.append(h('div', { class: 'feed-empty' },
+      conv.kind === 'group' ? h('p', { class: 'system' }, 'Group created') : null,
+      holoDemo(),
+      h('p', {}, `Say hi to ${who} — or send your first hologram`),
+      h('button', { type: 'button', class: 'primary', onClick: () => recordHolo(conv.id) }, icon('holo'), 'Record a hologram')))
+    return
+  }
+  let prev: Message | null = null
+  for (const m of list) { feed.append(...bubbleWithContext(m, prev, conv)); prev = m }
+}
+function bubbleWithContext(m: Message, prev: Message | null, conv: Conv): HTMLElement[] {
+  const out: HTMLElement[] = []
+  if (!prev || !sameDay(new Date(prev.created_at), new Date(m.created_at))) out.push(h('div', { class: 'day', role: 'separator' }, h('span', {}, dayLabel(m.created_at))))
+  const cont = !!prev && prev.author === m.author && sameDay(new Date(prev.created_at), new Date(m.created_at)) && Date.parse(m.created_at) - Date.parse(prev.created_at) < 5 * 60_000
+  out.push(bubble(m, conv, cont))
+  return out
+}
+
+function composer(conv: Conv, draft: string): HTMLElement {
+  const id = conv.id
+  const wrap = h('div', { class: 'compose-wrap' })
+  const replyBar = h('div', { class: 'reply-bar', hidden: true })
+  const input = h('textarea', { id: 'composer-input', placeholder: 'Message', rows: 1, maxLength: 4000, 'aria-label': 'Message', enterKeyHint: 'send' })
+  input.value = draft
+  const send = iconBtn('send', 'Send', () => void doSend(), 'send-btn')
+  const mic = iconBtn('mic', 'Record a voice message', () => void startRecording(id, 'voice'), 'mic-btn')
+  const note = iconBtn('note', 'Record a video message', () => void startRecording(id, 'video_note'), 'note-btn')
+  const holoBtn = iconBtn('holo', 'Record a hologram', () => recordHolo(id), 'holo-btn')
+  const right = h('div', { class: 'compose-right' })
+  const swap = () => {
+    // WhatsApp/Telegram: with text — "send"; empty — voice and video note
+    right.replaceChildren(...(input.value.trim() ? [send] : [note, mic]))
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(120, input.scrollHeight)}px`
+  }
+  const showReply = () => {
+    replyBar.hidden = !replyTo
+    if (!replyTo) return
+    replyBar.replaceChildren(icon('reply', 'accent'), h('div', { class: 'rb-text' }, h('b', {}, replyTo.author === account?.nick ? 'You' : `@${replyTo.author}`), h('span', {}, preview(replyTo))),
+      iconBtn('close', 'Cancel reply', () => { replyTo = null; showReply() }))
+  }
+  ;(wrap as any).showReply = showReply
+  let typedAt = 0
+  input.oninput = () => {
+    swap()
+    if (input.value.trim() && Date.now() - typedAt > 2000) { typedAt = Date.now(); void api(`/api/v2/conversations/${id}/typing`, { method: 'POST' }) }
+  }
+  input.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void doSend() } }
+  async function doSend() {
+    const body = input.value.trim()
+    if (!body) return
+    const quote = replyTo
+    input.value = ''; replyTo = null; showReply(); swap()
+    const r = await api<Message>(`/api/v2/conversations/${id}/messages`, { method: 'POST', json: { kind: 'text', body, ...(quote ? { reply_to: quote.id } : {}) }, headers: { 'Idempotency-Key': uid() } })
+    if (r.status !== 201) { input.value = body; replyTo = quote; showReply(); swap(); return failed(r) } // the event will also bring it — duplicates are dropped by id
+    appendMessage(r.body)
+  }
+  wrap.append(replyBar, h('div', { class: 'compose', id: 'compose' }, holoBtn, input, right))
+  swap()
+  showReply()
+  return wrap
+}
+const composerShowReply = () => (document.querySelector('.compose-wrap') as any)?.showReply?.()
+
 let typingTimer = 0
 function showTyping(nick: string) {
-  const el = document.getElementById('typing')
-  if (!el) return
-  el.textContent = `${nick} is typing…`
-  el.hidden = false
+  const el = document.getElementById('chat-sub')
+  if (!el || !openConv) return
+  el.textContent = openConv.kind === 'group' ? `${nick} is typing…` : 'typing…'
+  el.classList.add('typing')
   clearTimeout(typingTimer)
-  typingTimer = window.setTimeout(() => { el.hidden = true }, 4000)
+  typingTimer = window.setTimeout(stopTyping, 4000)
+}
+function stopTyping() {
+  clearTimeout(typingTimer)
+  const el = document.getElementById('chat-sub')
+  if (!el || !openConv || !el.classList.contains('typing')) return
+  el.classList.remove('typing')
+  el.textContent = openConv.kind === 'group' ? `${openConv.members.length} members` : ''
 }
 function markRead(cid: string, list: Message[]) {
   const last = list[list.length - 1]
@@ -377,134 +873,329 @@ function markRead(cid: string, list: Message[]) {
 }
 function appendMessage(m: Message) {
   if (loading?.id === m.conversation_id) { loading.msgs.push(m); return }
-  if (!feedEl || openChat !== m.conversation_id || feedEl.querySelector(`[data-id="${m.id}"]`)) return
-  const near = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80
-  feedEl.append(bubble(m))
-  if (m.author !== account?.nick) { const t = document.getElementById('typing'); if (t) t.hidden = true }
+  if (!feedEl || !openConv || openChat !== m.conversation_id || feedEl.querySelector(`[data-id="${m.id}"]`)) return
+  const near = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 120
+  const prev = renderedMsgs[renderedMsgs.length - 1] ?? null
+  if (!renderedMsgs.length) feedEl.replaceChildren()
+  renderedMsgs.push(m)
+  feedEl.append(...bubbleWithContext(m, prev, openConv))
+  if (m.author !== account?.nick) stopTyping() // the message arrived — they are no longer typing
   if (near || m.author === account?.nick) feedEl.scrollTop = feedEl.scrollHeight
-  markRead(m.conversation_id, [m])
+  if (m.author !== account?.nick) markRead(m.conversation_id, [m])
+}
+function onRead(nick: string, messageId: string) {
+  if (!openConv || nick === account?.nick) return
+  const mem = openConv.members.find((x) => x.nick === nick)
+  if (mem) mem.last_read = messageId
+  // repaint the ticks of own messages
+  for (const el of feedEl?.querySelectorAll<HTMLElement>('.msg.me[data-id]') ?? []) {
+    const m = renderedMsgs.find((x) => x.id === el.dataset.id)
+    const tk = el.querySelector('.tick')
+    if (m && tk) tk.replaceWith(tick(m))
+  }
+}
+function markDeleted(id: string) {
+  const i = renderedMsgs.findIndex((x) => x.id === id)
+  if (i < 0 || !openConv) return
+  renderedMsgs[i] = { ...renderedMsgs[i], deleted: true, body: undefined, media: undefined, holo: undefined, reply_to: undefined }
+  const el = feedEl?.querySelector(`[data-id="${id}"]`)
+  if (el) el.replaceWith(bubble(renderedMsgs[i], openConv, el.classList.contains('cont')))
 }
 
 async function groupInfo(c: Conv) {
-  const f = (await api<Friends>('/api/v2/friends')).body
-  const inGroup = new Set(c.members.map((m) => m.nick))
-  const pick = h('select', {}, ...f.friends.filter((x) => !inGroup.has(x.nick)).map((x) => h('option', { value: x.nick }, `@${x.nick}`)))
-  mount('other', top(c.title ?? 'Group', () => void chat(c.id)), h('div', { class: 'body' },
-    ...c.members.map((m) => h('div', { class: 'item' }, h('span', { class: 'ava' }, (m.nick ?? '?')[0].toUpperCase()),
-      h('span', { class: 'main' }, h('div', { class: 'name' }, `@${m.nick}${m.nick === account?.nick ? ' (you)' : ''}`), h('div', { class: 'sub' }, m.role === 'owner' ? 'owner' : m.role === 'admin' ? 'admin' : 'member')))),
-    pick.options.length ? h('div', { class: 'field' }, pick, h('button', { onClick: async () => {
-      const r = await api<{ error?: string }>(`/api/v2/conversations/${c.id}/members`, { method: 'POST', json: { nick: pick.value } })
-      if (r.status !== 200) return toast(r.body.error ?? `error ${r.status}`)
+  const me = c.members.find((m) => m.nick === account?.nick)
+  const canEdit = me?.role === 'owner' || me?.role === 'admin'
+  const title = h('input', { value: c.title ?? '', maxLength: 64, readOnly: !canEdit, 'aria-label': 'Group name', class: 'title-input' })
+  title.onchange = async () => {
+    const v = title.value.trim()
+    if (!v || v === c.title) return
+    const r = await api<Conv>(`/api/v2/conversations/${c.id}`, { method: 'PATCH', json: { title: v } })
+    if (r.status !== 200) return failed(r)
+    c.title = v
+    banner('Group renamed')
+  }
+  const sorted = [...c.members].sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : (a.nick ?? '').localeCompare(b.nick ?? '')))
+  mount('other', top('Group info', () => void chat(c.id)), h('div', { class: 'body' },
+    h('div', { class: 'group-head' }, avatar(c.title ?? 'g', 80, true), title, h('p', { class: 'hint' }, `${c.members.length} members`)),
+    h('button', { type: 'button', class: 'menu-item', onClick: () => void pickPeople({ title: 'Add members', exclude: new Set(c.members.map((m) => m.nick ?? '')), next: 'Add', back: () => void groupInfo(c), done: async (nicks) => {
+      for (const n of nicks) { const r = await api(`/api/v2/conversations/${c.id}/members`, { method: 'POST', json: { nick: n } }); if (r.status !== 200) failed(r) }
       void chat(c.id)
-    } }, 'Add')) : h('p', { class: 'hint' }, 'Only your own friends can be added'),
-    h('button', { onClick: async (e: Event) => {
-      if (!confirmInline(e.currentTarget as HTMLElement, 'Leave the group?')) return
-      await api(`/api/v2/conversations/${c.id}/members/${account!.nick}`, { method: 'DELETE' })
-      void chats()
-    } }, 'Leave the group')))
+    } }) }, icon('userPlus', 'accent'), 'Add members'),
+    h('h3', { class: 'section' }, 'Members', h('span', { class: 'count' }, String(c.members.length))),
+    h('div', { class: 'list' }, sorted.map((m) => h('div', { class: 'row-item static' }, avatar(m.nick, 40),
+      h('span', { class: 'ri-main' }, h('span', { class: 'ri-name' }, `@${m.nick}${m.nick === account?.nick ? ' (you)' : ''}`), h('span', { class: 'ri-prev' }, m.role === 'owner' ? 'owner' : m.role === 'admin' ? 'admin' : 'member'))))),
+    h('button', { type: 'button', class: 'menu-item danger', onClick: () => void leaveGroup(c) }, icon('close'), 'Leave the group')))
+}
+async function leaveGroup(c: Conv) {
+  if (!await confirmDialog({ title: `Leave "${c.title ?? 'group'}"?`, text: 'You will stop getting its messages. Someone in the group can add you again.', ok: 'Leave', danger: true })) return
+  const r = await api(`/api/v2/conversations/${c.id}/members/${account!.nick}`, { method: 'DELETE' })
+  if (r.status !== 200) return failed(r)
+  void chats()
 }
 
-function bubble(m: Message): HTMLElement {
-  const mine = m.author === account?.nick
-  const who = !mine ? h('div', { class: 'who' }, m.author ?? '—') : null
-  const at = h('div', { class: 'at' }, fmtTime(m.created_at))
-  const del = mine && !m.deleted ? h('button', { class: 'del', ariaLabel: 'Delete', onClick: async (e: Event) => {
-    e.stopPropagation()
-    if (!confirmInline(e.currentTarget as HTMLElement, 'Delete for everyone?')) return
-    await api(`/api/v2/conversations/${m.conversation_id}/messages/${m.id}`, { method: 'DELETE' })
-    void chat(m.conversation_id, true)
-  } }, '🗑') : null
-  const report = !mine && !m.deleted ? h('button', { class: 'del', ariaLabel: 'Report', onClick: (e: Event) => { e.stopPropagation(); reportSheet({ conversation_id: m.conversation_id, message_id: m.id }, `a message from ${m.author}`) } }, '⚑') : null
-  const wrap = (cls: string, ...kids: Child[]) => { const el = h('div', { class: `msg${mine ? ' me' : ''}${cls}` }, who, ...kids, h('div', { class: 'meta' }, at, del, report)); el.dataset.id = m.id; return el }
-  if (m.deleted) return wrap(' deleted', h('i', {}, 'message deleted'))
-  if (m.kind === 'text') return wrap('', m.body)
-  if (m.kind === 'voice' || m.kind === 'video_note') {
-    const media = m.kind === 'voice' ? h('audio', { controls: true }) : h('video', { class: 'note', playsInline: true, onClick: (e: Event) => { const v = e.target as HTMLVideoElement; v.paused ? void v.play() : v.pause() } })
-    if (m.media) void mediaUrl(m.media.url).then((u) => { media.src = u }).catch(() => media.replaceWith(h('span', { class: 'hint' }, 'media unavailable')))
-    return wrap('', media)
-  }
-  const hl = m.holo!
-  const img = h('img', { alt: '' })
-  const ready = hl.status === 'ready'
-  const used = !mine && hl.once && hl.viewed_at && Date.now() - Date.parse(hl.viewed_at) > 3600_000
-  if (ready && hl.token && !hl.once) void fetch(`/api/v1/bundles/${hl.token}/card.png`).then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => { img.src = URL.createObjectURL(b) }).catch(() => {})
-  const state = used ? 'Viewed' : ready ? 'Hologram' : hl.status === 'failed' ? 'Processing failed' : hl.status === 'expired' ? 'Expired' : `Processing… ${Math.round((hl.progress ?? 0) * 100)}%`
-  const el = wrap(' holo', img,
-    h('div', { class: 'cap' }, h('b', {}, `◉ ${state}`), hl.once ? h('span', { class: 'hint' }, mine ? 'one-time' : 'one-time — view once') : null,
-      hl.url && mine && !hl.once ? h('button', { onClick: (e: Event) => { e.stopPropagation(); void copy(hl.url!) } }, 'link') : null))
-  if (ready && !used) el.onclick = () => view(hl)
-  if (hl.status === 'queued' || hl.status === 'processing') void pollHolo(m)
+// ---------------- bubbles ----------------
+function tick(m: Message): HTMLElement {
+  const read = !!openConv && readByOthers(openConv, m)
+  const el = icon(read ? 'checks' : 'check', `tick${read ? ' read' : ''}`)
+  el.setAttribute('aria-label', read ? 'Read' : 'Sent')
+  el.removeAttribute('aria-hidden')
+  el.setAttribute('role', 'img')
   return el
 }
+function quoteEl(q: Quote): HTMLElement {
+  return h('button', { type: 'button', class: 'quote', onClick: (e: Event) => { e.stopPropagation(); jumpTo(q.id) }, 'aria-label': 'Go to the quoted message' },
+    h('b', {}, q.author === account?.nick ? 'You' : `@${q.author ?? '…'}`),
+    h('span', {}, q.deleted ? 'Message deleted' : q.kind === 'text' ? q.body ?? '' : q.kind === 'voice' ? 'Voice message' : q.kind === 'video_note' ? 'Video message' : 'Hologram'))
+}
+function jumpTo(id: string) {
+  const el = feedEl?.querySelector<HTMLElement>(`[data-id="${id}"]`)
+  if (!el) return banner('The message is further back in the chat')
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.classList.add('flash')
+  setTimeout(() => el.classList.remove('flash'), 1200)
+}
 
-// ---------------- voice and video note: record → POST /api/v2/media → message ----------------
-let rec: { mr: MediaRecorder; stream: MediaStream; chunks: Blob[]; kind: 'voice' | 'video_note'; cid: string; preview?: HTMLVideoElement } | null = null
-function stopRecording(save = false) {
+function bubble(m: Message, conv: Conv, cont = false): HTMLElement {
+  const mine = m.author === account?.nick
+  const showName = conv.kind === 'group' && !mine && !cont
+  const meta = h('span', { class: 'meta' }, fmtTime(m.created_at), mine && !m.deleted ? tick(m) : null)
+  const wrap = (cls: string, ...kids: Child[]) => {
+    const el = h('div', { class: `msg${mine ? ' me' : ''}${cont ? ' cont' : ''}${cls}`, 'data-id': m.id, tabIndex: 0 },
+      showName ? h('div', { class: 'who', style: `--h:${hue(m.author ?? '?')}` }, m.author ?? '—') : null,
+      m.reply_to && !m.deleted ? quoteEl(m.reply_to) : null, ...kids, meta)
+    if (!m.deleted) attachMenu(el, m, conv)
+    return el
+  }
+  if (m.deleted) return wrap(' deleted', h('i', {}, mine ? 'You deleted this message' : 'Message deleted'))
+  if (m.kind === 'text') return wrap('', h('span', { class: 'text' }, m.body))
+  if (m.kind === 'voice') return wrap(' voice', voicePlayer(m))
+  if (m.kind === 'video_note') return wrap(' note', notePlayer(m))
+  return wrap(' holo', holoCard(m, mine))
+}
+
+/** Long press (touch) or right click → Reply / Copy / Delete / Report */
+function attachMenu(el: HTMLElement, m: Message, conv: Conv) {
+  let timer = 0
+  const open = () => {
+    const mine = m.author === account?.nick
+    navigator.vibrate?.(15)
+    actionSheet(null, [
+      { label: 'Reply', icon: 'reply', run: () => { replyTo = m; composerShowReply(); document.getElementById('composer-input')?.focus() } },
+      ...(m.kind === 'text' && m.body ? [{ label: 'Copy', icon: 'copy', run: () => void copyText(m.body!) }] : []),
+      ...(mine ? [{ label: 'Delete for everyone', icon: 'trash', danger: true, run: () => void deleteMessage(m) }] : []),
+      ...(!mine ? [{ label: 'Report', icon: 'flag', danger: true, run: () => reportScreen({ conversation_id: conv.id, message_id: m.id }, `this message from @${m.author}`) }] : []),
+    ])
+  }
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); open() })
+  el.addEventListener('touchstart', () => { timer = window.setTimeout(open, 480) }, { passive: true })
+  for (const ev of ['touchend', 'touchmove', 'touchcancel']) el.addEventListener(ev, () => clearTimeout(timer), { passive: true })
+  el.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ' || e.key === 'ContextMenu') && e.target === el) { e.preventDefault(); open() } })
+}
+async function deleteMessage(m: Message) {
+  if (!await confirmDialog({ title: 'Delete for everyone?', text: 'The message disappears from the chat for all members.', ok: 'Delete', danger: true })) return
+  const r = await api(`/api/v2/conversations/${m.conversation_id}/messages/${m.id}`, { method: 'DELETE' })
+  if (r.status !== 200) return failed(r)
+  markDeleted(m.id)
+}
+
+/** Voice: play/pause, a waveform (drawn from the id — stable for a message), duration that counts down while playing */
+function voicePlayer(m: Message): HTMLElement {
+  const dur = m.media?.duration_ms ?? 0
+  const audio = new Audio()
+  audio.preload = 'none'
+  const bars = 28
+  let seed = hue(m.id)
+  const heights = Array.from({ length: bars }, () => { seed = (seed * 1103515245 + 12345) >>> 0; return 25 + (seed % 75) })
+  const wave = h('span', { class: 'wave', 'aria-hidden': 'true' }, heights.map((v) => h('i', { style: `height:${v}%` })))
+  const time = h('span', { class: 'v-time' }, mmss(dur))
+  const btn = h('button', { type: 'button', class: 'v-play', 'aria-label': 'Play voice message' }, icon('play'))
+  const paint = () => {
+    const p = audio.duration ? audio.currentTime / audio.duration : 0
+    wave.querySelectorAll('i').forEach((b, i) => b.classList.toggle('on', i / bars < p))
+    time.textContent = mmss(audio.paused && !audio.currentTime ? dur : (audio.duration || dur / 1000) * 1000 - audio.currentTime * 1000)
+  }
+  audio.ontimeupdate = paint
+  audio.onended = () => { btn.replaceChildren(icon('play')); audio.currentTime = 0; paint() }
+  btn.onclick = async (e) => {
+    e.stopPropagation()
+    if (!audio.src) {
+      if (!m.media) return
+      try { audio.src = await authedUrl(m.media.url) } catch { return banner('This voice message is unavailable', { kind: 'error' }) }
+    }
+    if (audio.paused) {
+      document.querySelectorAll('audio, video.note-v').forEach((x) => { if (x !== audio) (x as HTMLMediaElement).pause() })
+      void audio.play(); btn.replaceChildren(icon('pause')); btn.setAttribute('aria-label', 'Pause')
+    } else { audio.pause(); btn.replaceChildren(icon('play')); btn.setAttribute('aria-label', 'Play voice message') }
+  }
+  return h('span', { class: 'voice-player' }, btn, wave, time)
+}
+
+/** Video note: a bare circle with a progress ring; plays silently in a loop, a tap — from the start with sound */
+function notePlayer(m: Message): HTMLElement {
+  const v = h('video', { class: 'note-v', playsInline: true, muted: true, loop: true, preload: 'metadata' }) as HTMLVideoElement
+  const ring = h('span', { class: 'ring' })
+  ring.innerHTML = '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" pathLength="1"/></svg>'
+  const circle = ring.querySelector('circle')!
+  const dur = h('span', { class: 'n-dur' }, icon('note'), mmss(m.media?.duration_ms ?? 0))
+  const box = h('button', { type: 'button', class: 'note-box', 'aria-label': 'Play video message with sound' }, v, ring, dur)
+  if (m.media) authedUrl(m.media.url).then((u) => { v.src = u; void v.play().catch(() => {}) }).catch(() => box.replaceWith(h('span', { class: 'hint' }, 'Video unavailable')))
+  v.ontimeupdate = () => { if (!v.muted && v.duration) circle.style.strokeDashoffset = String(1 - v.currentTime / v.duration) }
+  box.onclick = (e) => {
+    e.stopPropagation()
+    if (v.muted) { v.muted = false; v.loop = false; v.currentTime = 0; void v.play(); box.classList.add('sound') }
+    else if (v.paused) void v.play()
+    else v.pause()
+  }
+  v.onended = () => { v.muted = true; v.loop = true; circle.style.strokeDashoffset = '1'; box.classList.remove('sound'); void v.play().catch(() => {}) }
+  return box
+}
+
+/** Hologram: the sender's own frame as a poster, "View in your room", duration; one-time — never a face */
+function holoCard(m: Message, mine: boolean): HTMLElement {
+  const hl = m.holo!
+  const ready = hl.status === 'ready'
+  const used = !mine && hl.once && hl.viewed_at && Date.now() - Date.parse(hl.viewed_at) > 3600_000
+  const art = h('div', { class: `holo-art${hl.once ? ' once' : ''}` })
+  if (ready && hl.poster && !hl.once) authedUrl(hl.poster).then((u) => { art.style.backgroundImage = `url("${u}")`; art.classList.add('has-poster') }).catch(() => {})
+  if (hl.once || !hl.poster) art.append(holoDemo())
+  const chips = h('div', { class: 'holo-chips' },
+    hl.once ? h('span', { class: 'hchip' }, 'One-time') : null,
+    hl.duration_ms ? h('span', { class: 'hchip' }, mmss(hl.duration_ms)) : null)
+  let foot: HTMLElement
+  if (used) foot = h('div', { class: 'holo-foot muted' }, 'Viewed')
+  else if (ready) foot = h('div', { class: 'holo-foot' }, h('span', { class: 'cta' }, icon('play'), 'View in your room'))
+  else if (hl.status === 'failed') foot = h('div', { class: 'holo-foot error' }, mine ? 'Could not process — record again' : 'Could not be processed')
+  else if (hl.status === 'expired') foot = h('div', { class: 'holo-foot muted' }, 'Expired')
+  else {
+    const p = Math.round((hl.progress ?? 0) * 100)
+    art.classList.add('processing')
+    foot = h('div', { class: 'holo-foot' }, h('span', { class: 'proc' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), `Preparing… ${p}%`))
+  }
+  const card = h('div', { class: 'holo-card' }, art, chips, foot,
+    mine && hl.url && !hl.once ? h('button', { type: 'button', class: 'holo-link', onClick: (e: Event) => { e.stopPropagation(); void share('A hologram for you 👀', hl.url!) }, 'aria-label': 'Share hologram link' }, icon('share')) : null)
+  if (ready && !used) {
+    card.setAttribute('role', 'button')
+    card.setAttribute('aria-label', 'View the hologram in your room')
+    card.onclick = () => view(hl)
+  }
+  if (hl.status === 'queued' || hl.status === 'processing') void pollHolo(m)
+  return card
+}
+
+// ---------------- voice and video note recording: bar with timer, cancel, preview, send ----------------
+const LIMIT_MS = { voice: 299_000, video_note: 59_000 }
+interface Rec { mr: MediaRecorder; stream: MediaStream; chunks: Blob[]; kind: 'voice' | 'video_note'; cid: string; started: number; timer: number; preview?: HTMLElement; cancelled?: boolean }
+let rec: Rec | null = null
+function stopRecording(save: boolean) {
   if (!rec) return
   const r = rec
   rec = null
-  r.mr.onstop = () => {
-    r.stream.getTracks().forEach((tr) => tr.stop())
-    r.preview?.remove()
-    if (save && r.chunks.length) void sendMedia(r.cid, r.kind, new Blob(r.chunks, { type: r.mr.mimeType }))
-    else if (save && openChat) void chat(openChat, true) // the record button goes back to normal
+  clearInterval(r.timer)
+  r.cancelled = !save
+  if (r.mr.state !== 'inactive') r.mr.stop()
+  r.stream.getTracks().forEach((tr) => tr.stop())
+  if (!save) { r.preview?.remove(); restoreComposer() }
+}
+function restoreComposer() {
+  const bar = document.getElementById('rec-bar')
+  const comp = document.getElementById('compose')
+  bar?.remove()
+  document.querySelector('.note-live')?.remove()
+  if (comp) comp.hidden = false
+}
+async function startRecording(cid: string, kind: 'voice' | 'video_note') {
+  if (rec) return
+  let stream: MediaStream
+  try { stream = await navigator.mediaDevices.getUserMedia(kind === 'voice' ? { audio: true } : { audio: true, video: { facingMode: 'user', width: 480, height: 480 } }) }
+  catch { return banner(kind === 'voice' ? 'Allow the microphone to record voice messages' : 'Allow the camera and microphone to record video messages', { kind: 'error' }) }
+  const mr = new MediaRecorder(stream)
+  const r: Rec = { mr, stream, chunks: [], kind, cid, started: Date.now(), timer: 0 }
+  rec = r
+  mr.ondataavailable = (e) => { if (e.data.size) r.chunks.push(e.data) }
+  mr.onstop = () => { if (!r.cancelled && r.chunks.length) previewRecording(r.cid, r.kind, new Blob(r.chunks, { type: mr.mimeType }), Date.now() - r.started, r.preview) }
+  mr.start(250)
+  const time = h('span', { class: 'rec-time', 'aria-live': 'off' }, '0:00')
+  const limit = h('span', { class: 'rec-limit' }, `/ ${mmss(LIMIT_MS[kind] + 1000)}`)
+  const bar = h('div', { class: 'rec-bar', id: 'rec-bar', role: 'status' },
+    iconBtn('trash', 'Cancel recording', () => stopRecording(false), 'rec-cancel'),
+    h('span', { class: 'rec-dot', 'aria-hidden': 'true' }), time, limit,
+    h('span', { class: 'rec-label' }, kind === 'voice' ? 'Recording voice' : 'Recording video'),
+    iconBtn('stop', 'Stop recording', () => stopRecording(true), 'rec-stop'))
+  const comp = document.getElementById('compose')
+  if (comp) { comp.hidden = true; comp.after(bar) }
+  if (kind === 'video_note') {
+    const v = h('video', { class: 'note-live-v', muted: true, playsInline: true, autoplay: true }) as HTMLVideoElement
+    v.srcObject = stream
+    const live = h('div', { class: 'note-live' }, v)
+    document.querySelector('.feed')?.after(live)
+    r.preview = live
   }
-  if (r.mr.state !== 'inactive') r.mr.stop(); else r.mr.onstop(new Event('stop'))
+  r.timer = window.setInterval(() => {
+    const ms = Date.now() - r.started
+    time.textContent = mmss(ms)
+    if (ms >= LIMIT_MS[kind]) stopRecording(true) // the limit — stop and offer to send, not silently
+  }, 250)
+}
+function previewRecording(cid: string, kind: 'voice' | 'video_note', blob: Blob, ms: number, live?: HTMLElement) {
+  live?.remove()
+  const url = URL.createObjectURL(blob)
+  const bar = document.getElementById('rec-bar')
+  if (!bar || openChat !== cid) return
+  const media = kind === 'voice' ? new Audio(url) : null
+  const play = iconBtn('play', 'Listen', () => { if (!media) return; media.paused ? void media.play() : media.pause() }, 'rec-play')
+  if (media) { media.onplay = () => play.replaceChildren(icon('pause')); media.onpause = () => play.replaceChildren(icon('play')) }
+  if (kind === 'video_note') {
+    const v = h('video', { class: 'note-live-v', src: url, playsInline: true, autoplay: true, loop: true, muted: true }) as HTMLVideoElement
+    document.querySelector('.feed')?.after(h('div', { class: 'note-live preview' }, v))
+  }
+  bar.className = 'rec-bar preview'
+  bar.replaceChildren(
+    iconBtn('trash', 'Discard', () => { URL.revokeObjectURL(url); restoreComposer() }, 'rec-cancel'),
+    ...(media ? [play] : []),
+    h('span', { class: 'rec-time' }, mmss(ms)),
+    h('span', { class: 'rec-label' }, kind === 'voice' ? 'Voice message' : 'Video message'),
+    iconBtn('send', 'Send', () => { restoreComposer(); void sendMedia(cid, kind, blob) }, 'rec-send'))
 }
 async function sendMedia(cid: string, kind: 'voice' | 'video_note', blob: Blob) {
   const form = new FormData()
   form.append('kind', kind)
   form.append('file', blob, `${kind}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`)
-  const up = await api<{ media_id?: string; error?: string }>('/api/v2/media', { method: 'POST', body: form })
-  if (up.status !== 201) { toast(up.body.error ?? `error ${up.status}`); if (openChat) void chat(openChat, true); return }
-  const r = await api<Message & { error?: string }>(`/api/v2/conversations/${cid}/messages`, { method: 'POST', json: { kind, media_id: up.body.media_id }, headers: { 'Idempotency-Key': uid() } })
-  if (r.status !== 201) toast(r.body.error ?? `error ${r.status}`)
-  if (openChat === cid) void chat(cid)
-}
-async function toggleRecording(cid: string, kind: 'voice' | 'video_note', btn: HTMLButtonElement) {
-  if (rec) { const same = rec.kind === kind; stopRecording(true); if (same) return }
-  let stream: MediaStream
-  try { stream = await navigator.mediaDevices.getUserMedia(kind === 'voice' ? { audio: true } : { audio: true, video: { facingMode: 'user', width: 480, height: 480 } }) }
-  catch { return toast('No access to the microphone or camera') }
-  const mr = new MediaRecorder(stream)
-  rec = { mr, stream, chunks: [], kind, cid }
-  mr.ondataavailable = (e) => { if (e.data.size) rec?.chunks.push(e.data) }
-  mr.start(250)
-  btn.classList.add('rec')
-  if (kind === 'video_note') {
-    const v = h('video', { class: 'note-preview', muted: true, playsInline: true, autoplay: true })
-    v.srcObject = stream
-    document.body.append(v)
-    rec.preview = v
-  }
-  // limits — same as the server (social.ts LIMITS): voice 5 min, video note 60 s
-  const mine = rec
-  setTimeout(() => { if (rec === mine) stopRecording(true) }, kind === 'voice' ? 299_000 : 59_000)
+  banner(kind === 'voice' ? 'Sending voice message…' : 'Sending video message…', { ms: 15000 })
+  const up = await api<{ media_id?: string }>('/api/v2/media', { method: 'POST', body: form })
+  if (up.status !== 201) return failed(up)
+  const r = await api<Message>(`/api/v2/conversations/${cid}/messages`, { method: 'POST', json: { kind, media_id: up.body.media_id, ...(replyTo ? { reply_to: replyTo.id } : {}) }, headers: { 'Idempotency-Key': uid() } })
+  hideBanner()
+  if (r.status !== 201) return failed(r)
+  replyTo = null
+  composerShowReply()
+  appendMessage(r.body)
 }
 
-// ---------------- holo: recording is the real studio, viewing is the real viewer ----------------
+// ---------------- holo: recording is the real studio, viewing is the real viewer (full screen, no web chrome) ----------------
 const sheet = document.getElementById('sheet')!
 const frame = document.getElementById('sheet-frame') as HTMLIFrameElement
 function openSheet(title: string, src: string) {
-  stopRecording()
+  stopRecording(false)
   document.getElementById('sheet-title')!.textContent = title
   frame.src = src
   sheet.hidden = false
+  sheet.focus()
 }
 function closeSheet() { sheet.hidden = true; frame.src = 'about:blank'; if (openChat) void chat(openChat, true) }
 document.getElementById('sheet-close')!.onclick = closeSheet
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden && !overlayClose) closeSheet() })
 
 let holoTarget: string | null = null
 function recordHolo(cid?: string) {
   holoTarget = cid ?? null
-  openSheet('Hologram', `/?app=1&profile=${PROFILE}`)
+  openSheet('New hologram', `/?app=1&profile=${PROFILE}`)
 }
 /** With the account token: the author views any number of times, a one-time recipient — their single time */
-function view(hl: HoloView) { openSheet('Viewer', `/m/${hl.token}?app=1&profile=${PROFILE}`) }
+function view(hl: HoloView) { openSheet('Hologram', `/m/${hl.token}?app=1&profile=${PROFILE}`) }
 
 async function attachHolo(cid: string, holoId: string) {
-  const r = await api<Message & { error?: string }>(`/api/v2/conversations/${cid}/messages`, { method: 'POST', json: { kind: 'holo', holo_id: holoId }, headers: { 'Idempotency-Key': `holo-${holoId}` } })
-  if (r.status !== 201) toast(r.body.error ?? `error ${r.status}`)
+  const r = await api<Message>(`/api/v2/conversations/${cid}/messages`, { method: 'POST', json: { kind: 'holo', holo_id: holoId }, headers: { 'Idempotency-Key': `holo-${holoId}` } })
+  if (r.status !== 201) failed(r)
   return r.status === 201
 }
 
@@ -512,34 +1203,35 @@ window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== frame.contentWindow) return
   const d = e.data as { type?: string } & Record<string, any>
   if (d.type === 'holo:sent') {
-    // in the app the chat message appears at once — "processing…"; the recording screen can be closed
+    // in the app the chat message appears at once — "preparing…"; the recording screen closes by itself
     if (holoTarget) {
       const cid = holoTarget
-      void attachHolo(cid, d.id).then((ok) => { if (ok) setTimeout(() => { if (!sheet.hidden) { closeSheet(); toast('Hologram sent — processing in the chat') } }, 1200) })
+      void attachHolo(cid, d.id).then((ok) => { if (ok) setTimeout(() => { if (!sheet.hidden) { closeSheet(); banner('Hologram sent — it is being prepared in the chat') } }, 1200) })
     } else void pickRecipient(d.id, d.url)
   } else if (d.type === 'holo:locked') {
-    toast(`Locked: ${(d.features as string[]).map(featureName).join(', ')}`, { label: 'Store', run: () => { closeSheet(); void store() } })
+    const f = (d.features as string[])[0]
+    banner(`${(d.features as string[]).map(featureName).join(', ')} — part of a paid pack`, { action: { label: 'See options', run: () => { closeSheet(); void store(f) } }, ms: 9000 })
   }
 })
 
 async function pickRecipient(holoId: string, url: string) {
-  closeSheet()
+  sheet.hidden = true; frame.src = 'about:blank'
   const [c, f] = await Promise.all([api<{ conversations: Conv[] }>('/api/v2/conversations'), api<Friends>('/api/v2/friends')])
   const convs = c.body.conversations ?? []
   const withDirect = new Set(convs.filter((x) => x.kind === 'direct').map((x) => x.peer))
   const send = async (cid: string) => { if (await attachHolo(cid, holoId)) void chat(cid) }
   const targets = [
-    ...convs.map((x) => ({ label: convTitle(x), go: () => send(x.id) })),
-    ...f.body.friends.filter((x) => !withDirect.has(x.nick)).map((x) => ({ label: `@${x.nick}`, go: async () => {
+    ...convs.map((x) => ({ label: convTitle(x), ava: avatar(x.kind === 'group' ? x.title ?? 'g' : x.peer ?? '?', 44, x.kind === 'group'), go: () => send(x.id) })),
+    ...(f.body.friends ?? []).filter((x) => !withDirect.has(x.nick)).map((x) => ({ label: `@${x.nick}`, ava: avatar(x.nick, 44), go: async () => {
       const r = await api<Conv>('/api/v2/conversations', { method: 'POST', json: { kind: 'direct', nick: x.nick } })
       if (r.status === 200) await send(r.body.id)
     } })),
   ]
-  mount('other', top('Send to whom?'), h('div', { class: 'body' },
-    ...(targets.length ? targets.map((x) => h('button', { class: 'item', onClick: () => void x.go() }, h('span', { class: 'main' }, h('div', { class: 'name' }, x.label))))
-      : [h('p', { class: 'empty' }, 'Nobody to send to — add a friend. The hologram link also works without the app:')]),
-    h('div', { class: 'field' }, h('input', { readOnly: true, value: url }), h('button', { onClick: () => void copy(url) }, 'Copy')),
-    h('button', { onClick: () => void chats() }, 'Later')))
+  mount('other', top('Send to…', () => void chats()), h('div', { class: 'body' },
+    targets.length ? h('div', { class: 'list' }, targets.map((x) => h('button', { type: 'button', class: 'row-item', onClick: () => void x.go() }, x.ava, h('span', { class: 'ri-main' }, h('span', { class: 'ri-name' }, x.label)), icon('send', 'chev'))))
+      : h('p', { class: 'empty small' }, 'No friends here yet — share the link instead:'),
+    h('div', { class: 'card' }, h('h3', {}, 'Or send as a link'), h('p', { class: 'sub' }, 'Opens in any browser, even without the app.'),
+      h('button', { type: 'button', class: 'wide', onClick: () => void share('A hologram for you 👀', url) }, icon('share'), 'Share link'))))
 }
 
 const polling = new Set<string>()
@@ -553,81 +1245,174 @@ async function pollHolo(m: Message) {
       if (openChat !== m.conversation_id) return
       const r = await api<{ status: string; progress?: number }>(`/api/v1/messages/${hl.id}/status`)
       const s = r.status === 404 ? 'failed' : r.body.status
-      const el = feedEl?.querySelector<HTMLElement>(`[data-id="${m.id}"]`)
-      if (s === 'ready' || s === 'failed') {
-        if (el) el.replaceWith(bubble({ ...m, holo: { ...hl, status: s, progress: 1 } }))
-        return
-      }
-      const b = el?.querySelector('.cap b')
-      if (b) b.textContent = `◉ Processing… ${Math.round((r.body.progress ?? 0) * 100)}%`
+      if (s === 'ready' || s === 'failed') { void chat(m.conversation_id, true); return } // a fresh view also brings the poster and duration
+      const p = feedEl?.querySelector<HTMLElement>(`[data-id="${m.id}"] .proc`)
+      if (p) p.lastChild!.textContent = `Preparing… ${Math.round((r.body.progress ?? 0) * 100)}%`
     }
   } finally { polling.delete(hl.id) }
 }
 
-// ---------------- profile, rights, store ----------------
+// ---------------- profile ----------------
+const proEnt = () => ents.find((e) => e.sku === 'pro')
 async function profile() {
   await loadRights()
-  // other HOLO products (shared/ecosystem.ts): mock list, addresses from the server
   const eco = await api<{ products: { id: string; name: string; url?: string; current?: boolean }[] }>('/api/v1/ecosystem').then((r) => r.body.products ?? []).catch(() => [])
-  const promo = h('input', { placeholder: 'promo code', autocapitalize: 'characters' })
-  const redeem = async () => {
-    const r = await api<{ error?: string }>('/api/v2/promo/redeem', { method: 'POST', json: { code: promo.value.trim() } })
-    if (r.status !== 200) return toast(r.body.error ?? `error ${r.status}`)
-    toast('Promo code applied'); void profile()
+  const pro = proEnt()
+  const promo = h('input', { placeholder: 'Promo code', autocapitalize: 'characters', 'aria-label': 'Promo code', spellcheck: false })
+  const apply = h('button', { type: 'button', disabled: true }, 'Apply')
+  promo.oninput = () => { apply.disabled = promo.value.trim().length < 3 }
+  apply.onclick = async () => {
+    const r = await api('/api/v2/promo/redeem', { method: 'POST', json: { code: promo.value.trim() } })
+    if (r.status !== 200) return banner(r.status === 404 ? 'No such promo code' : r.body.code === 'used' ? 'You have already used this code' : human(r), { kind: 'error' })
+    banner('Promo code applied — enjoy!'); void profile()
   }
+  const planText = pro ? `Pro${pro.expires_at ? ` · until ${new Date(pro.expires_at).toLocaleDateString()}` : ''}` : ents.length ? 'Free + packs' : 'Free'
   mount('profile', top('Profile'), h('div', { class: 'body' },
-    h('div', { class: 'card' }, h('h3', {}, `@${account?.nick}`), h('p', { class: 'sub' }, `account ${account?.account_id} · on this device only (docs/mobile/09)`)),
-    h('div', { class: 'card' }, h('h3', {}, 'My rights'),
-      h('p', { class: 'sub' }, catalog.enforced ? 'The server checks rights when sending (402 locked).' : 'The server locks nothing right now (HOLO_MONETIZATION not on) — there will be no locks.'),
-      ...(ents.length ? ents.map((e) => h('p', { class: 'sub' }, `${SKU_NAME[e.sku] ?? e.sku} — ${({ purchase: 'purchase', grant: 'grant', promo: 'promo code', referral: 'for an invite' } as Record<string, string>)[e.source] ?? e.source}${e.expires_at ? `, until ${new Date(e.expires_at).toLocaleDateString()}` : ', forever'}`)) : [h('p', { class: 'sub' }, 'Free only')]),
-      h('div', { class: 'row' }, h('button', { class: 'primary', onClick: () => void store() }, 'Store'))),
-    h('div', { class: 'card' }, h('h3', {}, 'Promo code'), h('div', { class: 'field' }, promo, h('button', { onClick: () => void redeem() }, 'Apply'))),
-    h('div', { class: 'card eco-card' }, h('h3', {}, 'Other HOLO products'),
-      ...eco.map((p) => p.url && !p.current
+    h('div', { class: 'profile-head' }, avatar(account?.nick ?? '?', 84), h('h2', {}, `@${account?.nick}`), h('span', { class: `plan-badge${pro ? ' pro' : ''}` }, planText),
+      DEV ? h('p', { class: 'dev' }, `account ${account?.account_id} · ${catalog.enforced ? 'rights enforced (402)' : 'rights not enforced'}`) : null),
+    pro ? null : h('button', { type: 'button', class: 'pro-mini', onClick: () => void store() },
+      h('span', { class: 'pm-glow', 'aria-hidden': 'true' }), h('span', { class: 'pm-text' }, h('b', {}, 'HOLO Pro'), h('span', {}, 'All effects, best quality, Ultra')), icon('chevron')),
+    ents.length ? h('div', { class: 'card' }, h('h3', {}, 'Your plan'),
+      ents.map((e) => h('p', { class: 'sub ent' }, icon(e.sku === 'pro' ? 'star' : 'spark', 'accent'), `${SKU[e.sku]?.name ?? e.sku}`, h('span', { class: 'ent-src' }, `${({ purchase: '', grant: 'gift · ', promo: 'promo · ', referral: 'invite bonus · ' } as Record<string, string>)[e.source] ?? ''}${e.expires_at ? `until ${new Date(e.expires_at).toLocaleDateString()}` : 'forever'}`)))) : null,
+    inviteCard(),
+    h('div', { class: 'card' }, h('h3', {}, 'Promo code'), h('div', { class: 'field' }, promo, apply)),
+    h('div', { class: 'list menu-list' },
+      h('button', { type: 'button', class: 'menu-item', onClick: () => void store() }, icon('star'), 'Store', icon('chevron', 'chev')),
+      h('button', { type: 'button', class: 'menu-item', onClick: () => void transferScreen() }, icon('phone'), 'Move to another phone', icon('chevron', 'chev')),
+      h('button', { type: 'button', class: 'menu-item danger', onClick: () => deleteScreen() }, icon('trash'), 'Delete account', icon('chevron', 'chev'))),
+    eco.length ? h('div', { class: 'card eco-card' }, h('h3', {}, 'Other HOLO products'),
+      eco.map((p) => p.url && !p.current
         ? h('a', { class: 'eco-item', href: p.url, target: '_blank', rel: 'noopener' }, h('span', {}, p.name), h('small', {}, '↗'))
-        : h('span', { class: `eco-item${p.current ? ' current' : ' soon'}` }, h('span', {}, p.name), h('small', {}, p.current ? 'you are here' : 'soon')))),
-    h('div', { class: 'card' }, h('h3', {}, 'Invite a friend'), h('div', { class: 'field' }, h('input', { readOnly: true, value: referralLink() }), h('button', { onClick: () => void copy(referralLink()) }, 'Copy'))),
-    h('div', { class: 'card' }, h('h3', {}, 'New phone'), h('p', { class: 'sub' }, 'The code is valid for 10 minutes; on the new phone use "Already have an account?". This phone will be signed out.'),
-      h('div', { class: 'row' }, h('button', { onClick: async (e: Event) => {
-        const btn = e.currentTarget as HTMLElement // after await, currentTarget is already empty
-        const r = await api<{ code: string }>('/api/v2/me/transfer', { method: 'POST' })
-        btn.replaceWith(h('p', { class: 'transfer-code' }, r.body.code))
-      } }, 'Move to another phone'))),
-    h('div', { class: 'card' }, h('h3', {}, 'Delete account'), h('p', { class: 'sub' }, 'Permanently: your messages disappear for everyone, holograms and media are deleted, the nick is freed. Cancel a subscription in the store.'),
-      h('div', { class: 'row' }, h('button', { class: 'danger', onClick: async (e: Event) => {
-        if (!confirmInline(e.currentTarget as HTMLElement, 'Delete the account permanently?')) return
-        await api('/api/v2/me', { method: 'DELETE', json: { confirm: true } })
-        localStorage.removeItem(K.token); localStorage.removeItem(K.account); token = null
-        location.reload()
-      } }, 'Delete account')))),
+        : h('span', { class: `eco-item${p.current ? ' current' : ' soon'}` }, h('span', {}, p.name), h('small', {}, p.current ? 'you are here' : 'soon')))) : null),
   tabsEl('profile'))
 }
 
-async function store() {
+/** Transfer: the code big, as a QR, copy, a 10-minute countdown, cancel (rotates the code to an unknown one) */
+async function transferScreen() {
+  const r = await api<{ code: string; expires_in_s: number }>('/api/v2/me/transfer', { method: 'POST' })
+  if (r.status !== 200) return failed(r)
+  const code = r.body.code
+  const until = Date.now() + r.body.expires_in_s * 1000
+  const left = h('span', { class: 'countdown', 'aria-live': 'off' })
+  const qr = h('img', { class: 'qr', alt: `QR code for ${code}` })
+  void QRCode.toDataURL(code, { margin: 1, width: 220, color: { dark: '#0e1621', light: '#ffffff' } }).then((u: string) => { qr.src = u })
+  const tickT = () => {
+    const ms = until - Date.now()
+    if (ms <= 0) { left.textContent = 'Expired'; clearInterval(iv); codeEl.classList.add('expired'); return }
+    left.textContent = `Valid for ${mmss(ms)}`
+  }
+  const iv = window.setInterval(tickT, 500)
+  const codeEl = h('p', { class: 'transfer-code', 'aria-label': code.split('').join(' ') }, `${code.slice(0, 5)} ${code.slice(5)}`)
+  mount('other', top('Move to another phone', () => void profile()), h('div', { class: 'body narrow center-col' },
+    h('p', { class: 'lead' }, 'On the new phone choose "I already have an account" and enter this code — or scan the QR.'),
+    qr, codeEl, left,
+    h('button', { type: 'button', class: 'primary wide', onClick: () => void copyText(code, 'Code copied') }, icon('copy'), 'Copy code'),
+    h('button', { type: 'button', class: 'wide', onClick: () => void transferScreen() }, 'Get a new code'),
+    h('button', { type: 'button', class: 'link', onClick: async () => { await api('/api/v2/me/transfer', { method: 'POST' }); banner('The code is cancelled'); void profile() } }, 'Cancel — keep the account on this phone'),
+    h('p', { class: 'hint' }, 'After the move this phone will be signed out.')))
+  leaveScreen = () => clearInterval(iv)
+  tickT()
+}
+
+/** Deleting the account: what will be lost, and the nick typed by hand — no accidental taps */
+function deleteScreen() {
+  const nick = account?.nick ?? ''
+  const input = h('input', { placeholder: nick, autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'aria-label': `Type ${nick} to confirm` })
+  const btn = h('button', { type: 'button', class: 'danger-fill wide', disabled: true }, 'Delete my account')
+  input.oninput = () => { btn.disabled = input.value.trim().replace(/^@/, '').toLowerCase() !== nick }
+  btn.onclick = async () => {
+    btn.disabled = true
+    const r = await api('/api/v2/me', { method: 'DELETE', json: { confirm: true } })
+    if (r.status !== 204) { btn.disabled = false; return failed(r) }
+    localStorage.removeItem(K.token); localStorage.removeItem(K.account); token = null
+    location.reload()
+  }
+  mount('other', top('Delete account', () => void profile()), h('div', { class: 'body narrow' },
+    h('p', { class: 'lead' }, 'This cannot be undone. When you delete your account:'),
+    h('ul', { class: 'consequences' },
+      h('li', {}, 'your messages disappear from all chats'),
+      h('li', {}, 'your holograms, voice and video messages are deleted'),
+      h('li', {}, 'you leave all groups and friends lists'),
+      h('li', {}, `the nick @${nick} becomes free for anyone`),
+      h('li', {}, 'a subscription is cancelled in the App Store / Google Play, not here')),
+    h('label', { class: 'confirm-label' }, `Type ${nick} to confirm`, input),
+    btn))
+}
+
+// ---------------- store ----------------
+/** Display data for the catalog. Prices here are illustrative: the real app shows the store's localized prices */
+const SKU: Record<string, { name: string; tagline: string; price: string }> = {
+  pro: { name: 'HOLO Pro', tagline: 'Every effect, the best quality and Ultra', price: '$4.99 / month' },
+  'quality.high': { name: 'High quality', tagline: 'Sharper depth for volumetric holograms', price: '$1.99' },
+  'quality.max': { name: 'Max quality', tagline: 'The most detailed depth, includes High', price: '$3.99' },
+  'pack.fire': { name: 'Fire pack', tagline: 'Demon, smolder, burn and ash', price: '$2.99' },
+  'pack.elements': { name: 'Elements pack', tagline: 'Ice, electricity and gold', price: '$2.99' },
+  'pack.digital': { name: 'Digital pack', tagline: 'Digital and holo rain', price: '$1.99' },
+}
+/** A swatch of an effect from its preset colors — a glimpse of the look without loading video */
+function swatch(effectId: string): HTMLElement {
+  const p = PRESETS[effectId as EffectId]
+  const c = (v?: number[]) => (v ? `rgb(${v.map((x) => Math.round(x * 255)).join(',')})` : '#5ec8ff')
+  return h('span', { class: 'swatch', title: t(`effect.${effectId}` as I18nKey), style: `--c1:${c(p?.tint)};--c2:${c(p?.tint2 ?? p?.tint)}` }, h('span', { class: 'sw-fig', 'aria-hidden': 'true' }))
+}
+async function store(focus?: string) {
   await loadRights()
   const owned = (p: Product) => p.features.every((f) => features.has(f))
-  const buy = async (p: Product) => {
+  const buy = async (p: Product, btn: HTMLButtonElement) => {
+    btn.disabled = true
     // in the app — StoreKit 2 / Play Billing; here — a test receipt, the server verifies it (docs/mobile/06)
     const receipt = `fake:${uid()}${uid()}:${p.sku}`
-    const r = await api<{ error?: string; code?: string }>('/api/v2/purchases', { method: 'POST', json: { store: 'apple', product_id: p.sku, receipt } })
-    if (r.status !== 200) return toast(r.body.code === 'not_configured' ? 'Stores are not configured. For testing — a server with HOLO_STORE_VERIFIER=fake (npm run emu)' : r.body.error ?? `error ${r.status}`)
+    const r = await api('/api/v2/purchases', { method: 'POST', json: { store: 'apple', product_id: p.sku, receipt } })
+    if (r.status !== 200) { btn.disabled = false; return failed(r) }
     put(K.receipts, [...get<{ sku: string; receipt: string }[]>(K.receipts, []), { sku: p.sku, receipt }])
-    toast('Purchased'); void store()
+    await loadRights()
+    celebrate(p)
   }
   const restore = async () => {
     const list = get<{ sku: string; receipt: string }[]>(K.receipts, [])
     for (const x of list) await api('/api/v2/purchases', { method: 'POST', json: { store: 'apple', product_id: x.sku, receipt: x.receipt } })
-    toast(list.length ? `Restored: ${list.length}` : 'No purchases'); void store()
+    banner(list.length ? 'Purchases restored' : 'No purchases to restore'); void store()
   }
+  const pro = catalog.products.find((p) => p.sku === 'pro')
+  const others = catalog.products.filter((p) => p.sku !== 'pro')
+  const target = focus ? (others.find((p) => p.features.includes(focus) && !owned(p)) ?? (focus === 'pro' ? pro : undefined) ?? pro) : undefined
+  const buyBtn = (p: Product, cls = 'primary') => {
+    if (owned(p)) return h('span', { class: 'owned' }, icon('check'), 'Owned')
+    const b = h('button', { type: 'button', class: cls }, p.kind === 'subscription' ? `Start Pro · ${SKU[p.sku]?.price ?? ''}` : `Buy · ${SKU[p.sku]?.price ?? ''}`) as HTMLButtonElement
+    b.onclick = () => void buy(p, b)
+    return b
+  }
+  const effectsOf = (p: Product) => p.features.filter((f) => f.startsWith('effect:')).map((f) => f.slice(7))
+  const productCard = (p: Product) => h('div', { class: `card product${target === p ? ' focus' : ''}`, 'data-sku': p.sku },
+    effectsOf(p).length ? h('div', { class: 'swatches' }, effectsOf(p).map(swatch)) : h('div', { class: 'quality-art', 'aria-hidden': 'true' }, h('span', {}), h('span', {}), h('span', {})),
+    h('h3', {}, SKU[p.sku]?.name ?? p.sku), h('p', { class: 'sub' }, SKU[p.sku]?.tagline ?? p.features.map(featureName).join(', ')),
+    buyBtn(p))
+  const proOwned = pro && owned(pro)
   mount('store', top('Store', () => void profile()), h('div', { class: 'body' },
-    h('p', { class: 'mock' }, h('b', {}, catalog.test_purchases ? 'Test: ' : 'Stores not configured: '),
-      catalog.test_purchases ? 'purchases use test receipts fake:…; in the app this is the App Store / Google Play system sheet' : '"Buy" will answer not_configured. To test, run npm run emu'),
-    h('div', { class: 'card' }, h('h3', {}, 'Free'), h('p', { class: 'sub' }, catalog.free.map(featureName).join(', '))),
-    ...catalog.products.map((p) => h('div', { class: 'card' },
-      h('h3', {}, `${owned(p) ? '' : '🔒 '}${SKU_NAME[p.sku] ?? p.sku}`),
-      h('p', { class: 'sub' }, p.features.map(featureName).join(', ')),
-      h('div', { class: 'row' }, owned(p) ? h('span', { class: 'hint' }, 'owned') : h('button', { class: 'primary', onClick: () => void buy(p) }, p.kind === 'subscription' ? 'Subscribe' : 'Buy')))),
-    h('button', { onClick: () => void restore() }, 'Restore purchases')))
+    pro ? h('div', { class: `pro-hero${target === pro ? ' focus' : ''}`, 'data-sku': 'pro' },
+      h('div', { class: 'ph-art', 'aria-hidden': 'true' }, holoDemo()),
+      h('h2', {}, 'HOLO Pro'),
+      h('ul', { class: 'benefits' }, h('li', {}, icon('check'), 'All 14 effects'), h('li', {}, icon('check'), 'High, Max and Ultra quality'), h('li', {}, icon('check'), 'New effects first')),
+      proOwned ? h('p', { class: 'owned big' }, icon('check'), 'You have Pro') : buyBtn(pro, 'primary wide'),
+      proOwned ? null : h('p', { class: 'fine' }, 'Cancel anytime in the App Store / Google Play.')) : null,
+    h('h3', { class: 'section' }, 'Effect packs'),
+    h('div', { class: 'product-grid' }, others.filter((p) => p.sku.startsWith('pack.')).map(productCard)),
+    h('h3', { class: 'section' }, 'Quality'),
+    h('div', { class: 'product-grid' }, others.filter((p) => p.sku.startsWith('quality.')).map(productCard)),
+    h('p', { class: 'free-note' }, `Free forever: ${catalog.free.map(featureName).join(', ')}`),
+    h('button', { type: 'button', class: 'link', onClick: () => void restore() }, 'Restore purchases'),
+    DEV ? h('p', { class: 'dev' }, catalog.test_purchases ? 'Test receipts (fake:…)' : 'Stores not configured on this server') : null))
+  if (target) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-sku="${target.sku}"]`)?.scrollIntoView({ block: 'center' }))
+}
+/** After a purchase: celebrate and invite to use it right away */
+function celebrate(p: Product) {
+  openOverlay(h('div', { class: 'dialog celebrate' },
+    h('div', { class: 'cel-art', 'aria-hidden': 'true' }, holoDemo()),
+    h('h3', {}, `${SKU[p.sku]?.name ?? p.sku} is yours`),
+    h('p', {}, p.sku === 'pro' ? 'Every effect and quality is unlocked.' : `${SKU[p.sku]?.tagline ?? ''} — ready in the studio.`),
+    h('div', { class: 'dialog-actions' },
+      h('button', { type: 'button', onClick: () => { closeOverlay(); void store() } }, 'Later'),
+      h('button', { type: 'button', class: 'primary', onClick: () => { closeOverlay(); recordHolo(openChat ?? undefined) } }, 'Try it now'))), 'Purchase complete', () => void store())
 }
 
 void boot()

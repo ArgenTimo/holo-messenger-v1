@@ -345,6 +345,66 @@ describe('social', () => {
     const got = (await api(s.base, 'GET', `/api/v2/events?after=${cb}&wait=0`, undefined, b)).json.events
     expect(got).toEqual([expect.objectContaining({ type: 'typing', data: { conversation_id: cid, nick: na } })])
   })
+
+  it('reply: to a message of the same chat only; the reply carries a short quote; a deleted original stays "deleted"', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const q = (await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'where are you?' }, a)).json
+    const r = await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'home', reply_to: q.id }, b)
+    expect(r.status).toBe(201)
+    expect(r.json.reply_to).toEqual({ id: q.id, author: na, kind: 'text', body: 'where are you?' })
+    expect((await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'x', reply_to: 'g000000000nope' }, b)).status).toBe(422)
+    // a message of another chat cannot be quoted (it would leak into this one)
+    const nc = nick('cat'); const c = await account(s.base, nc)
+    await friends(a, c, nc, na)
+    const other = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nc }, a)).json.id
+    const secret = (await api(s.base, 'POST', `/api/v2/conversations/${other}/messages`, { kind: 'text', body: 'secret' }, a)).json
+    expect((await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'x', reply_to: secret.id }, a)).status).toBe(422)
+    await api(s.base, 'DELETE', `/api/v2/conversations/${cid}/messages/${q.id}`, undefined, a)
+    const feed = (await api(s.base, 'GET', `/api/v2/conversations/${cid}/messages`, undefined, b)).json.messages
+    expect(feed.find((m: any) => m.id === r.json.id).reply_to).toMatchObject({ id: q.id, deleted: true })
+    expect(feed.find((m: any) => m.id === r.json.id).reply_to.body).toBeUndefined()
+  })
+
+  it('read marks of the others in the chat view (for ✓✓), but not from someone who may no longer reach you', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const m = (await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'text', body: 'hi' }, a)).json
+    const peer = async () => (await api(s.base, 'GET', `/api/v2/conversations/${cid}`, undefined, a)).json.members.find((x: any) => x.nick === nb)
+    expect((await peer()).last_read).toBeUndefined()
+    await api(s.base, 'POST', `/api/v2/conversations/${cid}/read`, { message_id: m.id }, b)
+    expect((await peer()).last_read).toBe(m.id)
+    await api(s.base, 'POST', `/api/v2/friends/${na}/block`, undefined, b)
+    expect((await peer()).last_read, 'after a block nothing about the other side').toBeUndefined()
+  })
+
+  it('holo poster: a frame for the author and chat members only; a one-time holo never has one', async () => {
+    const [na, nb] = [nick('ann'), nick('bob')]
+    const [a, b] = [await account(s.base, na), await account(s.base, nb)]
+    await friends(a, b, nb, na)
+    const cid = (await api(s.base, 'POST', '/api/v2/conversations', { kind: 'direct', nick: nb }, a)).json.id
+    const h = await holo(a)
+    const sent = (await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'holo', holo_id: h.id }, a)).json
+    expect(sent.holo.poster).toBe(`/api/v2/holo/${h.id}/poster.jpg`)
+    expect(sent.holo.duration_ms).toBeGreaterThan(500)
+    const poster = (t?: string) => api(s.base, 'GET', `/api/v2/holo/${h.id}/poster.jpg`, undefined, t)
+    for (const t of [a, b]) {
+      const p = await poster(t)
+      expect(p.status).toBe(200)
+      expect(p.headers['content-type']).toBe('image/jpeg')
+      expect(p.body.subarray(0, 2).toString('hex')).toBe('ffd8')
+    }
+    expect((await poster(await account(s.base, nick('eve')))).status, 'outsider').toBe(404)
+    expect((await poster()).status, 'no account').toBe(401)
+    const once = await holo(a, 'once')
+    const m = (await api(s.base, 'POST', `/api/v2/conversations/${cid}/messages`, { kind: 'holo', holo_id: once.id }, a)).json
+    expect(m.holo.poster, 'no poster is even offered for a one-time holo').toBeUndefined()
+    expect((await api(s.base, 'GET', `/api/v2/holo/${once.id}/poster.jpg`, undefined, b)).json.code).toBe('once')
+  }, 120000)
 })
 
 describe('lifetimes: one-time in a chat', () => {

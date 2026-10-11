@@ -133,6 +133,6 @@ describe('flat message shape', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'recorded')
     await page.click('#btn-next')
     await page.click('#mode-volumetric')
-    await page.waitForFunction(() => document.getElementById('shapes')!.hidden)
+    await page.waitForFunction(() => document.getElementById('shape-block')!.hidden)
   })
 })

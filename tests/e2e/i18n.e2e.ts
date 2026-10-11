@@ -89,7 +89,7 @@ describe('languages and theme', () => {
     expect(await page.textContent('#record-hint')).toContain(dict('be')['rec.recorded'].replace('{time}', '').trim())
     await page.click('#btn-next')
     await page.waitForSelector('[data-effect="burn"]')
-    expect(await page.$eval('[data-effect="burn"]', (b) => b.textContent)).toBe(dict('be')['effect.burn'])
+    expect(await page.$eval('[data-effect="burn"] .tile-name', (b) => b.textContent)).toBe(dict('be')['effect.burn'])
     await page.click('[data-effect="burn"]')
     expect(await page.$$eval('#fx-knobs label span', (x) => x.map((l) => l.textContent))).toEqual(['char', 'dissolve', 'flame'].map((k) => dict('be')[`knob.burn.${k}`]))
     // switching language inside the studio — sliders stay and get translated
@@ -105,8 +105,9 @@ describe('languages and theme', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'splash')
     expect(await page.getAttribute('html', 'dir')).toBe('rtl')
     expect(await page.textContent('#btn-view')).toBe(dict('ar')['view.view'])
-    expect(await page.textContent('#splash-status')).toBe(dict('ar')['view.loaded'])
-    expect(await page.getAttribute('.transport', 'dir')).toBe('ltr')
+    // "View" works before the whole file is in (the viewer streams it), so the status may still be "loading" — but in Arabic
+    expect([dict('ar')['view.loadingMsg'], dict('ar')['view.loaded']]).toContain(await page.textContent('#splash-status'))
+    expect(await page.getAttribute('.panel-row.main', 'dir')).toBe('ltr')
   })
 
   it('theme: from the system; the button switches and remembers; the hologram scene stays dark', async () => {

@@ -37,11 +37,34 @@ export class Player {
     return this.audio.resume()
   }
 
+  /**
+   * Call synchronously inside the "View" tap: the only moment iOS allows sound. The video starts right away
+   * (that also decodes the first frame), but the sound gate stays closed until the scene is on screen — then begin().
+   * Without a gesture (inside the app) the promise may be rejected: the caller shows a big ▶.
+   */
+  start(): Promise<void> {
+    this.initAudio().catch(() => {})
+    this.audio!.setGate(false)
+    this.primeId++
+    this.priming = false
+    this.video.muted = false
+    this.video.currentTime = 0 // opened again after "exit" — from the beginning, not from where it stopped
+    return this.video.play()
+  }
+  /** The scene is on screen: from the very beginning, with sound (start() already unlocked it) */
+  begin(): Promise<void> {
+    this.video.currentTime = 0
+    this.audio?.setGate(true)
+    return this.play()
+  }
+  get muted() { return this.audio?.muted ?? false }
+  setMuted(m: boolean) { this.audio?.setMuted(m) }
+
   get duration() { return Number.isFinite(this.video.duration) ? this.video.duration : this.manifest.duration_ms / 1000 }
   get playing() { return !this.video.paused && !this.video.ended }
 
   // iOS Safari allows play() with sound only synchronously in a tap handler: after an await the permission is lost
-  async play() { this.primeId++; this.priming = false; this.video.muted = false; const p = this.video.play(); void this.audio?.resume(); await p }
+  async play() { this.primeId++; this.priming = false; this.video.muted = false; this.audio?.setGate(true); const p = this.video.play(); void this.audio?.resume(); await p }
   /** Call from the "Watch" tap: a silent start and stop — iOS decodes no frame before play(), so the hologram is empty. */
   prime() {
     const v = this.video

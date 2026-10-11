@@ -33,7 +33,7 @@ import { SUBJECTS, isSubject, type Subject } from '../shared/subject'
 import { withUrls } from '../shared/ecosystem'
 import { dict } from './dict'
 import { Devices, makePushSender } from './push'
-import { pickLang, parseAcceptLanguage, isRtl, isLang, type Lang } from '../shared/locales'
+import { pickLang, parseAcceptLanguage, isRtl, isLang, LOCALES, type Lang } from '../shared/locales'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
 const CLIENT_DIR = resolve(process.env.HOLO_CLIENT_DIR || 'dist/client') // the same variable as the build (vite.config.ts)
@@ -44,7 +44,7 @@ const locale = dict
 const SENDER_NAME_MAX = 40
 
 /** Recipient's 404 page: everything inline (no third-party resources, docs/09), theme follows the system */
-const NOT_FOUND_CSS = `:root{--bg:#07090d;--text:#eef3f8;--muted:#8d99a8;--accent:#5ec8ff;--ink:#04121c;color-scheme:dark}@media(prefers-color-scheme:light){:root{--bg:#f3f5f8;--text:#0e1621;--muted:#566272;--accent:#0b84d0;--ink:#fff;color-scheme:light}}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:420px;margin:0 auto;padding:18vh 20px 40px;display:grid;gap:16px;justify-items:center;text-align:center}.coin{width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#bfeeff 0 12%,#2a3038 14% 62%,#7fd8ff 64% 66%,#2a3038 68%);box-shadow:0 0 50px rgba(94,200,255,.35);opacity:.6}h1{font-size:22px;margin:8px 0 0}p{margin:0;color:var(--muted)}.cta{display:inline-block;margin-top:8px;padding:14px 26px;border-radius:999px;background:var(--accent);color:var(--ink);font-weight:600;text-decoration:none}.pitch{font-size:14px}`
+const NOT_FOUND_CSS = `:root{--bg:#07090d;--text:#eef3f8;--muted:#8d99a8;--accent:#5ec8ff;--ink:#04121c;color-scheme:dark}:root[data-theme=light]{--bg:#f3f5f8;--text:#0e1621;--muted:#566272;--accent:#0b84d0;--ink:#fff;color-scheme:light}@media(prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#f3f5f8;--text:#0e1621;--muted:#566272;--accent:#0b84d0;--ink:#fff;color-scheme:light}}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:420px;margin:0 auto;padding:18vh 20px 40px;display:grid;gap:16px;justify-items:center;text-align:center}.coin{width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#bfeeff 0 12%,#2a3038 14% 62%,#7fd8ff 64% 66%,#2a3038 68%);box-shadow:0 0 50px rgba(94,200,255,.35);opacity:.6}h1{font-size:22px;margin:8px 0 0}p{margin:0;color:var(--muted)}.cta{display:inline-block;margin-top:8px;padding:14px 26px;border-radius:999px;background:var(--accent);color:var(--ink);font-weight:600;text-decoration:none}.pitch{font-size:14px}.ask{color:var(--text)}`
 
 export function createApp(cfg: Config) {
   const store = new Store(cfg.storage)
@@ -565,8 +565,14 @@ export function createApp(cfg: Config) {
       const lang = pickLang(parseAcceptLanguage(req.get('accept-language')))
       const d = { ...locale('en'), ...locale(lang) }
       const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-      // an expired link is an entry point for a new person: in the service's style with a main "record your own" button
-      return void res.status(404).type('html').send(`<!doctype html><html lang="${lang}" dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d['view.notFoundTitle'])}</title><style>${NOT_FOUND_CSS}</style></head><body><main><div class="coin" aria-hidden="true"></div><h1>${esc(d['view.notFoundTitle'])}</h1><p>${esc(d['view.notFound'])}</p><a class="cta" href="/">${esc(d['view.recordOwn'])}</a><p class="pitch">${esc(d['rec.pitch'])}</p></main></body></html>`)
+      // an expired link is an entry point for a new person: in the service's style with a main "record your own" button.
+      // The person may have chosen another language or theme on this site: the page applies them itself (the texts of all
+      // languages are inline — a few lines each), otherwise the browser language and the system theme
+      const keys = ['view.notFoundTitle', 'view.notFound', 'view.askAgain', 'view.recordOwn', 'rec.pitch'] as const
+      const texts = Object.fromEntries(LOCALES.map((l) => { const x = { ...locale('en'), ...locale(l.code) }; return [l.code, keys.map((k) => x[k] ?? '')] }))
+      const json = JSON.stringify(texts).replace(/</g, '\\u003c')
+      const script = `(function(){try{var T=${json},s=document.documentElement,th=localStorage.getItem('holo.theme');if(th==='light'||th==='dark')s.dataset.theme=th;var l=localStorage.getItem('holo.lang');if(!l||!T[l]||l===s.lang)return;var t=T[l],ids=['nf-title','nf-text','nf-ask','nf-cta','nf-pitch'];for(var i=0;i<ids.length;i++)document.getElementById(ids[i]).textContent=t[i];document.title=t[0];s.lang=l;s.dir=${JSON.stringify(LOCALES.filter((l) => isRtl(l.code)).map((l) => l.code))}.indexOf(l)>=0?'rtl':'ltr'}catch(e){}})()`
+      return void res.status(404).type('html').send(`<!doctype html><html lang="${lang}" dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d['view.notFoundTitle'])}</title><style>${NOT_FOUND_CSS}</style></head><body><main><div class="coin" aria-hidden="true"></div><h1 id="nf-title">${esc(d['view.notFoundTitle'])}</h1><p id="nf-text">${esc(d['view.notFound'])}</p><p class="ask" id="nf-ask">${esc(d['view.askAgain'])}</p><a class="cta" id="nf-cta" href="/">${esc(d['view.recordOwn'])}</a><p class="pitch" id="nf-pitch">${esc(d['rec.pitch'])}</p></main><script>${script}</script></body></html>`)
     }
     const page = join(CLIENT_DIR, 'm.html')
     const html = existsSync(page)
@@ -603,7 +609,7 @@ export function createApp(cfg: Config) {
         const m = JSON.parse(readFileSync(join(store.bundleDir(r.id), 'manifest.json'), 'utf8'))
         const p = r.effect.params
         file = await silhouetteCard(join(store.bundleDir(r.id), 'atlas.mp4'), join(store.bundleDir(r.id), `card-${CARD.version}-${r.effect.id}.png`),
-          { atSeconds: Math.min(2, (m.duration_ms ?? 2000) / 2000), tint: p.tint, tint2: p.tint2 })
+          { atSeconds: Math.min(2, (m.duration_ms ?? 2000) / 2000), tint: p.tint, tint2: p.tint2, label: { name: r.sender_name, seconds: (m.duration_ms ?? 0) / 1000 } })
       }
       res.sendFile(file, { dotfiles: 'allow', headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' } })
     } catch (e) { next(e) }

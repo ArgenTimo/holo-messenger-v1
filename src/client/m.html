@@ -32,20 +32,28 @@
       })
     } catch (e) {}
   </script>
-  <!-- Splash: the bundle downloads while the person reads it (docs/06) -->
+  <!-- Splash: the bundle downloads while the person reads it (docs/06). What it is, from whom, how long, with sound -->
   <section class="screen" id="screen-splash">
     <div class="prefs" id="prefs"></div>
-    <div class="splash-coin" aria-hidden="true"></div>
+    <div class="hero" id="hero" aria-hidden="true">
+      <img id="hero-img" alt="" hidden>
+      <div class="splash-coin" id="hero-coin"></div>
+      <span class="hero-play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></span>
+      <span class="hero-dur" id="hero-dur" hidden></span>
+    </div>
     <h1 id="splash-title" data-i18n="meta.viewerTitle">You've received a hologram</h1>
+    <p class="lead" id="splash-what" data-i18n="view.what" hidden>A person in 3D — in your room or on the screen. Walk around them or spin them with a finger.</p>
+    <p class="chips" id="splash-chips" hidden><span class="chip" data-i18n="view.sound">🔊 With sound</span></p>
     <p class="hint" id="splash-status" data-i18n="view.loading">Loading…</p>
-    <div class="progress" aria-hidden="true"><div id="splash-progress"></div></div>
+    <div class="progress" id="splash-bar" aria-hidden="true"><div id="splash-progress"></div></div>
     <p class="hint" id="splash-once" data-i18n="view.onceHint" hidden>One-time message: it disappears an hour after viewing</p>
-    <button class="primary" id="btn-view" disabled data-i18n="view.view">View the message</button>
+    <button class="primary big" id="btn-view" disabled data-i18n="view.view">View the message</button>
+    <p class="hint small" id="ar-privacy" data-i18n="view.arPrivacy" hidden>We open the camera to place the hologram next to you. Nothing is filmed or sent.</p>
     <!-- app in the stores (docs/mobile/05): no links, straight into AR; hidden until store links are configured -->
     <div class="app-promo" id="app-promo" hidden>
-      <p class="hint" data-i18n="app.promo">In the app — no links, the hologram goes straight into AR</p>
+      <p class="hint small" data-i18n="app.promo">In the app — no links, the hologram goes straight into AR</p>
       <div class="row">
-        <a class="button primary" id="app-open" hidden data-i18n="app.open">Open in the app</a>
+        <a class="button" id="app-open" hidden data-i18n="app.open">Open in the app</a>
         <a class="button" id="app-ios" target="_blank" rel="noopener noreferrer" hidden>App Store</a>
         <a class="button" id="app-android" target="_blank" rel="noopener noreferrer" hidden>Google Play</a>
       </div>
@@ -55,48 +63,56 @@
 
   <canvas id="stage" hidden></canvas>
 
-  <!-- DOM overlay: also the domOverlay root in AR -->
+  <!-- DOM overlay: also the domOverlay root in AR. The viewer is always dark ("cinema"): the hologram glows on black -->
   <div id="overlay" hidden>
     <!-- AR gestures after placement: pinch — scale, drag up/down — lift above the projector -->
     <div class="gestures" id="gestures" hidden></div>
-    <p class="ar-hint" id="ar-hint" data-i18n="view.arHint" hidden>Point at any surface and tap the screen — or just tap, and the hologram will appear in front of you</p>
-    <div class="end-card" id="end-card" hidden>
-      <p data-i18n="view.endTitle">Reply with a holo message</p>
+    <div class="topbar">
+      <button class="icon" id="btn-exit" aria-label="Close" data-i18n-aria="panel.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <span class="from" id="from-name" hidden></span>
+      <!-- a screen video is being recorded: visible, and one tap stops it -->
+      <button class="rec-stop" id="rec-stop" hidden aria-label="Stop recording" data-i18n-aria="panel.stopRec">■ 0:00</button>
+    </div>
+    <p class="ar-hint" id="ar-hint" role="status" hidden></p>
+    <p class="coach" id="coach" role="status" hidden></p>
+    <button class="big-play" id="big-play" hidden aria-label="Play" data-i18n-aria="panel.play">
+      <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg><span data-i18n="view.tapPlay">Tap to watch</span>
+    </button>
+    <!-- end of the message: a bottom sheet, the hologram stays visible above it -->
+    <div class="sheet end-card" id="end-card" hidden>
+      <p class="sheet-title" data-i18n="view.endTitle">Reply with a holo message</p>
+      <p class="hint" id="end-who" hidden></p>
       <a class="button primary" id="btn-reply-end" href="/?reply=1" data-i18n="view.reply">Record a reply</a>
       <button id="btn-replay" data-i18n="view.replay">Watch again</button>
     </div>
-    <div class="end-card" id="rec-sheet" hidden>
-      <p id="rec-title" data-i18n="demo.ready">Video ready</p>
+    <div class="sheet" id="rec-sheet" hidden>
+      <p class="sheet-title" id="rec-title" data-i18n="demo.ready">Video ready</p>
       <p class="hint" id="rec-note"></p>
       <button class="primary" id="rec-share" data-i18n="demo.share" hidden>Share</button>
       <a class="button" id="rec-save" download data-i18n="demo.save" hidden>Save</a>
       <button id="rec-close" data-i18n="demo.close">Close</button>
     </div>
-    <div class="panel" id="panel">
-      <div class="panel-row seek-row" dir="ltr">
-        <input type="range" id="seek" min="0" max="1" step="0.001" value="0" aria-label="Seek" data-i18n-aria="panel.seek">
-        <span class="time" id="time">0:00</span>
-      </div>
-      <div class="panel-row transport" dir="ltr">
-        <button id="btn-back5" aria-label="Back 5 seconds" data-i18n-aria="panel.back5">◀◀ 5</button>
-        <button class="primary play" id="btn-play" aria-label="Play">▶</button>
-        <button id="btn-fwd5" aria-label="Forward 5 seconds" data-i18n-aria="panel.fwd5">5 ▶▶</button>
-      </div>
-      <div class="panel-row tools">
-        <button class="rec" id="btn-rec" aria-pressed="false" data-i18n="panel.rec">● Record</button>
-        <button id="btn-camera" data-i18n="panel.camera">Camera</button>
-        <button id="btn-fit" aria-expanded="false" data-i18n="panel.size">Size</button>
-      </div>
+    <!-- "⋯": everything that is not watching or replying -->
+    <div class="sheet more" id="more-sheet" hidden>
+      <button class="item" id="btn-rec" aria-pressed="false"><span class="ico">⏺</span><span id="btn-rec-label" data-i18n="panel.screenVideo">Record a screen video</span></button>
+      <button class="item" id="btn-camera"><span class="ico">📷</span><span id="btn-camera-label" data-i18n="panel.room">In your room (camera)</span></button>
+      <button class="item" id="btn-replace" hidden><span class="ico">⤢</span><span data-i18n="panel.replace">Move</span></button>
+      <button class="item" id="btn-fit" aria-expanded="false"><span class="ico">↕</span><span data-i18n="panel.size">Size</span></button>
       <div class="fit" id="fit-row" hidden>
         <label><span data-i18n="panel.scale">Scale</span> <input type="range" id="fit-scale" min="0.4" max="2.5" step="0.05" value="1"></label>
         <label><span data-i18n="panel.height">Height</span> <input type="range" id="fit-lift" min="0" max="0.5" step="0.01" value="0"></label>
         <button id="fit-reset" data-i18n="panel.reset">Reset</button>
       </div>
-      <div class="panel-row">
-        <button id="btn-replace" data-i18n="panel.replace" hidden>Move</button>
-        <a class="button primary reply" id="btn-reply" href="/?reply=1" data-i18n="view.reply">Record a reply</a>
-        <button id="btn-exit" data-i18n="panel.exit">Exit</button>
+    </div>
+    <div class="panel" id="panel">
+      <div class="panel-row main" dir="ltr">
+        <button class="icon play" id="btn-play" aria-label="Play" data-i18n-aria="panel.play"></button>
+        <input type="range" id="seek" min="0" max="1" step="0.001" value="0" aria-label="Seek" data-i18n-aria="panel.seek">
+        <span class="time" id="time">0:00</span>
+        <button class="icon" id="btn-mute" aria-pressed="false" aria-label="Mute" data-i18n-aria="panel.mute"></button>
+        <button class="icon" id="btn-more" aria-expanded="false" aria-controls="more-sheet" aria-label="More" data-i18n-aria="panel.more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
       </div>
+      <a class="button primary reply" id="btn-reply" href="/?reply=1" data-i18n="view.reply">Record a reply</a>
     </div>
   </div>
 

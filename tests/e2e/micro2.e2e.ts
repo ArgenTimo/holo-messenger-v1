@@ -34,6 +34,7 @@ describe('small things 2', () => {
     await toStudio(page)
     await page.click('[data-effect="burn"]')
     await page.click('[data-shape="heart"]')
+    await page.click('#fold-link summary') // link settings are folded (the studio shows the main choices first)
     await page.selectOption('#lifetime', 'days_30')
     const again = await ctx.newPage() // same browser, a new visit
     await again.goto(s.base + '/')

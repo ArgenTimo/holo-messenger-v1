@@ -50,8 +50,8 @@ describe('end-to-end path 1–9', () => {
     await viewer.waitForFunction(() => (window as any).__holo.frames > 5)
     expect(await viewer.evaluate(() => (window as any).__holo.manifest.effect.id)).toBe('vhs')
     expect(await viewer.evaluate(() => (window as any).__holo.manifest.mode)).toBe('volumetric')
-    // 8. with sound, walking around
-    await viewer.click('#btn-play')
+    // 8. with sound, walking around — "View" already started playback (no second tap)
+    await viewer.waitForFunction(() => (window as any).__holo.player.playing)
     // Chrome's fake microphone beeps once a second: take the peak over 1.5 s, not a single value
     const rms = await viewer.evaluate(async () => {
       const a = (window as any).__holo.player.audio

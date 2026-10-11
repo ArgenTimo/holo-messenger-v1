@@ -1,6 +1,7 @@
-// Effects studio (docs/07): a strip of presets, three sliders, a live preview on the recorded circle with the same shader.
+// Effects studio (docs/07): a strip of presets (tiles with the effect's colors), its own sliders, the voice, and a live
+// preview on the recorded circle with the same shader.
 import * as THREE from 'three'
-import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_KNOBS, NEUTRAL_KNOBS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
+import { DEFAULT_EFFECT, EFFECT_IDS, EFFECT_KNOBS, NEUTRAL_KNOBS, PRESETS, applyKnobs, type EffectId, type StudioKnobs } from '../../shared/effects'
 import { DEFAULT_HEIGHT_M } from '../../shared/manifest'
 import { createHologramMaterial, setEffect, setRawCrop, setShape, setShapeView } from '../scene/hologram-material'
 import type { Shape, ShapeView } from '../../shared/manifest'
@@ -16,12 +17,28 @@ export interface Studio {
   /** framing: 0 — full frame, 1 — fill (same as the worker) */
   setFrameZoom(zoom: number): void
   pause(): void
+  /** back to the studio after sending failed: rendering and video continue */
+  resume(): void
   /** pause button: video and sound stop, the effect keeps animating */
   setPaused(p: boolean): void
+  /** choose an effect from outside (e.g. "choose a free one") */
+  selectEffect(id: EffectId): void
+  /** the effect's own sliders and color — back to the preset */
+  resetFx(): void
+  /** voice strength, pitch, echo — back to the effect's preset */
+  resetVoice(): void
+}
+
+/** The tile's swatch: the effect's own colors, so the strip reads at a glance (no text needed to tell "Fire" from "Ice") */
+const swatch = (id: EffectId) => {
+  const p = PRESETS[id]
+  const c = (t: [number, number, number]) => `rgb(${t.map((v) => Math.round(v * 255)).join(',')})`
+  const a = c(p.tint), b = c(p.tint2 ?? p.tint)
+  return `radial-gradient(circle at 50% 38%, #fff 0 6%, ${a} 16%, ${b} 62%, #05070a 100%)`
 }
 
 
-export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsEl: HTMLElement, onChange: (id: EffectId, knobs: StudioKnobs) => void, initialEffect: EffectId = DEFAULT_EFFECT): Studio {
+export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsEl: HTMLElement, onChange: (id: EffectId, knobs: StudioKnobs) => void, initialEffect: EffectId = DEFAULT_EFFECT, voiceSlot?: HTMLElement): Studio {
   let effectId: EffectId = initialEffect
   const knobs: StudioKnobs = { ...NEUTRAL_KNOBS }
   let heightM = DEFAULT_HEIGHT_M
@@ -77,13 +94,27 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     onChange(effectId, { ...knobs, fx: { ...knobs.fx } })
   }
 
-  // preset strip
+  // preset strip: a tile = color swatch + name; a lock badge appears on paid ones (main.ts marks them)
+  const select = (id: EffectId) => { if (effectId !== id) { effectId = id; knobs.fx = {}; renderFxKnobs() } apply() }
   for (const id of EFFECT_IDS) {
     const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'tile'
     b.dataset.effect = id
-    setText(b, `effect.${id}` as I18nKey)
     b.setAttribute('role', 'radio')
-    b.onclick = () => { if (effectId !== id) { effectId = id; knobs.fx = {}; renderFxKnobs() } apply() }
+    const sw = document.createElement('span')
+    sw.className = 'swatch'
+    sw.style.background = swatch(id)
+    sw.setAttribute('aria-hidden', 'true')
+    const name = document.createElement('span')
+    name.className = 'tile-name'
+    setText(name, `effect.${id}` as I18nKey)
+    const lock = document.createElement('span')
+    lock.className = 'lock'
+    lock.setAttribute('aria-hidden', 'true')
+    lock.textContent = 'Pro'
+    b.append(sw, name, lock)
+    b.onclick = () => select(id)
     effectsEl.append(b)
   }
   // each effect has its own three sliders (middle = preset); "Color" is shared, below them
@@ -112,20 +143,18 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   renderFxKnobs()
   knobsEl.append(range('knob-hue', 'knob.hue', -0.5, 0.5, NEUTRAL_KNOBS.hue, (v) => { knobs.hue = v; apply() }))
 
-  // ---- voice: strength, pitch, space — its own block (the three effect sliders of docs/07 are separate) ----
+  // ---- voice: strength, pitch, echo — its own block (the effect's sliders of docs/07 are separate) ----
   const voiceEl = document.createElement('div')
   voiceEl.className = 'knobs'
   voiceEl.id = 'voice-knobs'
-  knobsEl.after(voiceEl)
-  const voiceTitle = document.createElement('p')
-  voiceTitle.className = 'knobs-title'
-  setText(voiceTitle, 'voice.title')
-  voiceEl.append(voiceTitle)
+  if (voiceSlot) voiceSlot.append(voiceEl); else knobsEl.after(voiceEl)
   const strengthOut = document.createElement('span')
   const VOICE: { id: string; label: I18nKey; min: number; max: number; step: number; value: () => number; set: (v: number) => void; show: (v: number) => string; out?: HTMLSpanElement }[] = [
     { id: 'voice-strength', label: 'voice.strength', min: 0, max: 1, step: 0.01, value: () => knobs.voiceStrength ?? applyKnobs(effectId, { ...knobs, voiceStrength: undefined }).audio_artifact,
       set: (v) => { knobs.voiceStrength = v }, show: (v) => `${num(Math.round(v * 100))}%`, out: strengthOut },
-    { id: 'voice-pitch', label: 'voice.pitch', min: -8, max: 8, step: 1, value: () => knobs.voicePitch ?? 0, set: (v) => { knobs.voicePitch = v }, show: (v) => t('voice.semitones', { v: (v > 0 ? '+' : '') + num(v) }) },
+    // pitch in words ("lower by 2"), not in semitones: a person hears "lower/higher", not "st"
+    { id: 'voice-pitch', label: 'voice.pitch', min: -8, max: 8, step: 1, value: () => knobs.voicePitch ?? 0, set: (v) => { knobs.voicePitch = v },
+      show: (v) => (v === 0 ? t('voice.natural') : t(v < 0 ? 'voice.lower' : 'voice.higher', { v: num(Math.abs(v)) })) },
     { id: 'voice-space', label: 'voice.space', min: 0, max: 1, step: 0.01, value: () => knobs.voiceSpace ?? 0, set: (v) => { knobs.voiceSpace = v }, show: (v) => `${num(Math.round(v * 100))}%` },
   ]
   const syncVoice: (() => void)[] = []
@@ -198,6 +227,17 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     setShapeView(view) { setShapeView(material, view) },
     setFrameZoom(z) { frameZoom = z; if (video.videoWidth) setRawCrop(material, video.videoWidth, video.videoHeight, z) },
     pause() { running = false; video.pause() },
+    resume() { running = true; if (!paused) void video.play().catch(() => {}) },
+    selectEffect(id) { select(id) },
+    resetFx() {
+      knobs.fx = {}
+      knobs.hue = NEUTRAL_KNOBS.hue
+      renderFxKnobs()
+      const hue = document.getElementById('knob-hue') as HTMLInputElement | null
+      if (hue) hue.value = String(NEUTRAL_KNOBS.hue)
+      apply()
+    },
+    resetVoice() { knobs.voiceStrength = undefined; knobs.voicePitch = undefined; knobs.voiceSpace = undefined; apply() },
     setPaused(p) {
       paused = p
       if (p) video.pause()

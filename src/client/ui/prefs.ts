@@ -33,6 +33,15 @@ export function mountPrefs(container: HTMLElement) {
   }
   select.value = lang()
   select.onchange = () => setLang(select.value as Lang)
+  // a compact pill "🌐 RU": a 24-name list does not compete with the page title; the native list opens on tap
+  // (the select lies transparent over the pill — the system picker, keyboard and screen readers work as usual)
+  const pill = document.createElement('label')
+  pill.className = 'lang-pill'
+  const shown = document.createElement('span')
+  shown.setAttribute('aria-hidden', 'true')
+  const showLang = () => { shown.textContent = `🌐 ${lang().toUpperCase()}` }
+  showLang()
+  pill.append(shown, select)
 
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -50,9 +59,10 @@ export function mountPrefs(container: HTMLElement) {
     btn.title = btn.getAttribute('aria-label')!
     select.setAttribute('aria-label', t('prefs.language'))
     select.value = lang()
+    showLang()
   }
   onLang(sync)
-  container.append(ecosystem(), select, btn)
+  container.append(ecosystem(), pill, btn)
 }
 
 /** "HOLO" button: the other products of the HOLO platform (shared/ecosystem.ts); addresses — from the server */

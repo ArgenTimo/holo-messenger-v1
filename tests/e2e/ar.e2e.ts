@@ -4,6 +4,7 @@ import { execSync } from 'node:child_process'
 import type { Browser } from 'playwright-core'
 import { startServer, postForm, waitStatus, type RunningServer } from '../helpers/server'
 import { PRESETS } from '../../src/shared/effects'
+import ru from '../../src/client/i18n/locales/ru.json'
 import { launch, phoneContext } from './browser'
 
 // There is no real WebXR in headless. navigator.xr is faked — we test our own logic around it.
@@ -55,6 +56,9 @@ describe('S3 AR: fallback path (A5)', () => {
       page.on('pageerror', (e) => errors.push(e.message))
       await page.goto(`${s.base}/m/${token}`)
       await page.waitForFunction(() => document.body.dataset.state === 'splash')
+      // AR is possible here: the button says where it opens, and the camera is announced before the system asks for it
+      expect(await page.textContent('#btn-view')).toBe(ru['view.viewAr'])
+      expect(await page.isVisible('#ar-privacy')).toBe(true)
       await page.click('#btn-view')
       await page.waitForFunction(() => (window as any).__holo.frames > 5, null, { timeout: 15000 })
       const log = await page.evaluate(() => (window as any).__xrLog)

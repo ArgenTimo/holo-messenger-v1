@@ -54,6 +54,25 @@ describe('link card (Open Graph)', () => {
     expect(views(m.id)).toBe(0)
   })
 
+  it('card: a round ▶ to the right of the figure, the duration and the sender name under it (it reads as a video)', async () => {
+    s = await startServer()
+    const plain = await send('days_7')
+    const named = await send('days_7', { sender_name: 'Anna' })
+    const read = async (t: string) => PNG.sync.read((await get(`${s.base}/api/v1/bundles/${t}/card.png`)).body)
+    const lum = (png: PNG, x0: number, y0: number, w: number, h: number) => {
+      let sum = 0
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const i = (y * png.width + x) * 4; sum += (png.data[i] + png.data[i + 1] + png.data[i + 2]) / 3 }
+      return sum / (w * h)
+    }
+    const a = await read(plain.token), b = await read(named.token)
+    // the ▶ triangle (white) inside the badge at (860, 262)
+    expect(lum(a, 850, 252, 16, 20), 'play triangle').toBeGreaterThan(150)
+    // the duration under the badge: white text on the dark background
+    expect(lum(a, 820, 345, 80, 40), 'duration').toBeGreaterThan(25)
+    // the name below it — only on the named card
+    expect(lum(b, 820, 400, 80, 36), 'name').toBeGreaterThan(lum(a, 820, 400, 80, 36) + 15)
+  })
+
   it('once: a generic card without a silhouette; neither the page nor the image uses up the view', async () => {
     s = await startServer()
     const m = await send('once')

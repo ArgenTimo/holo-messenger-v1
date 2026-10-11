@@ -1,4 +1,4 @@
-import '../net' // first: the ngrok header on every request
+import { inApp } from '../net' // first: the ngrok header on every request
 import * as THREE from 'three'
 import { frameDone } from './frame-hook'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -16,13 +16,24 @@ import { initTheme, mountPrefs } from '../ui/prefs'
 
 initTheme()
 applyDom()
-mountPrefs(document.getElementById('prefs')!)
+// Inside the app (?app=1, src/client/net.ts) the app shell has its own close, reply and store — the web chrome steps aside
+if (inApp) document.documentElement.classList.add('in-app')
+else mountPrefs(document.getElementById('prefs')!)
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const token = document.querySelector<HTMLMetaElement>('meta[name="holo-token"]')?.content ?? location.pathname.split('/').pop() ?? ''
 const api = (f: string) => `/api/v1/bundles/${token}/${f}`
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const setState = (s: string) => { document.body.dataset.state = s }
+const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+// Icons: SVG, not glyphs — "⏸" turned into a thin "▮" in some fonts
+const ICON = {
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>',
+  sound: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  muted: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+}
 
 // Hooks for checks: scene state, player, camera (tests/e2e)
 // ?debug=1 — AR state on the phone screen (there is no console there)
@@ -68,11 +79,30 @@ const hooks: Record<string, unknown> = {}
 // Checking AR capture without real WebXR (tests/e2e/ar-capture.e2e.ts)
 hooks.ArCapture = ArCapture
 
+/** Splash status line: shown only while loading or when something went wrong — a loaded message needs no status */
 function splash(key: I18nKey, opts: { reply?: boolean; progress?: number; vars?: Record<string, string | number> } = {}) {
   setText($('splash-status'), key, opts.vars)
+  $('splash-status').hidden = false
   $('splash-reply').hidden = !opts.reply
   if (opts.progress !== undefined) $('splash-progress').style.width = `${Math.round(opts.progress * 100)}%`
 }
+
+// ---------- coach marks: one short line at a time, they queue up ----------
+const coachQueue: { key: I18nKey; ms: number; vars?: Record<string, string | number> }[] = []
+let coachTimer = 0
+function coach(key: I18nKey, ms = 3500, vars?: Record<string, string | number>) {
+  coachQueue.push({ key, ms, vars })
+  if (!coachTimer) nextCoach()
+}
+function nextCoach() {
+  const c = coachQueue.shift()
+  const el = $('coach')
+  if (!c) { el.hidden = true; coachTimer = 0; return }
+  setText(el, c.key, c.vars)
+  el.hidden = false
+  coachTimer = window.setTimeout(nextCoach, c.ms)
+}
+function clearCoach() { coachQueue.length = 0; clearTimeout(coachTimer); coachTimer = 0; $('coach').hidden = true }
 
 // ---------- 1. Manifest and bundle, while the person reads the splash ----------
 async function loadManifest(): Promise<Manifest | null> {
@@ -113,9 +143,21 @@ async function prefetchAtlas(url: string, total: number): Promise<string> {
     if (done) break
     chunks.push(value)
     got += value.length
-    $('splash-progress').style.width = `${Math.round(50 + 50 * Math.min(1, got / len))}%`
+    const p = 0.5 + 0.5 * Math.min(1, got / len)
+    $('splash-progress').style.width = `${Math.round(p * 100)}%`
+    // the button itself shows how much is left: the person looks at it, not at a thin bar
+    setText($('btn-view'), 'view.loadingBtn', { p: Math.round(p * 100) })
   }
   return URL.createObjectURL(new Blob(chunks as BlobPart[], { type: 'video/mp4' }))
+}
+
+/** The link card (the sender's glowing silhouette) as the splash picture; once and errors keep the projector disc */
+function showHero() {
+  void fetch(api('card.png')).then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => {
+    const img = $<HTMLImageElement>('hero-img')
+    img.onload = () => { img.hidden = false }
+    img.src = URL.createObjectURL(b)
+  }).catch(() => {})
 }
 
 // ---------- 2. Scene and controls ----------
@@ -125,6 +167,21 @@ let ar: ArHandle | null = null
 let cameraMode: CameraModeHandle | null = null
 let recorder: DemoRecorder | null = null
 let recTimer = 0
+/** AR closed unexpectedly or the camera was refused: the next "View" goes straight to 3D */
+let force3d = false
+let userExit = false
+let canAr = false
+let replyHref = '/?reply=1'
+
+function openSheet(id: 'end-card' | 'rec-sheet' | null) {
+  for (const s of ['end-card', 'rec-sheet'] as const) $(s).hidden = s !== id
+  $('overlay').classList.toggle('sheet-open', id !== null)
+  if (id) closeMore()
+}
+function closeMore() {
+  $('more-sheet').hidden = true
+  $('btn-more').setAttribute('aria-expanded', 'false')
+}
 
 function bindPanel() {
   const v = player.video
@@ -132,55 +189,100 @@ function bindPanel() {
   const seek = $<HTMLInputElement>('seek')
   let dragging = false
   btnPlay.onclick = () => void Promise.resolve(player.toggle()).catch((e) => { hooks.playError = `${e?.name}: ${e?.message}`; report('play', { msg: hooks.playError }) })
-  $('btn-back5').onclick = () => player.step(-1)
-  $('btn-fwd5').onclick = () => player.step(1)
   seek.oninput = () => { dragging = true; player.seek(Number(seek.value) * player.duration) }
   seek.onchange = () => { dragging = false }
   const sync = () => {
-    btnPlay.textContent = player.playing ? '⏸' : '▶'
+    btnPlay.innerHTML = player.playing ? ICON.pause : ICON.play
     setAria(btnPlay, player.playing ? 'panel.pause' : 'panel.play')
-    $('time').textContent = fmt(v.currentTime)
+    $('time').textContent = fmt(player.playing || v.currentTime > 0 ? v.currentTime : player.duration)
     if (!dragging) seek.value = String(v.currentTime / player.duration)
     // an error (no WebGL) is a final state: a late pause event from stopping the video does not override it
-    if (document.body.dataset.state !== 'error') setState(player.playing ? 'playing' : v.ended ? 'ended' : 'paused')
+    const st = document.body.dataset.state
+    if (st !== 'error' && st !== 'ar-searching' && st !== 'splash') setState(player.playing ? 'playing' : v.ended ? 'ended' : 'paused')
   }
   for (const ev of ['play', 'pause', 'timeupdate', 'seeked', 'ended']) v.addEventListener(ev, sync)
   v.addEventListener('error', () => { hooks.videoError = v.error?.code ?? -1; showDebug({ video: `error ${v.error?.code}: ${v.error?.message ?? ''}` }); report('video', { code: v.error?.code, msg: v.error?.message }) })
-  // "Record a reply" appears by itself, without leaving AR manually (docs/06)
+  // the end: a sheet with the reply (docs/06); the hologram stays visible above it
   v.addEventListener('ended', () => {
-    // while recording a demo — loop and no card: the clip is shorter than the video being recorded
-    if (recorder?.active) { player.seek(0); void player.play(); return }
-    $('end-card').hidden = false
+    // while recording a screen video — loop and no sheet: the clip is shorter than the video being recorded
+    if (recorder?.active) { player.seek(0); void player.play().catch(() => {}); return }
+    openSheet('end-card')
   })
-  v.addEventListener('play', () => { $('end-card').hidden = true })
-  $('btn-replay').onclick = () => { player.seek(0); void player.play() }
-  $('btn-replace').onclick = () => ar?.replace()
+  v.addEventListener('play', () => { if (!$('end-card').hidden) openSheet(null); $('big-play').hidden = true })
+  $('btn-replay').onclick = () => { openSheet(null); player.seek(0); void player.play().catch(() => {}) }
+  $('btn-replace').onclick = () => { closeMore(); ar?.replace() }
   $('btn-rec').onclick = () => void toggleRecording()
+  $('rec-stop').onclick = () => void toggleRecording()
+
+  // sound: a mute toggle (the hologram talks; in a public place one wants it quiet)
+  const mute = $<HTMLButtonElement>('btn-mute')
+  const syncMute = () => {
+    mute.innerHTML = player.muted ? ICON.muted : ICON.sound
+    mute.setAttribute('aria-pressed', String(player.muted))
+    setAria(mute, player.muted ? 'panel.unmute' : 'panel.mute')
+  }
+  mute.onclick = () => { player.setMuted(!player.muted); syncMute() }
+  onLang(syncMute)
+  syncMute()
+
+  // "⋯": a screen video, the room (camera), the size, "move" in AR
+  $('btn-more').onclick = () => {
+    const open = $('more-sheet').hidden
+    $('more-sheet').hidden = !open
+    $('btn-more').setAttribute('aria-expanded', String(open))
+  }
   bindFit()
-  // space on a computer — play/pause (on a button or in a field space does its own thing — do not duplicate)
+  // space — play/pause, arrows — 5 s back/forward (on a computer; on a button or in a field the key does its own thing)
   addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || e.repeat || $('overlay').hidden) return
+    if ($('overlay').hidden || e.repeat) return
     if ((e.target as HTMLElement).closest?.('button, a, input, select, textarea')) return
-    e.preventDefault()
-    void Promise.resolve(player.toggle()).catch(() => {})
+    if (e.code === 'Space') { e.preventDefault(); void Promise.resolve(player.toggle()).catch(() => {}) }
+    else if (e.code === 'ArrowLeft') player.step(-1)
+    else if (e.code === 'ArrowRight') player.step(1)
+    else if (e.code === 'Escape') closeMore()
   })
   // the lift chosen by the sender; the recipient can adjust it under "Size"
   applyFit({ lift: player.manifest.geometry.lift_m ?? 0 })
-  $('btn-camera').onclick = () => void toggleCamera()
-  $('rec-close').onclick = () => { $('rec-sheet').hidden = true }
-  $('btn-exit').onclick = () => { if (ar) ar.end(); else exitFallback() }
+  $('btn-camera').onclick = () => { closeMore(); void toggleCamera() }
+  $('rec-close').onclick = () => openSheet(null)
+  $('btn-exit').onclick = () => { userExit = true; if (ar) ar.end(); else exitFallback() }
+  $('big-play').onclick = () => { $('big-play').hidden = true; void player.begin().catch(() => { $('big-play').hidden = false }) }
+  bindTapToPlay()
   sync()
+}
+
+/** A tap on the hologram (not a drag) — play/pause, as everywhere with video */
+function bindTapToPlay() {
+  const canvas = $<HTMLCanvasElement>('stage')
+  let down: { x: number; y: number; t: number } | null = null
+  canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; closeMore() })
+  canvas.addEventListener('pointerup', (e) => {
+    if (!down || ar) return
+    const tap = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && performance.now() - down.t < 350
+    down = null
+    if (!tap) return
+    // over the end sheet a tap brings the panel back (scrub, screen video); otherwise — play/pause
+    if (!$('end-card').hidden) openSheet(null)
+    else void Promise.resolve(player.toggle()).catch(() => {})
+  })
 }
 
 let fallback: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; resize: () => void } | undefined
 // ?probe=1 — check the contact glitch without a phone: a ball moves through the hologram like a hand in AR
 let probe: { p: ContactProbe; auto: boolean } | undefined
 
+/** Height of the panel area at the bottom: the scene is framed above it, so the projector is not hidden behind the controls */
+function panelHeight(): number {
+  const p = $('panel')
+  if ($('overlay').hidden || p.offsetParent === null) return 0
+  return innerHeight - p.getBoundingClientRect().top
+}
+
 function startFallback() {
   // Fallback: the same message in plain 3D, orbit with a finger. No apologies or explanations (docs/06).
   const canvas = $<HTMLCanvasElement>('stage')
   canvas.hidden = false
-  if (fallback) return runFallback()
+  if (fallback) { runFallback(); return }
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x07090d)
   addLights(scene)
@@ -192,14 +294,26 @@ function startFallback() {
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 50)
   camera.position.set(0, h * 0.7, Math.max(0.6, h * 2.1))
   const controls = new OrbitControls(camera, canvas)
-  controls.target.set(0, h * 0.55, 0)
+  controls.target.set(0, h * 0.5, 0)
   controls.enableDamping = true
   controls.minDistance = 0.25
   controls.maxDistance = 6
   controls.maxPolarAngle = Math.PI * 0.495
   controls.update()
-  const resize = () => { if (cameraMode) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
+  // the first seconds: a slow turn hints that it can be spun; the first touch stops it for good
+  controls.autoRotateSpeed = 1.2
+  controls.addEventListener('start', () => { controls.autoRotate = false; hooks.dragged = true })
+  const resize = () => {
+    if (cameraMode) return
+    renderer.setSize(innerWidth, innerHeight, false)
+    // frame above the panel: a virtual taller picture, of which the visible part is the top
+    const p = Math.round(panelHeight() * 0.6)
+    camera.aspect = innerWidth / (innerHeight + p)
+    camera.setViewOffset(innerWidth, innerHeight + p, 0, p, innerWidth, innerHeight)
+    camera.updateProjectionMatrix()
+  }
   addEventListener('resize', resize)
+  new ResizeObserver(resize).observe($('panel'))
   fallback = { scene, camera, controls, resize }
   if (new URLSearchParams(location.search).has('probe')) {
     probe = { p: new ContactProbe(0.04), auto: true }
@@ -211,7 +325,6 @@ function startFallback() {
       show: () => { probe!.p.mesh.visible = true },
     }
   }
-  player.holo.startIntro(performance.now() / 1000) // the effect's stage is drawn, the figure appears
   runFallback()
 }
 
@@ -221,6 +334,11 @@ function runFallback() {
   controls.enabled = true
   resize()
   Object.assign(hooks, { scene, camera, controls, mode: 'fallback' })
+  player.holo.startIntro(performance.now() / 1000) // the effect's stage is drawn, the figure appears
+  if (!hooks.dragged) {
+    controls.autoRotate = true
+    setTimeout(() => { controls.autoRotate = false }, 3500)
+  }
   renderer.setAnimationLoop(() => {
     controls.update()
     camera.updateMatrixWorld()
@@ -240,8 +358,7 @@ function runFallback() {
   })
   $('btn-replace').hidden = true
   $('btn-camera').hidden = false
-  setText($('btn-camera'), 'panel.camera')
-  if (!player.playing) setState('paused')
+  setText($('btn-camera-label'), 'panel.room')
 }
 
 // ---------- scale and lift above the projector ----------
@@ -269,7 +386,7 @@ function bindFit() {
   const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) }
   const midY = () => [...pts.values()].reduce((s, p) => s + p.y, 0) / pts.size
   const restart = () => { start = pts.size ? { dist: pts.size > 1 ? dist() : 0, scale: player.holo.fit.scale, y: midY(), lift: player.holo.fit.lift } : null }
-  layer.addEventListener('pointerdown', (e) => { layer.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); restart() })
+  layer.addEventListener('pointerdown', (e) => { layer.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); restart(); closeMore() })
   layer.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId) || !start) return
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -283,7 +400,7 @@ function bindFit() {
   layer.addEventListener('pointercancel', up)
 }
 
-// ---------- "Camera" mode (camera as background, gyroscope) ----------
+// ---------- "In your room" (camera as background, gyroscope) ----------
 async function toggleCamera() {
   const btn = $<HTMLButtonElement>('btn-camera')
   btn.disabled = true
@@ -298,8 +415,12 @@ async function toggleCamera() {
     fallback!.controls.enabled = false
     try {
       cameraMode = await startCameraMode(renderer, player, hooks)
+      // a new scene — from the beginning: the stage appears, the message starts over
       player.holo.startIntro(performance.now() / 1000)
-      setRaw(btn, '3D')
+      player.seek(0)
+      void player.play().catch(() => {})
+      setText($('btn-camera-label'), 'panel.back3d')
+      coach('panel.cameraTip', 4500)
     } catch (e) {
       startFallback()
       if ((e as Error).name === 'NotAllowedError') showSheet('demo.cameraFailed', 'demo.cameraAllow')
@@ -310,7 +431,7 @@ async function toggleCamera() {
   }
 }
 
-// ---------- demo recording ----------
+// ---------- screen video ----------
 function showSheet(title: I18nKey, note: I18nKey | { raw: string }, result?: DemoResult, vars?: Record<string, string | number>) {
   setText($('rec-title'), title)
   if (typeof note === 'string') setText($('rec-note'), note, vars); else setRaw($('rec-note'), note.raw)
@@ -324,8 +445,7 @@ function showSheet(title: I18nKey, note: I18nKey | { raw: string }, result?: Dem
     share.hidden = !(navigator.canShare?.({ files: [result.file] }))
     share.onclick = () => void navigator.share({ files: [result.file], title: tr('sent.shareTitle') }).catch(() => {})
   }
-  $('end-card').hidden = true
-  $('rec-sheet').hidden = false
+  openSheet('rec-sheet')
 }
 
 /** The app in the stores (the server adds <meta name="holo-app">): store buttons, on Android also "Open in the app" */
@@ -342,8 +462,8 @@ function showAppPromo() {
   if (!ios) set('app-android', app.android)
   // Android: the page is already open in the browser and will not switch to the app by itself; an intent opens the app, or the store if it is missing
   if (android && app.androidPackage && /^[\w.]+$/.test(app.androidPackage)) {
-    const fallback = encodeURIComponent(app.android || location.href)
-    $<HTMLAnchorElement>('app-open').href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=${app.androidPackage};S.browser_fallback_url=${fallback};end`
+    const fallbackUrl = encodeURIComponent(app.android || location.href)
+    $<HTMLAnchorElement>('app-open').href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=${app.androidPackage};S.browser_fallback_url=${fallbackUrl};end`
     $('app-open').hidden = false
   }
   $('app-promo').hidden = $('app-ios').hidden && $('app-android').hidden && $('app-open').hidden
@@ -359,6 +479,7 @@ function publicHost(): string {
 
 async function toggleRecording() {
   const btn = $<HTMLButtonElement>('btn-rec')
+  const label = $('btn-rec-label')
   if (recorder?.active) {
     clearInterval(recTimer)
     btn.disabled = true
@@ -367,7 +488,8 @@ async function toggleRecording() {
     recorder = null
     btn.disabled = false
     btn.setAttribute('aria-pressed', 'false')
-    setText(btn, 'panel.rec')
+    setText(label, 'panel.screenVideo')
+    $('rec-stop').hidden = true
     document.body.dataset.rec = 'off'
     hooks.lastRecording = result.blob
     showSheet('demo.ready', result.withMic ? 'demo.withMic' : 'demo.noMic', result, { s: Math.round(result.seconds) })
@@ -384,8 +506,8 @@ async function toggleRecording() {
   } else {
     canvas = $<HTMLCanvasElement>('stage')
   }
-  $('rec-sheet').hidden = true
-  $('end-card').hidden = true
+  openSheet(null)
+  closeMore()
   // caption in the corner of the clip: people on social networks find the service by it — the public address (as in links), not the home one
   recorder = new DemoRecorder(player.audio!, { title: tr('sent.shareTitle'), url: publicHost() })
   btn.disabled = true
@@ -401,20 +523,35 @@ async function toggleRecording() {
   btn.disabled = false
   btn.setAttribute('aria-pressed', 'true')
   document.body.dataset.rec = 'on'
+  // a video of a still hologram is no video: the recording starts the message from the beginning
+  player.seek(0)
+  void player.play().catch(() => {})
   const t0 = performance.now()
-  const tick = () => { setRaw(btn, `■ ${fmt((performance.now() - t0) / 1000)}`) }
+  $('rec-stop').hidden = false
+  const tick = () => { const s = `■ ${fmt((performance.now() - t0) / 1000)}`; setRaw(label, s); setRaw($('rec-stop'), s) }
   tick()
   recTimer = window.setInterval(tick, 500)
 }
 
-function showSplashAgain() {
+function showSplashAgain(reason?: 'ar-ended') {
+  clearCoach()
+  closeMore()
+  openSheet(null)
   $('stage').hidden = true
   $('overlay').hidden = true
   $('ar-hint').hidden = true
+  $('big-play').hidden = true
   $('screen-splash').hidden = false
-  // after leaving AR — a visible path to replying (docs/06, return loop)
-  $('splash-reply').hidden = false
+  // after leaving — a visible path to replying (docs/06, return loop)
+  $('splash-reply').hidden = inApp
   setText($('splash-reply'), 'view.reply')
+  if (reason === 'ar-ended') {
+    // the system closed AR (tracking lost, another app): say so and offer the 3D view in one tap
+    force3d = true
+    splash('view.arEnded', { reply: !inApp })
+  }
+  setText($('btn-view'), force3d || !canAr ? 'view.view' : 'view.viewAr')
+  $('ar-privacy').hidden = force3d || !canAr
   setState('splash')
 }
 
@@ -427,12 +564,47 @@ function exitFallback() {
   showSplashAgain()
 }
 
+/** Wait until the scene has drawn a frame (the picture is on screen) */
+function firstFrame(): Promise<void> {
+  const f0 = (hooks.frames as number) ?? 0
+  return new Promise((done) => {
+    const check = () => (((hooks.frames as number) ?? 0) > f0 ? done() : requestAnimationFrame(check))
+    check()
+  })
+}
+
+/** Start watching from the beginning with sound; refused (no gesture inside the app) — a big ▶ */
+async function beginPlayback(started: Promise<boolean>) {
+  if (!(await started)) { $('big-play').hidden = false; return }
+  try {
+    await player.begin()
+  } catch (e) {
+    hooks.playError = `${(e as Error)?.name}: ${(e as Error)?.message}`
+    $('big-play').hidden = false
+    return
+  }
+  // iPhone: Web Audio follows the silent switch — the person may hear nothing and never learn there was a voice
+  if (isIos && !hooks.iosHinted) { hooks.iosHinted = true; coach('view.iosSound', 4000) }
+  if (hooks.mode === 'fallback' && !hooks.dragged) coach('view.dragHint', 3000)
+}
+
+let searchTimer = 0
+/** Resolves when the start of playback after "View" has settled (checks freeze a frame only after it) */
+let playbackSettled: Promise<void> = Promise.resolve()
 async function view() {
+  let settle!: () => void
+  playbackSettled = new Promise((r) => { settle = r })
+  try { await viewInner() } finally { settle() }
+}
+async function viewInner() {
   hooks.viewClickedAt = performance.now()
-  player.prime() // before the first await — while the tap is still "live" for iOS
+  userExit = false
+  // before the first await — while the tap is still "live" for iOS: sound unlocks only here
+  const started = player.start().then(() => true, (e) => { hooks.playError = `${e?.name}: ${e?.message}`; return false })
   $('screen-splash').hidden = true
   $('overlay').hidden = false
-  await player.initAudio()
+  openSheet(null)
+  setState(player.playing ? 'playing' : 'paused') // the splash is over: from here the video events drive the state
   if (!renderer) {
     try {
       renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('stage'), antialias: true, alpha: true })
@@ -443,6 +615,7 @@ async function view() {
       $('overlay').hidden = true
       $('screen-splash').hidden = false
       $('btn-view').hidden = true // pressing again will not change anything
+      $('ar-privacy').hidden = true
       splash('view.noWebgl', { reply: true })
       setState('error')
       return
@@ -458,12 +631,41 @@ async function view() {
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   hooks.renderer = renderer
-  if (await arSupported()) {
+  let denied = false
+  if (!force3d && canAr) {
+    const hint = (key: I18nKey) => { setText($('ar-hint'), key); $('ar-hint').hidden = false }
     ar = await startAr(renderer, player, $('overlay'), {
-      onEnd: () => { if (recorder?.active) void toggleRecording(); ar = null; $('gestures').hidden = true; showSplashAgain() },
-      onSearching: () => { $('ar-hint').hidden = false; $('gestures').hidden = true; $<HTMLButtonElement>('btn-play').disabled = true; setState('ar-searching') },
-      onPlaced: () => { player.holo.startIntro(performance.now() / 1000); $('ar-hint').hidden = true; $('gestures').hidden = false; $<HTMLButtonElement>('btn-play').disabled = false; setState('paused') },
+      onEnd: () => {
+        clearTimeout(searchTimer)
+        if (recorder?.active) void toggleRecording()
+        ar = null
+        $('gestures').hidden = true
+        showSplashAgain(userExit ? undefined : 'ar-ended')
+      },
+      onSearching: () => {
+        // coaching: first "move the phone slowly" (ARCore needs motion to find a surface); a surface — "tap here";
+        // nothing for 10 s — "just tap": the hologram appears in front of you anyway
+        player.pause()
+        hint('view.arSearch')
+        clearTimeout(searchTimer)
+        searchTimer = window.setTimeout(() => { if (document.body.dataset.state === 'ar-searching') hint('view.arAnywhere') }, 10000)
+        $('gestures').hidden = true
+        closeMore()
+        setState('ar-searching')
+      },
+      onSurface: (found) => { if (document.body.dataset.state === 'ar-searching') hint(found ? 'view.arTap' : 'view.arSearch') },
+      onPlaced: () => {
+        clearTimeout(searchTimer)
+        player.holo.startIntro(performance.now() / 1000)
+        $('ar-hint').hidden = true
+        $('gestures').hidden = false
+        setState('paused')
+        // the tap that placed it is a gesture: start right away, with sound
+        void beginPlayback(started)
+        coach('view.arGestures', 4000)
+      },
       onFirstFrame: () => { hooks.firstFrameAt = performance.now() },
+      onFail: (reason) => { denied = reason === 'denied' },
       onDebug: debugBox ? showDebug : undefined,
     })
     if (ar) {
@@ -472,46 +674,75 @@ async function view() {
       $('btn-camera').hidden = true
       return
     }
+    // refused or failed — 3D, and from now on without asking again
+    force3d = true
   }
   startFallback()
+  if (denied) coach('view.noCamera3d', 3500)
+  await firstFrame()
+  await beginPlayback(started)
 }
 
 async function main() {
   setState('loading')
+  // AR on this device? The button and the camera notice depend on it (asked while the bundle downloads)
+  const arCheck = arSupported().then((ok) => { canAr = ok })
   const manifest = await loadManifest()
   if (!manifest) return
   hooks.manifest = manifest
   splash('view.loadingMsg', { progress: 0.5 })
+  showHero()
+  const dur = $('hero-dur')
+  dur.textContent = fmt(Math.round(manifest.duration_ms / 1000))
+  dur.hidden = false
+  $('splash-what').hidden = false
+  $('splash-chips').hidden = false
+  // the reply knows whom it is for: the studio shows it and the share text is about a reply (sender: /?reply=1&to=…)
+  if (manifest.sender_name) replyHref = `/?reply=1&to=${encodeURIComponent(manifest.sender_name)}`
+  for (const id of ['btn-reply', 'btn-reply-end', 'splash-reply']) $<HTMLAnchorElement>(id).href = replyHref
   let src: string
   try {
     src = await prefetchAtlas(manifest.atlas.url, 5e6)
   } catch {
     splash('view.loadFailed', { reply: true })
     setState('error')
+    setText($('btn-view'), 'view.view')
     return
   }
   player = new Player(manifest, src)
   hooks.player = player
   // Matching the studio preview (S4): the same frame, the same shader, the same framing
   hooks.still = async (t: number) => {
+    await playbackSettled // autoplay rewinds to the start once the scene shows — freeze the frame after that, not before
     await videoAt(player.video, t)
     return toBase64(renderStill(renderer, player.holo.material, manifest.geometry.world_height_m, t))
   }
   bindPanel()
-  splash('view.loaded', { progress: 1 })
+  // loaded: the status and the bar have done their job
+  $('splash-status').hidden = true
+  $('splash-bar').hidden = true
   showAppPromo()
   $('splash-once').hidden = !manifest.once
-  // "Hologram from Anna" — if the sender gave a name; as text, not markup
+  // "Anna sends you a hologram" — if the sender gave a name; as text, not markup
   if (manifest.sender_name) {
     const name = manifest.sender_name
     setText($('splash-title'), 'view.from', { name })
+    setRaw($('from-name'), name)
+    $('from-name').hidden = false
+    setText($('end-who'), 'view.replyWho', { name })
+    $('end-who').hidden = false
     // and in the tab title — after the page is translated (onLang is also called on language change)
     onLang(() => { document.title = tr('view.from', { name }) })
   }
+  await arCheck
   const btn = $<HTMLButtonElement>('btn-view')
+  setText(btn, canAr ? 'view.viewAr' : 'view.view')
+  $('ar-privacy').hidden = !canAr
   btn.disabled = false
   btn.onclick = () => void view()
   setState('splash')
+  // inside the app the person already chose this message: straight into watching, no splash
+  if (inApp) void view()
 }
 
 void main()

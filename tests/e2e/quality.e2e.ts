@@ -42,6 +42,7 @@ describe('volume quality in the studio', () => {
     expect(await page.isVisible('#quality')).toBe(false) // flat mode has no quality
     await page.click('#mode-volumetric')
     await page.waitForFunction(() => (window as any).__holo.volume?.frames > 5, null, { timeout: 60000 })
+    await page.click('#fold-setup summary') // quality is among the folded settings ("Adjust")
     expect(await page.isVisible('#quality')).toBe(true)
     expect(await page.isEnabled('[data-quality="high"]')).toBe(true)
 
@@ -82,7 +83,10 @@ describe('volume quality in the studio', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'recorded')
     await page.click('#btn-next')
     await page.click('#mode-volumetric')
-    await page.waitForFunction((words) => words.some((w) => document.getElementById('volume-text')!.textContent!.includes(w)), [ru['draft.progress'].split(' {p}')[0], ru['draft.queued'].replace('…', '')], { timeout: 20000 })
+    // progress is told in steps ("Cutting out the figure — 12%"), or "in the queue"
+    const words = [ru['draft.step.cut'], ru['draft.step.depth'], ru['draft.step.pack']].map((w) => w.split(' {p}')[0].split(' — ')[0]).concat(ru['draft.queued'].replace('…', ''))
+    await page.waitForFunction((words) => words.some((w) => document.getElementById('volume-text')!.textContent!.includes(w)), words, { timeout: 20000 })
+    await page.click('#fold-setup summary')
     await page.click('[data-quality="max"]')
     await page.waitForFunction(() => document.getElementById('volume-progress')!.hidden, null, { timeout: 60000 })
     const grid = await page.evaluate(() => { const m = (window as any).__holo.volume.manifest; return [m.geometry.grid_w, m.geometry.grid_h] })
@@ -106,6 +110,7 @@ describe('volume quality in the studio', () => {
     await page.waitForFunction(() => document.body.dataset.state === 'recorded')
     await page.click('#btn-next')
     await page.click('#mode-volumetric')
+    await page.click('#fold-setup summary')
     const btn = '[data-quality="ultra"]'
     await page.waitForSelector(btn)
     expect(await page.$eval(btn, (b) => b.querySelector('span')!.textContent)).toBe(ru['quality.ultra'])

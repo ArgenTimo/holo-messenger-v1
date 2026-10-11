@@ -32,31 +32,50 @@
     } catch (e) {}
   </script>
   <div class="prefs" id="prefs"></div>
-  <!-- 1. Recording: ready — recording — recorded (docs/04) -->
+  <!-- 1. Recording: camera off — ready — recording — recorded (docs/04). The camera turns on as its own step:
+       the person sees themselves before the first take, and the permission prompt is not mixed with "record" -->
   <section class="screen" id="screen-record">
-    <h1 data-i18n="rec.title">Holo message</h1>
+    <h1 id="record-title" data-i18n="rec.title">Holo message</h1>
     <!-- a newcomer (from a video, via a link) gets it at once; hidden while recording -->
     <p class="pitch" id="record-pitch" data-i18n="rec.pitch">Record a video — your friend will see you as a hologram in their room</p>
     <div class="circle" id="circle">
       <video id="live" playsinline muted autoplay></video>
       <video id="recorded" playsinline loop hidden></video>
-      <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48.5" pathLength="1" id="ring-progress"/></svg>
+      <!-- before the camera is on: what will happen, and the same action as the main button -->
+      <button type="button" class="camera-off" id="camera-off">
+        <svg viewBox="0 0 24 24" aria-hidden="true" width="44" height="44"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M3 7.5h3.2L8 5h8l1.8 2.5H21v11H3z"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <span data-i18n="rec.cameraNote">We'll show you first — recording starts only on the button</span>
+      </button>
+      <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="48.5" pathLength="1" id="ring-progress"/>
+        <!-- the minimum length (5 of 30 s): a tick on the ring -->
+        <line id="ring-min" x1="50" y1="0.5" x2="50" y2="6" />
+      </svg>
     </div>
     <p class="timer" id="timer">0:00</p>
-    <p class="error" id="record-error" role="alert"></p>
+    <p class="hint min-left" id="min-left" aria-live="polite"></p>
+    <div class="record-error" id="record-error-box" hidden>
+      <p class="error" id="record-error" role="alert"></p>
+      <details class="howto" id="howto">
+        <summary data-i18n="rec.howTo">How to allow it</summary>
+        <p data-i18n="rec.howToIos">iPhone: Settings → Safari → Camera and Microphone → Allow.</p>
+        <p data-i18n="rec.howToAndroid">Android (Chrome): the lock icon left of the address → Permissions → Camera and Microphone → Allow.</p>
+      </details>
+      <button type="button" id="btn-retry" data-i18n="rec.retry">Try again</button>
+    </div>
     <div class="row" id="record-controls">
-      <button class="primary" id="btn-record" data-i18n="rec.record">Record</button>
-      <button id="btn-flip" aria-label="Switch camera" data-i18n-aria="rec.flipAria" data-i18n="rec.flip">Camera ⟲</button>
+      <button class="primary" id="btn-record" data-i18n="rec.enableCamera">Turn on the camera</button>
+      <button class="icon-btn" id="btn-flip" aria-label="Switch camera" data-i18n-aria="rec.flipAria">⟲</button>
     </div>
     <div class="row" id="recorded-controls" hidden>
       <button id="btn-rerecord" data-i18n="rec.rerecord">Record again</button>
-      <button class="primary" id="btn-next" data-i18n="rec.next">Next</button>
+      <button class="primary" id="btn-next" data-i18n="rec.next">Next: style it</button>
     </div>
     <p class="hint" id="record-hint" data-i18n="rec.hint">5–30 seconds, with sound</p>
   </section>
 
-  <!-- 2–3. Mode and effect -->
-  <section class="screen" id="screen-studio" hidden>
+  <!-- 2–3. Studio: the main choices are on top (mode, effect, shape); everything else is folded; Send is always at hand -->
+  <section class="screen studio" id="screen-studio" hidden>
     <div class="preview-wrap">
       <div class="preview" id="preview"></div>
       <div class="preview volume" id="volume-preview" hidden></div>
@@ -67,86 +86,138 @@
         <p class="hint" id="volume-text" data-i18n="draft.uploading">Uploading the recording…</p>
       </div>
     </div>
-    <!-- Size and lift above the projector — right under the preview, so the change is visible -->
-    <div class="studio-fit">
-      <label><span data-i18n="studio.size">Size</span> <span id="height-label">0.42 m</span>
-        <input type="range" id="height" min="0.25" max="0.8" step="0.01" value="0.42">
-      </label>
-      <label><span data-i18n="studio.lift">Above the projector</span> <span id="lift-label">0 cm</span>
-        <input type="range" id="lift" min="0" max="0.5" step="0.01" value="0">
-      </label>
-      <label class="wide"><span data-i18n="studio.frame">Framing</span> <span id="frame-label">full frame</span>
-        <input type="range" id="frame-zoom" min="0" max="1" step="0.05" value="0">
-      </label>
-    </div>
-    <p class="hint" id="preview-note" data-i18n="studio.previewNote" hidden>The 3D is built on the server — this is what your friend will see. Spin it with your finger</p>
-    <div class="row" role="radiogroup" aria-label="Mode" data-i18n-aria="studio.mode">
+    <p class="hint" id="preview-note" data-i18n="studio.previewNote" hidden>The 3D is built on the server — this is how your friend will see it</p>
+    <div class="segmented" role="radiogroup" aria-label="Mode" data-i18n-aria="studio.mode">
       <button id="mode-flat" class="selected" data-mode="flat" role="radio" aria-checked="true" data-i18n="studio.flat">Flat</button>
       <button id="mode-volumetric" data-mode="volumetric" role="radio" aria-checked="false" data-i18n="studio.volumetric">3D</button>
     </div>
     <p class="hint" data-i18n="studio.modeHint">3D is more fun if your friend walks around it</p>
-    <!-- What to cut out: head, waist up, full body or an object — flat and volumetric (processed on the server) -->
-    <div class="subject" id="subject">
-      <p class="quality-title" data-i18n="studio.subject">What to cut out</p>
-      <div class="row" id="subject-buttons" role="radiogroup" aria-label="What to cut out" data-i18n-aria="studio.subject"></div>
-      <p class="hint" id="subject-hint" hidden></p>
-    </div>
-    <!-- Volume quality (experimental): recomputed on the server, slower is more accurate -->
-    <div class="quality" id="quality" hidden>
-      <p class="quality-title" data-i18n="studio.quality">3D quality · experimental</p>
-      <div class="row" id="quality-buttons" role="radiogroup" aria-label="3D quality" data-i18n-aria="studio.qualityAria"></div>
-      <p class="hint" id="quality-hint"></p>
-    </div>
+
+    <section class="block">
+      <h2 class="block-title" data-i18n="studio.effect">Effect</h2>
+      <div class="strip effects" id="effects" role="radiogroup" aria-label="Effect" data-i18n-aria="studio.effect"></div>
+      <!-- a paid effect or quality: try it here, send with Pro (S1) -->
+      <div class="locked-note" id="locked-note" role="status" hidden>
+        <p><b id="locked-title"></b> <span id="locked-text"></span></p>
+        <div class="row">
+          <button type="button" id="btn-pick-free" data-i18n="studio.pickFree">Choose a free one</button>
+          <button type="button" class="primary" id="btn-open-store" data-i18n="studio.openStore" hidden>Open the store</button>
+        </div>
+      </div>
+      <details class="fold" id="fold-fx">
+        <summary data-i18n="studio.fxTune">Fine-tune the effect</summary>
+        <div class="knobs" id="knobs"></div>
+        <button type="button" class="link-btn" data-reset="fx" data-i18n="studio.reset">Reset</button>
+      </details>
+    </section>
+
     <!-- Shape of a flat message: the person's silhouette or a frame shape. Applied at view time, like an effect -->
-    <div class="shapes" id="shapes" role="radiogroup" aria-label="Shape" data-i18n-aria="studio.shape"></div>
-    <!-- Fitting the video into the shape: drag on the preview + zoom -->
-    <div class="shape-fit" id="shape-fit" hidden>
-      <label><span data-i18n="studio.shapeZoom">Zoom inside the shape</span> <span id="shape-zoom-label">1,0×</span>
-        <input type="range" id="shape-zoom" min="1" max="3" step="0.01" value="1">
+    <section class="block" id="shape-block">
+      <h2 class="block-title" data-i18n="studio.shape">Shape</h2>
+      <div class="strip shapes" id="shapes" role="radiogroup" aria-label="Shape" data-i18n-aria="studio.shape"></div>
+      <!-- Fitting the video into the shape: drag on the preview + zoom -->
+      <div class="shape-fit" id="shape-fit" hidden>
+        <label><span data-i18n="studio.shapeZoom">Zoom inside the shape</span> <span id="shape-zoom-label">1.0×</span>
+          <input type="range" id="shape-zoom" min="1" max="3" step="0.01" value="1">
+        </label>
+        <p class="hint" data-i18n="studio.shapeHint">Drag the video on the preview to fit your face into the shape</p>
+      </div>
+    </section>
+
+    <details class="fold" id="fold-setup">
+      <summary data-i18n="studio.more">Adjust</summary>
+      <div class="studio-fit">
+        <label><span data-i18n="studio.size">Size</span> <span id="height-label">0.42 m</span>
+          <input type="range" id="height" min="0.25" max="0.8" step="0.01" value="0.42">
+        </label>
+        <label><span data-i18n="studio.lift">Lift above the stand</span> <span id="lift-label">0 cm</span>
+          <input type="range" id="lift" min="0" max="0.5" step="0.01" value="0">
+        </label>
+        <label class="wide"><span data-i18n="studio.frame">Zoom in</span> <span id="frame-label">full frame</span>
+          <input type="range" id="frame-zoom" min="0" max="1" step="0.05" value="0">
+        </label>
+      </div>
+      <!-- What to cut out: head, waist up, full body or an object — flat and volumetric (processed on the server) -->
+      <div class="subject" id="subject">
+        <p class="quality-title" data-i18n="studio.subject">What to cut out</p>
+        <div class="row" id="subject-buttons" role="radiogroup" aria-label="What to cut out" data-i18n-aria="studio.subject"></div>
+        <p class="hint" id="subject-hint" hidden></p>
+      </div>
+      <!-- 3D quality: recomputed on the server, slower is more accurate -->
+      <div class="quality" id="quality" hidden>
+        <p class="quality-title" data-i18n="studio.quality">3D quality</p>
+        <div class="row" id="quality-buttons" role="radiogroup" aria-label="3D quality" data-i18n-aria="studio.qualityAria"></div>
+        <p class="hint" id="quality-hint"></p>
+      </div>
+      <button type="button" class="link-btn" data-reset="setup" data-i18n="studio.reset">Reset</button>
+    </details>
+
+    <details class="fold" id="fold-voice">
+      <summary data-i18n="voice.title">Voice</summary>
+      <!-- the voice sliders are placed here by studio.ts -->
+      <div id="voice-slot"></div>
+      <button type="button" class="link-btn" data-reset="voice" data-i18n="studio.reset">Reset</button>
+    </details>
+
+    <details class="fold web-only" id="fold-link">
+      <summary data-i18n="studio.linkSection">Link settings</summary>
+      <!-- "A hologram from Anna" gets opened more than an anonymous one; remembered on this device -->
+      <label class="field"><span data-i18n="studio.name">Your name (optional)</span>
+        <input id="sender-name" maxlength="40" autocomplete="nickname" enterkeyhint="done">
       </label>
-      <p class="hint" data-i18n="studio.shapeHint">Drag the video on the preview to fit your face into the shape</p>
-    </div>
-    <div class="effects" id="effects" role="radiogroup" aria-label="Effect" data-i18n-aria="studio.effect"></div>
-    <div class="knobs" id="knobs"></div>
-    <!-- "A hologram from Anna" gets opened more than an anonymous one; remembered on this device -->
-    <label class="field"><span data-i18n="studio.name">Your name (optional)</span>
-      <input id="sender-name" maxlength="40" autocomplete="nickname" enterkeyhint="done">
+      <p class="hint name-preview" id="name-preview"></p>
+      <label class="field"><span data-i18n="studio.lifetime">Link lifetime</span>
+        <select id="lifetime">
+          <option value="days_7" selected data-i18n="lifetime.days_7">7 days</option>
+          <option value="days_30" data-i18n="lifetime.days_30">30 days</option>
+          <option value="once" data-i18n="lifetime.once">One view</option>
+        </select>
+      </label>
+    </details>
+    <!-- in the app: only "one-time" — the chat knows who sends and to whom -->
+    <label class="toggle app-only" id="once-toggle" hidden>
+      <input type="checkbox" id="once"> <span data-i18n="studio.oneTime">One-time — disappears after viewing</span>
     </label>
-    <label class="field"><span data-i18n="studio.lifetime">Link lifetime</span>
-      <select id="lifetime">
-        <option value="days_7" selected data-i18n="lifetime.days_7">7 days</option>
-        <option value="days_30" data-i18n="lifetime.days_30">30 days</option>
-        <option value="once" data-i18n="lifetime.once">One view</option>
-      </select>
-    </label>
-    <p class="error" id="send-error" role="alert"></p>
-    <div class="row">
-      <button id="btn-back" data-i18n="studio.back">Back</button>
-      <button class="primary" id="btn-send" data-i18n="studio.send">Send</button>
+
+    <div class="send-bar">
+      <p class="error" id="send-error" role="alert"></p>
+      <div class="row">
+        <button id="btn-back" data-i18n="studio.back">Back</button>
+        <button class="primary" id="btn-send" data-i18n="studio.send">Send</button>
+      </div>
     </div>
   </section>
 
-  <!-- 4. Progress, link, QR -->
+  <!-- 4. Sending: the link is ready at once — sharing is the main action; the hologram finishes processing meanwhile -->
   <section class="screen" id="screen-sent" hidden>
     <h1 id="sent-title" data-i18n="sent.sending">Sending…</h1>
-    <div class="progress" aria-hidden="true"><div id="progress-bar"></div></div>
-    <p class="hint" id="progress-text" data-i18n="sent.upload">Uploading</p>
-    <img id="qr" alt="QR code of the link" data-i18n-alt="QR code of the link" width="256" height="256" hidden>
-    <div class="link" id="link-box" hidden>
-      <input id="link" readonly aria-label="Link to the message" data-i18n-aria="sent.linkAria">
-      <button id="btn-copy" data-i18n="sent.copy">Copy</button>
+    <div class="link-actions web-only" id="link-actions" hidden>
+      <button class="primary big" id="btn-share" data-i18n="sent.sendToFriend">Send to a friend</button>
+      <!-- without the system Share menu (desktop) — straight to a messenger, with ready-made text -->
+      <div class="row" id="share-direct" hidden>
+        <a class="button" id="share-telegram" target="_blank" rel="noopener noreferrer">Telegram</a>
+        <a class="button" id="share-whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+      </div>
+      <div class="link" id="link-box" hidden>
+        <input id="link" readonly aria-label="Link to the message" data-i18n-aria="sent.linkAria">
+        <button id="btn-copy" data-i18n="sent.copy">Copy</button>
+      </div>
+      <p class="hint" id="link-expiry"></p>
     </div>
-    <p class="hint" id="link-hint" data-i18n="sent.linkHint" hidden>You can send the link right away — your friend will see a waiting screen while the message is being prepared</p>
+    <div class="sent-progress" id="sent-progress">
+      <div class="progress" aria-hidden="true"><div id="progress-bar"></div></div>
+      <p class="hint" id="progress-text" data-i18n="sent.upload">Uploading</p>
+    </div>
     <p class="error" id="sent-error" role="alert"></p>
-    <div class="row">
-      <button id="btn-share" data-i18n="sent.share" hidden>Share</button>
-      <button id="btn-new" data-i18n="sent.new">Record another</button>
+    <figure class="qr-box web-only" id="qr-box" hidden>
+      <img id="qr" alt="QR code of the link" data-i18n-alt="sent.qrAlt" width="180" height="180" hidden>
+      <figcaption class="hint" data-i18n="sent.qrCaption">Or let your friend point their camera at this code</figcaption>
+    </figure>
+    <p class="hint" id="link-hint" data-i18n="sent.linkHint" hidden>You can send the link right away — your friend will see a waiting screen while the message is being prepared</p>
+    <div class="row" id="sent-recover" hidden>
+      <button class="primary" id="btn-back-studio" data-i18n="sent.backToStudio">Back to the settings</button>
     </div>
-    <!-- without the system Share menu (desktop) — straight to a messenger, with ready-made text -->
-    <div class="row" id="share-direct" hidden>
-      <a class="button" id="share-telegram" target="_blank" rel="noopener noreferrer">Telegram</a>
-      <a class="button" id="share-whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-    </div>
+    <button type="button" class="link-btn" id="btn-new" data-i18n="sent.new">Record another</button>
   </section>
 
   <script type="module" src="./sender/main.ts"></script>

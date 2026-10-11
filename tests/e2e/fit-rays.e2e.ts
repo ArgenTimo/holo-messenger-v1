@@ -61,6 +61,7 @@ describe('scale, lift above the projector, rays', () => {
 
   it('"Size": scale grows only the message, "Height" lifts it; the cone reaches it; no rotation', async () => {
     const page = await open()
+    await page.click('#btn-more')
     await page.click('#btn-fit')
     expect(await page.isVisible('#fit-row')).toBe(true)
     const a = await layout(page)
@@ -85,20 +86,23 @@ describe('scale, lift above the projector, rays', () => {
   it('the gesture layer (after placing in AR) does not cover the controls: buttons are clickable', async () => {
     const page = await open()
     await page.evaluate(() => { document.getElementById('gestures')!.hidden = false }) // as after placing the projector
-    for (const id of ['btn-play', 'btn-rec', 'btn-fit', 'btn-reply', 'btn-exit']) {
+    await page.click('#btn-more') // the "⋯" sheet items too
+    for (const id of ['btn-play', 'btn-mute', 'btn-more', 'btn-rec', 'btn-fit', 'btn-reply', 'btn-exit']) {
       const top = await page.evaluate((id) => {
         const r = document.getElementById(id)!.getBoundingClientRect()
-        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id
+        // the icon inside a button is the button
+        return (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) as HTMLElement | null)?.closest('button, a, input')?.id
       }, id)
       expect(top, `over #${id}`).toBe(id)
     }
+    const before = await page.evaluate(() => document.body.dataset.state)
     await page.click('#btn-play')
-    await page.waitForFunction(() => document.body.dataset.state === 'playing')
+    await page.waitForFunction((b) => document.body.dataset.state !== b, before)
   })
 
   it('projector rays are visible and change over time', async () => {
     const page = await open()
-    await page.click('#btn-play')
+    await page.evaluate(() => (window as any).__holo.player.play())
     const shot = () => page.evaluate(() => {
       const h = (window as any).__holo
       // rays only: everything else in the scene (floor; lights do not matter) and the hologram is hidden

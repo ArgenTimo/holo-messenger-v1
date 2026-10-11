@@ -73,6 +73,7 @@ describe('S4 effects studio', () => {
   it('the effect chosen in the studio matches what the recipient sees (one frame, two snapshots)', async () => {
     const { page } = await recordAndOpenStudio()
     await page.click('[data-effect="demon"]')
+    await page.click('#fold-fx summary') // the effect's own sliders are folded ("Fine-tune the effect")
     await page.fill('#knob-fx-heat', '0.8')
     await page.dispatchEvent('#knob-fx-heat', 'input')
     await page.fill('#knob-hue', '0.15')

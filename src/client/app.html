@@ -11,14 +11,19 @@
   <link rel="stylesheet" href="./app/app.css">
 </head>
 <body>
-  <!-- Prototype of the mobile app screens for the emulator (/emu.html, docs/mobile/08). Not the app itself:
-       everything runs on the real API — account, nick, friends, chats, rights, purchases, promo codes, holo messages. -->
+  <!-- Prototype of the mobile app screens for the emulator (/emu.html, docs/mobile/08): it defines how the native app
+       looks and behaves. Everything runs on the real API. -->
   <main id="app"></main>
-  <div id="sheet" class="sheet" hidden>
-    <header class="sheet-bar"><button id="sheet-close" class="icon" aria-label="Close">✕</button><span id="sheet-title"></span></header>
-    <iframe id="sheet-frame" title="Screen" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking"></iframe>
+  <!-- the studio and the viewer full screen, like native screens: only a floating close button on top -->
+  <div id="sheet" class="sheet" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <span id="sheet-title" class="visually-hidden"></span>
+    <button id="sheet-close" class="sheet-close" type="button" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+    <iframe id="sheet-frame" title="Screen" allow="camera; microphone; autoplay; fullscreen; xr-spatial-tracking; clipboard-write"></iframe>
   </div>
-  <div id="toast" class="toast" role="status" hidden></div>
+  <!-- notices at the top, like system banners: they never cover the composer, the tab bar or a button -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="./app/main.ts"></script>
 </body>
 </html>

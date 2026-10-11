@@ -59,7 +59,7 @@ describe('server and languages', () => {
     const html = (await get(`${s.base}/m/zzzzzzzzzzzz`, { 'Accept-Language': 'pl' })).body.toString()
     const pl = JSON.parse(readFileSync('src/client/i18n/locales/pl.json', 'utf8'))
     expect(html).toMatch(/<style>[^<]*background/)
-    expect(html).toMatch(new RegExp(`<a class="cta" href="/">${pl['view.recordOwn']}</a>`))
+    expect(html).toMatch(new RegExp(`<a class="cta"[^>]* href="/">${pl['view.recordOwn']}</a>`))
     expect(html).toContain('name="viewport"')
     expect(html, 'no third-party resources (docs/09)').not.toMatch(/https?:\/\//)
   })

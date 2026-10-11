@@ -34,7 +34,7 @@ describe('AR capture does not break the main output', () => {
     await page.click('#btn-view')
     await page.waitForFunction(() => (window as any).__holo.frames > 5)
     await page.waitForFunction(() => (window as any).__holo.player.holo.state.reveal >= 1, null, { timeout: 15000 }) // the entrance finished
-    await page.click('#btn-play')
+    await page.evaluate(() => (window as any).__holo.player.play()) // playing (it started by itself; after the end — again)
     await sleep(800)
 
     const r = await page.evaluate(async () => {

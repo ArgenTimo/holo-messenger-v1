@@ -36,12 +36,17 @@ describe('demo recording while viewing', () => {
   const contexts: BrowserContext[] = []
   afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())) })
 
-  async function recordDemo(page: Page, name: string, seconds = 3) {
-    await page.click('#btn-play')
+  /** "⋯" → "Record a screen video"; the recording starts the message over; the red "■ 0:05" in the top bar stops it */
+  async function startRec(page: Page) {
+    await page.click('#btn-more')
     await page.click('#btn-rec')
     await page.waitForFunction(() => document.body.dataset.rec === 'on')
+    expect(await page.isVisible('#rec-stop')).toBe(true)
+  }
+  async function recordDemo(page: Page, name: string, seconds = 3) {
+    await startRec(page)
     await sleep(seconds * 1000)
-    await page.click('#btn-rec')
+    await page.click('#rec-stop')
     await page.waitForSelector('#rec-sheet:not([hidden])', { timeout: 15000 })
     const b64: string = await page.evaluate(async () => {
       const blob: Blob = (window as any).__holo.lastRecording
@@ -129,20 +134,19 @@ describe('demo recording while viewing', () => {
 
   it('while recording, the end of the clip does not cover the scene with a card — the clip loops', async () => {
     const { page } = await openViewer()
-    await page.click('#btn-play')
-    await page.click('#btn-rec')
-    await page.waitForFunction(() => document.body.dataset.rec === 'on')
+    await startRec(page)
     await page.evaluate(() => { const p = (window as any).__holo.player; p.seek(p.duration - 0.4) })
     await sleep(1500)
     expect(await page.isHidden('#end-card')).toBe(true)
     expect(await page.evaluate(() => (window as any).__holo.player.playing)).toBe(true)
-    await page.click('#btn-rec')
+    await page.click('#rec-stop')
     await page.waitForSelector('#rec-sheet:not([hidden])')
     expect(await page.isHidden('#end-card')).toBe(true)
   })
 
   it('"Camera" mode: camera background, hologram on top, recording includes the camera', async () => {
     const { page, errors } = await openViewer()
+    await page.click('#btn-more')
     await page.click('#btn-camera')
     await page.waitForFunction(() => (window as any).__holo.mode === 'camera' && (window as any).__holo.cameraFrames > 5, null, { timeout: 15000 })
     const file = await recordDemo(page, 'camera.webm', 2)
@@ -154,6 +158,8 @@ describe('demo recording while viewing', () => {
     expect(px.length).toBeGreaterThanOrEqual(3)
     const [r, g, b] = px.subarray(px.length - 3)
     expect(r + g + b).toBeGreaterThan(60)
+    await page.click('#rec-close')
+    await page.click('#btn-more')
     await page.click('#btn-camera')
     await page.waitForFunction(() => (window as any).__holo.mode === 'fallback')
     expect(errors).toEqual([])

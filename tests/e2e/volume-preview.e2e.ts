@@ -68,11 +68,9 @@ describe('volume preview in the studio', () => {
     const after = await page.evaluate(() => (window as any).__holo.volume.camera.position.toArray())
     expect(Math.hypot(after[0] - before[0], after[2] - before[2])).toBeGreaterThan(0.05)
 
-    // size and lift above the projector — right below the preview, no scrolling, applied to the volume at once
-    for (const id of ['#height', '#lift']) {
-      const b = (await page.locator(id).boundingBox())!
-      expect(b.y + b.height, `${id} visible without scrolling`).toBeLessThan(852)
-    }
+    // size and lift above the stand — one tap away under "Adjust", applied to the volume at once
+    await page.click('#fold-setup summary')
+    for (const id of ['#height', '#lift']) expect(await page.isVisible(id), id).toBe(true)
     await page.evaluate(() => { const el = document.getElementById('lift') as HTMLInputElement; el.value = '0.2'; el.dispatchEvent(new Event('input')) })
     expect(await page.evaluate(() => (window as any).__holo.volume.fit().lift)).toBeCloseTo(0.2, 3)
     expect(await page.textContent('#lift-label')).toBe(ru['studio.cm'].replace('{v}', '20'))

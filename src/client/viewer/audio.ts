@@ -13,6 +13,10 @@ export class SpatialAudio {
   readonly voiceEffect: string
   readonly voiceOptions: { pitch: number; space: number; strength: number }
   private artifact: GainNode
+  /** the very end of the graph: mute and the start "gate" (silent until the picture is on screen) */
+  private master: GainNode
+  private gateOpen = true
+  private mutedFlag = false
   private source: MediaElementAudioSourceNode
   private buf = new Float32Array(2048)
 
@@ -32,8 +36,21 @@ export class SpatialAudio {
     this.voice = createVoiceFx(this.ctx, m.effect.id, m.effect.params.audio_artifact, { pitch: m.effect.params.voice_pitch, space: m.effect.params.voice_space })
     this.voiceEffect = m.effect.id
     this.voiceOptions = { pitch: m.effect.params.voice_pitch ?? 0, space: m.effect.params.voice_space ?? 0, strength: m.effect.params.audio_artifact }
+    this.master = this.ctx.createGain()
     this.source.connect(this.voice.input)
-    this.voice.output.connect(this.artifact).connect(this.panner).connect(this.analyser).connect(this.ctx.destination)
+    // the analyser stays before the master gain: a screen video and the checks hear the hologram even when it is muted
+    this.voice.output.connect(this.artifact).connect(this.panner).connect(this.analyser).connect(this.master).connect(this.ctx.destination)
+  }
+
+  get muted() { return this.mutedFlag }
+  /** The person's mute button */
+  setMuted(m: boolean) { this.mutedFlag = m; this.applyMaster() }
+  /** Closed — silent (the video already plays to unlock sound, the scene is not on screen yet); open — with a short fade-in */
+  setGate(open: boolean) { this.gateOpen = open; this.applyMaster() }
+  private applyMaster() {
+    const on = this.gateOpen && !this.mutedFlag
+    this.master.gain.cancelScheduledValues(this.ctx.currentTime)
+    this.master.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, on ? 0.05 : 0.005)
   }
 
   resume() { return this.ctx.resume() }

@@ -35,8 +35,7 @@ describe('D4 the token does not leak', () => {
     await page.goto(`${s.base}/m/${token}`)
     await page.waitForFunction(() => document.body.dataset.state === 'splash')
     await page.click('#btn-view')
-    await page.waitForFunction(() => (window as any).__holo.frames > 5)
-    await page.click('#btn-play')
+    await page.waitForFunction(() => (window as any).__holo.frames > 5 && document.body.dataset.state === 'playing') // plays by itself
     await sleep(1000)
     expect(foreign).toEqual([])
     const res = await page.goto(`${s.base}/m/${token}`)

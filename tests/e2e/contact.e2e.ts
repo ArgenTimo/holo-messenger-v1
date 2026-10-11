@@ -39,6 +39,8 @@ describe('contact glitch', () => {
     await page.click('#btn-view')
     await page.waitForFunction(() => (window as any).__holo.frames > 3)
     await page.waitForFunction(() => (window as any).__holo.player.holo.material.uniforms.uReveal.value >= 1, null, { timeout: 20000 })
+    // the viewer plays and turns slowly by itself; the comparison needs one still frame — pause at the start, stop the turn
+    await page.evaluate(() => { const h = (window as any).__holo; h.player.pause(); h.player.seek(0); h.controls.autoRotate = false })
     return { page, errors }
   }
 

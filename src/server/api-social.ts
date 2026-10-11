@@ -3,7 +3,7 @@
 // Rules: only chat members may write; in a direct chat — only a friend; a blocked person neither writes nor finds you.
 import express from 'express'
 import multer from 'multer'
-import { mkdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, rmSync, statSync, existsSync, readFileSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Accounts, Account } from './accounts'
 import type { Store, MessageRecord } from './store'
@@ -16,7 +16,8 @@ import { PUSH_TOKEN_RE, type Devices, type PushMessage, type PushSender } from '
 import { tr } from './dict'
 import type { Lang } from '../shared/locales'
 import { sniffContainer, untrustedInput } from '../worker/sniff'
-import { probeArgs, measureDuration } from '../worker/ffmpeg'
+import { probeArgs, measureDuration, run } from '../worker/ffmpeg'
+import { TILE_WIDTH, TILE_HEIGHT } from '../shared/manifest'
 
 export interface SocialDeps {
   accounts: Accounts
@@ -68,6 +69,15 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   }
 
   // ---------------- views ----------------
+  /** Length of a ready holo (from its manifest), cached: the chat shows it on the poster */
+  const durations = new Map<string, number>()
+  const holoDuration = (r: MessageRecord): number | undefined => {
+    if (r.status !== 'ready' || r.deleted_at) return undefined
+    if (!durations.has(r.id)) {
+      try { durations.set(r.id, Number(JSON.parse(readFileSync(join(store.bundleDir(r.id), 'manifest.json'), 'utf8')).duration_ms) || 0) } catch { return undefined }
+    }
+    return durations.get(r.id) || undefined
+  }
   const holoView = (id: string, viewer?: string) => {
     const r: MessageRecord | undefined = store.read(id)
     if (!r) return { id, status: 'expired' }
@@ -76,6 +86,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     return {
       id, token: r.token, ...link, status: r.deleted_at ? 'expired' : r.status, progress: r.progress,
       lifetime: r.lifetime, once: r.lifetime === 'once', mode: r.mode, effect: r.effect.id,
+      ...(holoDuration(r) ? { duration_ms: holoDuration(r), ...(r.lifetime === 'once' ? {} : { poster: `/api/v2/holo/${r.id}/poster.jpg` }) } : {}),
       ...(viewer && r.viewers?.[viewer] ? { viewed_at: r.viewers[viewer] } : {}),
     }
   }
@@ -88,7 +99,16 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       ...(m.body !== undefined ? { body: m.body } : {}),
       ...(media ? { media: { id: media.id, duration_ms: media.duration_ms, url: `/api/v2/media/${media.id}` } } : {}),
       ...(m.holo_id ? { holo: holoView(m.holo_id, viewer) } : {}),
+      ...(m.reply_to ? { reply_to: replyView(m.conversation_id, m.reply_to) } : {}),
     }
+  }
+  /** The quoted message inside a reply: who and a short excerpt (a deleted one stays "deleted") */
+  function replyView(cid: string, id: string) {
+    const c = social.conversation(cid)
+    const q = c ? social.message(c, id) : undefined
+    if (!q) return { id, deleted: true }
+    if (q.deleted_at) return { id, author: nickOf(q.author), kind: q.kind, deleted: true }
+    return { id, author: nickOf(q.author), kind: q.kind, ...(q.body ? { body: q.body.length > 140 ? `${q.body.slice(0, 140)}…` : q.body } : {}) }
   }
   const convView = (c: Conversation, viewer: string) => {
     const list = social.messages(c.id)
@@ -96,7 +116,8 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     return {
       id: c.id, kind: c.kind, created_at: c.created_at,
       ...(c.kind === 'group' ? { title: c.title } : { peer: nickOf(c.members.find((m) => m.account !== viewer)?.account ?? viewer) }),
-      members: c.members.map((m) => ({ nick: nickOf(m.account), role: m.role })),
+      // others' read marks — for ✓✓ on own messages; only from those who may still reach the viewer (as the read event)
+      members: c.members.map((m) => ({ nick: nickOf(m.account), role: m.role, ...(m.account !== viewer && m.last_read && mayReach(c, m.account) ? { last_read: m.last_read } : {}) })),
       last_message: last ? messageView(last, viewer) : null,
       unread: social.unread(c, viewer),
       last_read: social.member(c, viewer)?.last_read ?? null,
@@ -313,6 +334,13 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       if (same) return void res.json(messageView(same, a!.id)) // a repeat returns the same message, not counted against the limit
     }
     const b = req.body ?? {}
+    // a reply: to a message of this same chat (any kind, not deleted)
+    let reply_to: string | undefined
+    if (b.reply_to !== undefined) {
+      const q = typeof b.reply_to === 'string' ? social.message(c, b.reply_to) : undefined
+      if (!q || q.deleted_at) return err(res, 422, 'invalid', 'reply_to: a message of this chat')
+      reply_to = q.id
+    }
     let draft: Pick<ChatMessage, 'kind' | 'body' | 'media_id' | 'holo_id'>
     let attach: (() => void) | undefined
     if (b.kind === 'text') {
@@ -337,7 +365,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     const lim = msgLimit.take(a!.id)
     if (!lim.ok) return void res.status(429).set('Retry-After', String(lim.retryAfterS)).json({ error: 'too many messages', code: 'rate_limited', retry_after_s: lim.retryAfterS })
     attach?.()
-    const { message } = social.post(c, a!.id, { ...draft, ...(key ? { client_id: key } : {}) })
+    const { message } = social.post(c, a!.id, { ...draft, ...(key ? { client_id: key } : {}), ...(reply_to ? { reply_to } : {}) })
     events.emit(memberIds(c), 'message.new', { conversation_id: c.id, message: messageView(message) })
     // a holo still processing is announced when it is ready (holoFinished) — otherwise the push opens "processing…"
     const holoPending = message.holo_id && store.read(message.holo_id)?.status !== 'ready'
@@ -393,6 +421,40 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
         res.status(201).json({ media_id: m.id, kind: m.kind, duration_ms: m.duration_ms })
       } catch (x) { drop(); next(x) }
     })
+  })
+
+  // ---------------- holo poster in the chat: the sender's frame, only for the author and members of chats it was sent to ----------------
+  // A one-time holo never gets a poster (no face may linger in a chat list): 404 code "once", the app draws a generic one.
+  const posterJobs = new Map<string, Promise<string>>()
+  const renderPoster = (r: MessageRecord): Promise<string> => {
+    const out = join(store.bundleDir(r.id), 'poster-v1.jpg')
+    if (existsSync(out)) return Promise.resolve(out)
+    if (!posterJobs.has(r.id)) {
+      const tmp = `${out}.${process.pid}.tmp.jpg`
+      const atlas = join(store.bundleDir(r.id), 'atlas.mp4')
+      const job = run('ffmpeg', [
+        '-ss', '0.5', '-i', atlas, '-f', 'lavfi', '-i', `color=c=0x07090d:s=${TILE_WIDTH}x${TILE_HEIGHT}`,
+        // COLOR tile through the ALPHA tile onto a dark stage: the person without the room behind them
+        '-filter_complex', `[0:v]crop=${TILE_WIDTH}:${TILE_HEIGHT}:0:0[c];[0:v]crop=${TILE_WIDTH}:${TILE_HEIGHT}:${TILE_WIDTH}:0,format=gray[a];[c][a]alphamerge[ca];[1:v][ca]overlay=format=auto,scale=360:-2`,
+        '-frames:v', '1', '-q:v', '4', tmp,
+      ], { signal: AbortSignal.timeout(20_000) }).then(() => { renameSync(tmp, out); return out })
+        .finally(() => { rmSync(tmp, { force: true }); posterJobs.delete(r.id) })
+      posterJobs.set(r.id, job)
+    }
+    return posterJobs.get(r.id)!
+  }
+  app.get('/api/v2/holo/:id/poster.jpg', async (req, res, next) => {
+    try {
+      const a = me(req, res)
+      if (!a) return
+      const r = store.read(String(req.params.id))
+      const member = r && (r.author_account === a.id || (r.chats ?? []).some((cid) => { const c = social.conversation(cid); return !!c && !!social.member(c, a.id) }))
+      if (!r || !member) return err(res, 404, 'not_found', 'not found')
+      if (r.lifetime === 'once') return err(res, 404, 'once', 'a one-time hologram has no poster')
+      if (r.status !== 'ready' || r.deleted_at || !store.hasBundle(r.id)) return err(res, 409, 'not_ready', 'not ready')
+      const file = await renderPoster(r)
+      res.sendFile(resolve(file), { dotfiles: 'allow', headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600' } })
+    } catch (e) { next(e) }
   })
 
   app.get('/api/v2/media/:id', (req, res) => {

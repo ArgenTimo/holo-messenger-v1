@@ -45,6 +45,9 @@ describe('share the link', () => {
     const page = await (await phoneContext(browser, { locale: 'es-ES' })).newPage()
     await page.addInitScript(() => { delete (Navigator.prototype as any).share; delete (navigator as any).share })
     const url = await sendMessage(page)
+    // one main action: "Send to a friend"; without a system sheet it reveals the messenger buttons
+    expect(await page.isVisible('#share-direct')).toBe(false)
+    await page.click('#btn-share')
     expect(await page.isVisible('#share-direct')).toBe(true)
     const tg = new URL((await page.getAttribute('#share-telegram', 'href'))!)
     expect(tg.origin + tg.pathname).toBe('https://t.me/share/url')

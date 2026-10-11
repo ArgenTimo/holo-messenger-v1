@@ -86,10 +86,48 @@ const ring = $('ring-progress')
 const btnRecord = $<HTMLButtonElement>('btn-record')
 const recordError = $('record-error')
 
+const minLeft = $('min-left')
 const recorder = new CircleRecorder(
-  (s) => { $('timer').textContent = fmt(s); ring.style.strokeDashoffset = String(1 - Math.min(1, s / MAX_S)) },
+  (s) => {
+    $('timer').textContent = fmt(s)
+    ring.style.strokeDashoffset = String(1 - Math.min(1, s / MAX_S))
+    // the minimum is visible while recording: "3 s more", then "you can stop now" — no surprise "too short" afterwards
+    if (s < MIN_S) setText(minLeft, 'rec.minLeft', { n: Math.ceil(MIN_S - s) }); else setText(minLeft, 'rec.canStop')
+  },
   () => void stopRecording(),
 )
+
+// The minimum length as a tick on the ring (the ring starts at the top and runs clockwise up to MAX_S)
+{
+  const a = (MIN_S / MAX_S) * 2 * Math.PI
+  const tick = $('ring-min')
+  // the svg is rotated by -90°, so angle 0 is at 3 o'clock of the unrotated drawing
+  const at = (r: number) => [50 + r * Math.cos(a), 50 + r * Math.sin(a)]
+  const [x1, y1] = at(43), [x2, y2] = at(50)
+  tick.setAttribute('x1', String(x1)); tick.setAttribute('y1', String(y1)); tick.setAttribute('x2', String(x2)); tick.setAttribute('y2', String(y2))
+}
+
+// The camera is its own step (S2): the person sees themselves before the first take, and the permission prompt is not
+// mixed with "record". If access was granted before, the camera turns on by itself and "Record" records at once.
+let cameraOn = false
+let permissionGranted = false
+const errorBox = $('record-error-box')
+function clearRecordError() { setRaw(recordError, ''); errorBox.hidden = true }
+function syncRecordButton() {
+  setText(btnRecord, recorder.recording ? 'rec.stop' : cameraOn || permissionGranted ? 'rec.record' : 'rec.enableCamera')
+  $('camera-off').hidden = cameraOn
+  $('btn-flip').hidden = !cameraOn
+  circle.classList.toggle('camera-on', cameraOn)
+}
+function showCameraError(e: unknown) {
+  const name = (e as Error)?.name
+  if (e instanceof NoAudioError) setText(recordError, 'rec.noMic')
+  else if (name === 'NotAllowedError' || name === 'SecurityError') setText(recordError, 'rec.noAccess')
+  else setText(recordError, 'rec.cameraFailed', { msg: (e as Error).message })
+  // "how to allow" only when the browser said no — other failures are not about permissions
+  $('howto').hidden = !(name === 'NotAllowedError' || name === 'SecurityError' || e instanceof NoAudioError)
+  errorBox.hidden = false
+}
 
 async function ensureCamera() {
   if (state.stream) return state.stream
@@ -99,21 +137,38 @@ async function ensureCamera() {
   return state.stream
 }
 
-async function startRecording() {
-  setRaw(recordError, '')
+async function enableCamera(): Promise<boolean> {
+  clearRecordError()
   try {
-    const stream = await ensureCamera()
-    recorder.start(stream)
+    await ensureCamera()
   } catch (e) {
-    if (e instanceof NoAudioError) setText(recordError, 'rec.noMic')
-    else if ((e as Error).name === 'NotAllowedError') setText(recordError, 'rec.noAccess')
-    else setText(recordError, 'rec.cameraFailed', { msg: (e as Error).message })
+    showCameraError(e)
     state.stream?.getTracks().forEach((t) => t.stop())
     state.stream = undefined
+    cameraOn = false
+    syncRecordButton()
+    return false
+  }
+  cameraOn = true
+  permissionGranted = true
+  syncRecordButton()
+  return true
+}
+
+async function startRecording() {
+  clearRecordError()
+  // first tap without granted access: only turn the camera on — the person frames themselves, then records
+  if (!cameraOn && !permissionGranted) { await enableCamera(); return }
+  if (!cameraOn && !(await enableCamera())) return
+  try {
+    recorder.start(state.stream!)
+  } catch (e) {
+    showCameraError(e)
     return
   }
   circle.classList.add('recording')
-  setText(btnRecord, 'rec.stop')
+  setText(minLeft, 'rec.minLeft', { n: MIN_S })
+  syncRecordButton()
   navigator.vibrate?.(30) // feedback: recording started
   $<HTMLButtonElement>('btn-flip').disabled = true
   document.body.dataset.state = 'recording'
@@ -123,11 +178,14 @@ async function stopRecording() {
   if (!recorder.recording) return
   const rec = await recorder.stop()
   circle.classList.remove('recording')
-  setText(btnRecord, 'rec.record')
+  setRaw(minLeft, '')
+  syncRecordButton()
   navigator.vibrate?.([20, 40, 20])
   $<HTMLButtonElement>('btn-flip').disabled = false
   if (rec.seconds < MIN_S) {
     setText(recordError, 'rec.tooShort', { n: MIN_S })
+    $('howto').hidden = true
+    errorBox.hidden = false
     document.body.dataset.state = 'ready'
     return
   }
@@ -144,6 +202,16 @@ async function stopRecording() {
 }
 
 btnRecord.onclick = () => (recorder.recording ? stopRecording() : startRecording())
+$('camera-off').onclick = () => void enableCamera()
+$('btn-retry').onclick = () => void enableCamera()
+syncRecordButton()
+// access granted before (a returning person): the camera is on right away — no black circle
+void navigator.permissions?.query({ name: 'camera' as PermissionName }).then((p) => {
+  if (p.state !== 'granted') return
+  permissionGranted = true
+  syncRecordButton()
+  if (!state.recording && document.body.dataset.state === 'ready') void enableCamera()
+}).catch(() => {})
 // Space on a computer — record/stop while on the recording screen (on a button or input Space does its own thing)
 addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || e.repeat || $('screen-record').hidden) return
@@ -153,16 +221,22 @@ addEventListener('keydown', (e) => {
   btnRecord.click()
 })
 
-// a reply to a hologram (the recipient's "Record a reply" button): titled as such, and the share text is about a reply
-const isReply = new URLSearchParams(location.search).has('reply')
-if (isReply) setText(document.querySelector('#screen-record h1')!, 'rec.replyTitle')
-const shareText = () => t(isReply ? 'share.replyText' : 'share.text')
+// a reply to a hologram (the recipient's "Record a reply" button): titled with whom it is for, and the share text
+// addresses them. The name comes from the link (?to=…): shown only as text, without control characters, ≤ 40
+const query = new URLSearchParams(location.search)
+const isReply = query.has('reply')
+const replyTo = (query.get('to') ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40)
+if (isReply) {
+  const title = $('record-title')
+  if (replyTo) setText(title, 'rec.replyTo', { name: replyTo }); else setText(title, 'rec.replyTitle')
+}
+const shareText = () => (isReply ? (replyTo ? t('share.replyTextTo', { name: replyTo }) : t('share.replyText')) : t('share.text'))
 
 $('btn-flip').onclick = async () => {
   state.facing = state.facing === 'user' ? 'environment' : 'user'
   state.stream?.getTracks().forEach((t) => t.stop())
   state.stream = undefined
-  try { await ensureCamera() } catch (e) { setRaw(recordError, (e as Error).message) }
+  try { await ensureCamera() } catch (e) { showCameraError(e) }
 }
 
 $('btn-rerecord').onclick = () => {
@@ -178,6 +252,7 @@ $('btn-rerecord').onclick = () => {
   $('timer').textContent = '0:00'
   ring.style.strokeDashoffset = '1'
   setText($('record-hint'), 'rec.hint')
+  clearRecordError()
   document.body.dataset.state = 'ready'
 }
 
@@ -197,7 +272,12 @@ $('btn-next').onclick = () => {
   if (!state.recording) return
   recorded.pause()
   show('studio')
-  studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => { state.effectId = id; state.knobs = knobs; remember({ effect: id }); volume?.setEffect(currentEffect()) }, state.effectId)
+  studio ??= setupStudio($('preview'), $('effects'), $('knobs'), (id, knobs) => {
+    state.effectId = id; state.knobs = knobs; remember({ effect: id }); volume?.setEffect(currentEffect()); updateLockedNote()
+  }, state.effectId, $('voice-slot'))
+  renderLocks()
+  // the chosen tile is in view even if it is the 12th of 14 (the strip remembers the choice between visits)
+  $('effects').querySelector<HTMLElement>(`[data-effect="${state.effectId}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest' })
   setPreviewPaused(false) // entering the studio — always in motion
   studio.setSource(state.recording.blob, state.facing === 'user')
   studio.setHeight(Number($<HTMLInputElement>('height').value))
@@ -348,8 +428,9 @@ async function showMode() {
   $('preview').hidden = useDraft
   $('volume-preview').hidden = !useDraft
   $('preview-note').hidden = mode !== 'volumetric'
-  $('shapes').hidden = mode !== 'flat' // shape — flat only
+  $('shape-block').hidden = mode !== 'flat' // shape — flat only
   $('quality').hidden = mode !== 'volumetric'
+  updateLockedNote()
   setShapeView(state.shapeView)
   $('volume-progress').hidden = true
   volume?.pause()
@@ -359,12 +440,19 @@ async function showMode() {
   ;((window as any).__holo ??= {}).volume = volume
   const rec = state.recording!
   const d = state.drafts[draftKey(mode)]
+  setText($('preview-note'), d?.blob === rec.blob && d.status === 'ready' ? 'studio.previewReady' : 'studio.previewNote')
   if (d?.blob === rec.blob && d.status !== 'failed') {
     if (d.status === 'ready') showDraft(d)
     else draftProgress(mode, 0.1, 'draft.processing')
     return
   }
   await buildDraft(rec, mode)
+}
+
+/** Which step the server is on, by its progress (the pipeline's shares, src/worker/pipeline.ts) */
+function draftStep(mode: Mode, p: number): I18nKey {
+  if (mode === 'flat') return p < 0.8 ? 'draft.step.cut' : 'draft.step.pack'
+  return p < 0.3 ? 'draft.step.cut' : p < 0.85 ? 'draft.step.depth' : 'draft.step.pack'
 }
 
 /** The finished draft in 3D — with the studio's current effect, size and lift */
@@ -417,12 +505,21 @@ async function buildDraft(rec: Recording, mode: Mode) {
     if (res.status !== 202) throw new Error(reasonText(body, res.status))
     draft.id = body.id
     draft.status = 'processing'
+    // The server reports progress in steps (the model works in chunks): between reports the bar creeps on a little,
+    // so a long step does not look frozen; it never runs past the next step's start
+    let shown = 0
     for (;;) {
       if (stale()) return cancelDraft(draft.id!)
       const s = await (await fetch(`/api/v1/messages/${draft.id}/status`)).json()
       if (s.status === 'ready') break
       if (s.status === 'failed') throw new Error(reasonText(s))
-      if (current()) draftProgress(mode, 0.1 + 0.85 * (s.progress ?? 0), s.status === 'queued' ? 'draft.queued' : 'draft.progress', { p: Math.round((s.progress ?? 0) * 100) })
+      const real = Number(s.progress ?? 0)
+      const cap = mode === 'flat' ? (real < 0.8 ? 0.79 : 0.98) : real < 0.3 ? 0.29 : real < 0.85 ? 0.84 : 0.98
+      shown = Math.max(real, Math.min(cap, shown + (cap - shown) * 0.06))
+      if (current()) {
+        if (s.status === 'queued') draftProgress(mode, 0.08, 'draft.queued')
+        else draftProgress(mode, 0.1 + 0.85 * shown, draftStep(mode, real), { p: Math.round(shown * 100) })
+      }
       await new Promise((r) => setTimeout(r, 700))
     }
     if (current()) draftProgress(mode, 0.97, 'draft.fetching')
@@ -433,6 +530,7 @@ async function buildDraft(rec: Recording, mode: Mode) {
     if (current()) {
       showDraft(draft)
       $('volume-progress').hidden = true
+      if (mode === 'volumetric') setText($('preview-note'), 'studio.previewReady')
     }
   } catch (e) {
     if (stale()) return
@@ -474,9 +572,98 @@ lift.oninput = () => {
 $('btn-back').onclick = () => { studio?.pause(); volume?.pause(); show('record'); void recorded.play().catch(() => {}) }
 $('btn-back').addEventListener('click', () => { (window as any).__holo && ((window as any).__holo.studioReady = false) })
 
+// ---------------- paid effects and qualities (S1): visible at choice time, not a surprise after "Send" ----------------
+// The server enforces rights (402); here — only what the person sees: a "Pro" badge, a note under the choice,
+// and sending stops in the studio (the recording and all settings stay).
+let lockedFeatures = new Set<string>()
+async function loadLocks() {
+  try {
+    const cat = await (await fetch('/api/v2/catalog')).json() as { free?: string[]; products?: { features: string[] }[]; enforced?: boolean }
+    if (!cat.enforced) { lockedFeatures = new Set(); return }
+    // on the web there is no account: the free set; in the app — what the account has
+    const mine = inApp ? ((await (await fetch('/api/v2/me/entitlements')).json()) as { features?: string[] }).features ?? [] : []
+    const have = new Set([...(cat.free ?? []), ...mine])
+    lockedFeatures = new Set((cat.products ?? []).flatMap((p) => p.features).filter((f) => !have.has(f)))
+  } catch { /* offline — no badges; the server still decides */ }
+}
+const isLocked = (f: string) => lockedFeatures.has(f)
+function renderLocks() {
+  for (const b of document.querySelectorAll<HTMLElement>('#effects [data-effect]')) b.classList.toggle('locked', isLocked(`effect:${b.dataset.effect}`))
+  for (const b of document.querySelectorAll<HTMLElement>('#quality-buttons [data-quality]')) b.classList.toggle('locked', isLocked(`quality:${b.dataset.quality}`))
+  updateLockedNote()
+}
+/** What of the current choice is paid: the effect, and the quality for 3D */
+function lockedChoice(): { features: string[]; title: string } | null {
+  const fx = `effect:${state.effectId}`
+  const q = `quality:${state.quality}`
+  if (isLocked(fx)) return { features: [fx], title: t('studio.lockedEffect', { name: t(`effect.${state.effectId}` as I18nKey) }) }
+  if (state.mode === 'volumetric' && isLocked(q)) return { features: [q], title: t('studio.lockedQuality', { name: t(`quality.${state.quality}` as I18nKey) }) }
+  return null
+}
+function updateLockedNote() {
+  const l = lockedChoice()
+  $('locked-note').hidden = !l
+  if (!l) return
+  setRaw($('locked-title'), l.title)
+  setText($('locked-text'), inApp ? 'studio.lockedApp' : 'studio.lockedWeb')
+  $('btn-open-store').hidden = !inApp
+}
+function pointAtLocked() {
+  const note = $('locked-note')
+  note.classList.remove('flash')
+  void note.offsetWidth // restart the animation
+  note.classList.add('flash')
+  note.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+$('btn-pick-free').onclick = () => {
+  if (isLocked(`effect:${state.effectId}`)) studio?.selectEffect(DEFAULT_EFFECT)
+  if (state.mode === 'volumetric' && isLocked(`quality:${state.quality}`)) { state.quality = 'standard'; remember({ quality: 'standard' }); void renderQuality(); void showMode() }
+  updateLockedNote()
+}
+$('btn-open-store').onclick = () => { const l = lockedChoice(); toApp({ type: 'holo:locked', features: l?.features ?? [], products: [] }) }
+void loadLocks().then(renderLocks)
+
+// ---------------- reset per section ----------------
+for (const b of document.querySelectorAll<HTMLElement>('[data-reset]')) {
+  b.onclick = () => {
+    if (b.dataset.reset === 'fx') studio?.resetFx()
+    else if (b.dataset.reset === 'voice') studio?.resetVoice()
+    else {
+      height.value = '0.42'; height.dispatchEvent(new Event('input'))
+      lift.value = '0'; lift.dispatchEvent(new Event('input'))
+      const zoomChanged = state.frameZoom !== 0
+      frameZoomEl.value = '0'; frameZoomEl.dispatchEvent(new Event('input'))
+      const subjectChanged = state.subject !== DEFAULT_SUBJECT
+      state.subject = DEFAULT_SUBJECT; remember({ subject: DEFAULT_SUBJECT }); renderSubject()
+      const qualityChanged = state.quality !== 'standard'
+      state.quality = 'standard'; remember({ quality: 'standard' }); void renderQuality()
+      if (state.recording && (zoomChanged || subjectChanged || qualityChanged)) void showMode()
+    }
+  }
+}
+
+// ---------------- sending ----------------
+/** In the app there is no lifetime list — only "one-time"; on the web — the chosen lifetime */
+const lifetime = () => (inApp ? ($<HTMLInputElement>('once').checked ? 'once' : 'days_7') : $<HTMLSelectElement>('lifetime').value)
+
+/** Back to the studio with everything as it was: previews run again (sending paused them) */
+function backToStudio() {
+  show('studio')
+  studio?.resume()
+  volume?.resume()
+}
+$('btn-back-studio').onclick = backToStudio
+
 $('btn-send').onclick = async () => {
   const rec = state.recording
   if (!rec) return
+  // a paid choice: stop here — try it, but send a free one or with Pro (the server would answer 402 anyway)
+  const locked = lockedChoice()
+  if (locked) {
+    pointAtLocked()
+    if (inApp) toApp({ type: 'holo:locked', features: locked.features, products: [] })
+    return
+  }
   studio?.pause()
   volume?.pause()
   const btn = $<HTMLButtonElement>('btn-send')
@@ -495,9 +682,9 @@ $('btn-send').onclick = async () => {
   form.append('mode', state.mode)
   form.append('effect_id', state.effectId)
   form.append('effect', JSON.stringify(applyKnobs(state.effectId, state.knobs)))
-  form.append('lifetime', $<HTMLSelectElement>('lifetime').value)
+  form.append('lifetime', lifetime())
   form.append('lang', lang()) // the link card in messengers — in the sender's language
-  const name = $<HTMLInputElement>('sender-name').value.trim()
+  const name = inApp ? '' : $<HTMLInputElement>('sender-name').value.trim()
   if (name) form.append('sender_name', name)
   form.append('height_m', height.value)
   form.append('lift_m', lift.value)
@@ -508,23 +695,48 @@ $('btn-send').onclick = async () => {
     form.append('shape_zoom', String(state.shapeView.zoom))
   }
   show('sent')
+  resetSentScreen()
   setProgress(0.02, 'sent.upload')
+  let res: Response | undefined
   try {
-    const res = await fetch('/api/v1/messages', { method: 'POST', body: form })
+    res = await fetch('/api/v1/messages', { method: 'POST', body: form })
     const body = await res.json().catch(() => ({}))
-    if (res.status === 402) toApp({ type: 'holo:locked', features: body.features ?? [], products: body.products ?? [] })
+    if (res.status === 402) {
+      // the server knows better (rights changed, an old page): back to the studio, the choice is pointed out
+      toApp({ type: 'holo:locked', features: body.features ?? [], products: body.products ?? [] })
+      for (const f of (body.features ?? []) as string[]) lockedFeatures.add(f)
+      backToStudio()
+      renderLocks()
+      pointAtLocked()
+      return
+    }
     if (res.status !== 202) throw new Error(reasonText(body, res.status))
-    toApp({ type: 'holo:sent', id: body.id, token: body.token, url: body.url, delete_key: body.delete_key, lifetime: $<HTMLSelectElement>('lifetime').value, mode: state.mode, effect: state.effectId })
+    toApp({ type: 'holo:sent', id: body.id, token: body.token, url: body.url, delete_key: body.delete_key, lifetime: lifetime(), mode: state.mode, effect: state.effectId })
     showLink(body.url, body.qr_url)
     await pollStatus(body.id)
     toApp({ type: 'holo:ready', id: body.id })
   } catch (e) {
     setText($('sent-title'), 'sent.failed')
+    // the error is the only status: no "Uploading" next to it
+    $('sent-progress').hidden = true
+    $('sent-recover').hidden = false
     if (isNetworkError(e)) setText($('sent-error'), 'reason.network')
     else setRaw($('sent-error'), (e as Error).message)
   } finally {
     btn.disabled = false
   }
+}
+
+function resetSentScreen() {
+  setText($('sent-title'), inApp ? 'sent.sentApp' : 'sent.sending')
+  $('sent-progress').hidden = false
+  $('sent-recover').hidden = true
+  $('link-actions').hidden = true
+  $('qr-box').hidden = true
+  $('link-hint').hidden = true
+  $('share-direct').hidden = true
+  setRaw($('sent-error'), '')
+  document.body.dataset.state = 'sending'
 }
 
 function setProgress(p: number, key: I18nKey, vars?: Record<string, string | number>) {
@@ -533,21 +745,21 @@ function setProgress(p: number, key: I18nKey, vars?: Record<string, string | num
 }
 
 function showLink(url: string, qrUrl: string) {
+  // in the app the chat takes it from here: no link, QR or share sheet
+  if (inApp) { setText($('sent-title'), 'sent.sentApp'); return }
   $<HTMLInputElement>('link').value = url
+  $('link-actions').hidden = false
   $('link-box').hidden = false
-  $('link-hint').hidden = false
+  setText($('link-expiry'), `sent.expires.${lifetime()}` as I18nKey)
   const qr = $<HTMLImageElement>('qr')
   // via fetch, not <img src>: an image cannot carry the ngrok header
   void fetch(qrUrl).then((r) => r.blob()).then((b) => { qr.src = URL.createObjectURL(b) }).catch(() => { qr.src = qrUrl })
   qr.hidden = false
+  $('qr-box').hidden = false
   // ready-made text in the sender's language: a bare link in a chat gets opened less often
-  if ('share' in navigator) $('btn-share').hidden = false
-  else {
-    const text = shareText()
-    $<HTMLAnchorElement>('share-telegram').href = `https://t.me/share/url?${new URLSearchParams({ url, text })}`
-    $<HTMLAnchorElement>('share-whatsapp').href = `https://wa.me/?${new URLSearchParams({ text: `${text} ${url}` })}`
-    $('share-direct').hidden = false
-  }
+  const text = shareText()
+  $<HTMLAnchorElement>('share-telegram').href = `https://t.me/share/url?${new URLSearchParams({ url, text })}`
+  $<HTMLAnchorElement>('share-whatsapp').href = `https://wa.me/?${new URLSearchParams({ text: `${text} ${url}` })}`
   setText($('sent-title'), 'sent.ready')
 }
 
@@ -564,7 +776,9 @@ async function pollStatus(id: string) {
       return
     }
     if (s.status === 'failed') { toApp({ type: 'holo:failed', id }); throw new Error(reasonText(s)) }
-    setProgress(0.1 + 0.9 * (s.progress ?? 0), s.status === 'queued' ? 'sent.queued' : 'sent.progress', { p: Math.round((s.progress ?? 0) * 100) })
+    // the link title stays "ready"; the hologram's own status has its own line
+    if (s.status === 'queued') setProgress(0.08, inApp ? 'sent.sentAppHint' : 'sent.queuedLong')
+    else setProgress(0.1 + 0.9 * (s.progress ?? 0), inApp ? 'sent.sentAppHint' : 'sent.preparing', { p: Math.round((s.progress ?? 0) * 100) })
     if (Date.now() - t0 > 60_000) delay = Math.min(10_000, delay * 1.5)
     await new Promise((r) => setTimeout(r, delay))
   }
@@ -579,7 +793,12 @@ $('btn-copy').onclick = async () => {
   setText($('btn-copy'), 'sent.copied')
   setTimeout(() => setText($('btn-copy'), 'sent.copy'), 2000)
 }
-$('btn-share').onclick = () => { void navigator.share?.({ title: t('sent.shareTitle'), text: shareText(), url: $<HTMLInputElement>('link').value }).catch(() => {}) }
+// one main action: the system share sheet (phones); without it (computers) — straight to a messenger
+$('btn-share').onclick = () => {
+  const url = $<HTMLInputElement>('link').value
+  if ('share' in navigator) void navigator.share({ title: t('sent.shareTitle'), text: shareText(), url }).catch(() => {})
+  else $('share-direct').hidden = false
+}
 $('btn-new').onclick = () => { location.href = '/' }
 
 // link lifetime — remembered too
@@ -589,26 +808,29 @@ $('btn-new').onclick = () => { location.href = '/' }
   el.onchange = () => remember({ lifetime: el.value })
 }
 
-// sender name — remembered on this device (localStorage may be unavailable — then simply not remembered)
+// sender name — remembered on this device (localStorage may be unavailable — then simply not remembered);
+// under the field — how the friend will see the link, so the name is clearly worth typing
 {
   const el = $<HTMLInputElement>('sender-name')
+  const preview = () => {
+    const name = el.value.trim()
+    $('name-preview').hidden = !name
+    if (name) setText($('name-preview'), 'studio.nameHint', { text: t('view.from', { name }) })
+  }
   try { el.value = localStorage.getItem('holo.name') ?? '' } catch { /* private mode */ }
-  el.oninput = () => { try { localStorage.setItem('holo.name', el.value.trim()) } catch { /* no harm */ } }
+  el.oninput = () => { try { localStorage.setItem('holo.name', el.value.trim()) } catch { /* no harm */ } preview() }
+  preview()
 }
 
-// In the app emulator (docs/mobile/08): a lock on what the account does not have. Only a hint — the server enforces it (402)
+// In the app (?app=1): the app shell has its own header, knows the sender and the recipient — no web-only parts
 if (inApp) {
-  void fetch('/api/v2/me/entitlements').then((r) => r.json()).then(async (mine: { features?: string[] }) => {
-    const cat = await (await fetch('/api/v2/catalog')).json() as { products: { features: string[] }[]; enforced?: boolean }
-    if (!cat.enforced) return
-    const have = new Set(mine.features ?? [])
-    const locked = [...new Set(cat.products.flatMap((p) => p.features))].filter((f) => !have.has(f))
-    const sel = locked.map((f) => { const [k, id] = f.split(':'); return `[data-${k === 'quality' ? 'quality' : 'effect'}="${CSS.escape(id)}"]` })
-    if (!sel.length) return
-    const style = document.createElement('style')
-    style.textContent = `${sel.map((x) => `${x}::after`).join(',')}{content:"🔒";margin-inline-start:4px;font-size:.85em}`
-    document.head.append(style)
-  }).catch(() => {})
+  document.body.classList.add('in-app')
+  $('prefs').hidden = true
+  for (const el of document.querySelectorAll<HTMLElement>('.web-only')) el.hidden = true
+  for (const el of document.querySelectorAll<HTMLElement>('.app-only')) el.hidden = false
+  $<HTMLInputElement>('once').checked = saved.lifetime === 'once'
+  $<HTMLInputElement>('once').onchange = (e) => remember({ lifetime: (e.target as HTMLInputElement).checked ? 'once' : 'days_7' })
+  $('btn-new').hidden = true
 }
 
 document.body.dataset.state = 'ready'

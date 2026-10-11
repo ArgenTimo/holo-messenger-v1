@@ -22,6 +22,10 @@ export interface ArEvents {
   onPlaced(): void
   onSearching(): void
   onFirstFrame(): void
+  /** the reticle found a surface (true) or lost it (false): the hint changes from "move the phone" to "tap here" */
+  onSurface?(found: boolean): void
+  /** the session did not open: 'denied' — the person refused the camera, 'failed' — anything else */
+  onFail?(reason: 'denied' | 'failed'): void
 }
 
 export async function arSupported(): Promise<boolean> {
@@ -33,10 +37,14 @@ export async function arSupported(): Promise<boolean> {
 }
 
 function createReticle(): THREE.Mesh {
-  // reticle ring: symmetric, lies in the XZ plane — no orientation needed
-  const g = new THREE.RingGeometry(0.045, 0.055, 48)
+  // reticle: a ring with a dot in the middle, symmetric, lies in the XZ plane — no orientation needed.
+  // 15 cm across and pulsing: on a patterned floor a thin small ring is easy to miss
+  const g = new THREE.RingGeometry(0.065, 0.078, 64)
   g.rotateX(-Math.PI / 2)
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.85, depthTest: false }))
+  const mat = new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.9, depthTest: false })
+  const m = new THREE.Mesh(g, mat)
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 24).rotateX(-Math.PI / 2), mat)
+  m.add(dot)
   m.visible = false
   m.renderOrder = 10
   return m
@@ -56,6 +64,8 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
     })
   } catch (e) {
     console.info(`[ar] session did not open: ${(e as Error).message}`)
+    const name = (e as Error).name
+    ev.onFail?.(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'failed')
     return null
   }
 
@@ -149,7 +159,14 @@ export async function startAr(renderer: THREE.WebGLRenderer, player: Player, ove
       const hits = frame.getHitTestResults(hitSource)
       lastHit = hits[0]
       const pose = lastHit?.getPose(refSpace())
+      if (reticle.visible !== !!pose) ev.onSurface?.(!!pose)
       reticle.visible = !!pose
+      if (pose) {
+        // pulse: "here" — the eye catches movement
+        const s = performance.now() / 1000
+        reticle.scale.setScalar(1 + 0.12 * Math.sin(s * 5))
+        ;(reticle.material as THREE.MeshBasicMaterial).opacity = 0.7 + 0.25 * Math.sin(s * 5)
+      }
       if (hits.length) hitFrames++
       // the reticle lies on the surface: take only the point, the ring is horizontal anyway
       if (pose) reticle.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z)

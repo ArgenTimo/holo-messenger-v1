@@ -32,6 +32,8 @@ export interface ChatMessage {
   deleted_at?: string
   /** client retry key (Idempotency-Key): the same request a second time does not create a second message */
   client_id?: string
+  /** a reply to this message of the same chat */
+  reply_to?: string
 }
 
 export interface Media { id: string; owner: string; kind: 'voice' | 'video_note'; container: 'webm' | 'mp4'; duration_ms: number; size: number; created_at: string; conversation_id?: string }
@@ -222,7 +224,7 @@ export class Social {
     this.lastId = id
     return id
   }
-  post(c: Conversation, author: string, m: Pick<ChatMessage, 'kind' | 'body' | 'media_id' | 'holo_id' | 'client_id'>): { message: ChatMessage; repeated: boolean } {
+  post(c: Conversation, author: string, m: Pick<ChatMessage, 'kind' | 'body' | 'media_id' | 'holo_id' | 'client_id' | 'reply_to'>): { message: ChatMessage; repeated: boolean } {
     const list = this.messages(c.id)
     if (m.client_id) {
       const same = list.find((x) => x.author === author && x.client_id === m.client_id)

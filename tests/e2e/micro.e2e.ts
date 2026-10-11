@@ -29,13 +29,16 @@ describe('small things', () => {
     await page.goto(`${s.base}/m/${token}`)
     await page.waitForFunction(() => document.body.dataset.state === 'splash')
     expect(await page.title()).toBe(ru['view.from'].replace('{name}', 'José')) // the name stays in the nominative case, no grammatical gender
-    for (const id of ['#btn-reply', '#btn-reply-end', '#splash-reply']) expect(await page.getAttribute(id, 'href'), id).toBe('/?reply=1')
+    // the reply knows whom it is for (the studio titles it "Reply → José" and addresses the share text)
+    for (const id of ['#btn-reply', '#btn-reply-end', '#splash-reply']) expect(await page.getAttribute(id, 'href'), id).toBe(`/?reply=1&to=${encodeURIComponent('José')}`)
     await page.click('#btn-view')
     await page.waitForFunction(() => (window as any).__holo.frames > 3)
-    await page.keyboard.press('Space')
+    // "View" starts playback at once (no second tap); Space pauses and resumes
     await page.waitForFunction(() => (window as any).__holo.player.playing)
     await page.keyboard.press('Space')
     await page.waitForFunction(() => !(window as any).__holo.player.playing)
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => (window as any).__holo.player.playing)
   })
 
   it('sender replying: "reply" title, share text is about a reply; space records; haptics; "Copied" reverts', async () => {
