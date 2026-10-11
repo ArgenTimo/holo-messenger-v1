@@ -237,6 +237,48 @@ describe('S2 viewer without AR', () => {
     expect(new URL(page.url()).pathname).toBe('/')
   })
 
+  it('"⋯" pauses the message (the end sheet does not replace the menu); closing it continues — then the end sheet', async () => {
+    const { page } = await openAndView()
+    // a headless tap takes 1–3 s (actionability checks while the scene renders): a direct click keeps the timing exact
+    const more = () => page.evaluate(() => document.getElementById('btn-more')!.click())
+    await page.evaluate(() => { const p = (window as any).__holo.player; p.seek(p.duration - 1.2); void p.play() })
+    await page.waitForFunction(() => document.body.dataset.state === 'playing')
+    await more()
+    expect(await page.isVisible('#btn-camera')).toBe(true)
+    expect(await page.evaluate(() => (window as any).__holo.player.video.paused), 'the menu pauses').toBe(true)
+    // longer than what was left of the clip: nothing ends, the menu stays, no end sheet over it
+    await sleep(2000)
+    expect(await page.isVisible('#btn-camera'), 'the menu is still open').toBe(true)
+    expect(await page.isVisible('#end-card')).toBe(false)
+    // closing the menu continues where it was — and the message ends normally
+    await more()
+    expect(await page.evaluate(() => (window as any).__holo.player.video.paused), 'playback continues').toBe(false)
+    expect(await page.isVisible('#btn-camera')).toBe(false)
+    await page.waitForSelector('#end-card:not([hidden])', { timeout: 10000 })
+  })
+
+  it('"⋯": icons, not emoji; "Show in your room"; play button named "Play" for a screen reader', async () => {
+    const { page } = await openAndView()
+    await page.click('#btn-more')
+    expect(await page.textContent('#btn-camera-label')).toBe(ru['panel.room'])
+    const icons = await page.$$eval('#more-sheet .ico', (els) => els.map((e) => ({ text: e.textContent!.trim(), svg: !!e.querySelector('svg') })))
+    for (const i of icons) expect(i, 'an SVG icon, no glyph').toEqual({ text: '', svg: true })
+    // paused (the menu) — the play button offers to play, with the dictionary name
+    expect(await page.getAttribute('#btn-play', 'aria-label')).toBe(ru['panel.play'])
+    // while watching, the reply is secondary: not the accent-filled main button
+    expect(await page.evaluate(() => document.getElementById('btn-reply')!.classList.contains('primary'))).toBe(false)
+  })
+
+  it('the poster on the splash is a button: tapping its ▶ starts the message', async () => {
+    const { page } = await open()
+    await page.waitForFunction(() => document.body.dataset.state === 'splash')
+    expect(await page.evaluate(() => document.getElementById('hero')!.tagName)).toBe('BUTTON')
+    expect(await page.getAttribute('#hero', 'aria-label')).toBe(ru['view.view'])
+    await page.click('#hero')
+    await page.waitForFunction(() => document.body.dataset.state === 'playing', null, { timeout: 30000 })
+    expect(await page.isVisible('#screen-splash')).toBe(false)
+  })
+
   it('A4: version 99 in the manifest — "message from a future version", no crash', async () => {
     const ctx = await phoneContext(browser)
     contexts.push(ctx)
@@ -281,19 +323,21 @@ describe('S2 viewer without AR', () => {
     const page = await ctx.newPage()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
-    // the app shell: a page of the same site with the viewer in a frame and the account token in storage (src/client/net.ts)
-    await page.goto(`${s.base}/`)
+    // the app shell: a page of the same site with the viewer in a frame and the account token in storage (src/client/net.ts).
+    // The host is a script-free page of the site (the 404): replacing the studio's body would break the studio's own timers
+    await page.goto(`${s.base}/m/doesnotexist1`)
     const acc = await page.evaluate(async () => (await (await fetch('/api/v2/accounts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json()).token)
     await page.evaluate(([t, url]) => {
       localStorage.setItem('holo.app.a.token', JSON.stringify(t))
       document.body.innerHTML = `<iframe id="v" src="${url}" style="width:393px;height:852px;border:0" allow="autoplay"></iframe>`
     }, [acc, `/m/${token}?app=1&profile=a`])
     const frame = await (await page.waitForSelector('#v')).contentFrame()
-    await frame!.waitForFunction(() => document.body.dataset.state === 'playing' || !document.getElementById('big-play')!.hidden, null, { timeout: 20000 })
+    // the frame starts as about:blank: wait for the viewer's own document, then for playback (or the big ▶)
+    await frame!.waitForFunction(() => { const big = document.getElementById('big-play'); return !!big && (document.body.dataset.state === 'playing' || !big.hidden) }, null, { timeout: 20000 })
     expect(await frame!.isVisible('#screen-splash')).toBe(false)
     for (const id of ['#prefs', '#btn-reply', '#btn-exit']) expect(await frame!.isVisible(id), id).toBe(false)
     expect(await frame!.isVisible('#btn-play')).toBe(true)
-    expect(errors).toEqual([])
+    expect(errors, JSON.stringify(errors)).toEqual([])
     await ctx.close()
   })
 
@@ -304,6 +348,8 @@ describe('S2 viewer without AR', () => {
     const de = JSON.parse(readFileSync('src/client/i18n/locales/de.json', 'utf8'))
     expect(await page.textContent('#nf-title')).toBe(de['view.notFoundTitle'])
     expect(await page.textContent('#nf-ask')).toBe(de['view.askAgain'])
+    // the body says why — it does not repeat the heading
+    expect(await page.textContent('#nf-text')).toBe(de['view.notFoundWhy'])
     expect(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dataset.theme])).toEqual(['de', 'light'])
   })
 

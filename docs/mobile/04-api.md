@@ -31,8 +31,8 @@
 | Метод | Путь | Тело / ответ |
 |---|---|---|
 | POST | `/api/v2/accounts` | `{referral_code?}` → 201 `{account_id, token, referral_code}`; неизвестный код — 422 `invalid`; лимит на адрес — 429 |
-| GET | `/api/v2/me` | `{account_id, nick \| null, referral_code}` |
-| PATCH | `/api/v2/me` | `{nick}` → 200 `{nick}` / 409 `taken` / 422 `invalid` |
+| GET | `/api/v2/me` | `{account_id, nick \| null, referral_code, add_policy}` |
+| PATCH | `/api/v2/me` | `{add_policy: everyone \| invite}` — кто может добавить по нику (invite — только по ссылке-приглашению; заявка по нику → 403 `invite_only`); `{nick}` → 200 `{nick}` / 409 `taken` / 422 `invalid` |
 | GET | `/api/v2/users/:nick` | `{nick}` или 404 — проверка «есть такой» перед заявкой в друзья |
 | GET | `/api/v2/catalog` | `{free: feature[], products: [{sku, features[], kind: non_consumable\|subscription}], enforced, test_purchases}`; id продукта в магазине = `sku`; `enforced` — права закрыты на сервере (рисовать замки) |
 | GET | `/api/v2/me/entitlements` | `{features[], entitlements[]}` — по ним интерфейс рисует замки |
@@ -58,7 +58,7 @@
 | Метод | Путь | Смысл |
 |---|---|---|
 | GET | `/api/v2/friends` | `{friends[], incoming[], outgoing[], blocked[]}`, элементы `{nick, since}` |
-| POST | `/api/v2/friends` | `{nick}` → 201 `{state: outgoing}` (заявка) или 200 `{state: friends}` (встречная уже была); нет / скрыт блокировкой — 404; лимит заявок — 429 |
+| POST | `/api/v2/friends` | `{code}` — по ссылке-приглашению: аккаунт, созданный по этому приглашению, — сразу друзья; любой другой — заявка (ссылка публичная: даёт право спросить, а не добавить). `{nick}` → 201 `{state: outgoing}` (заявка) или 200 `{state: friends}` (встречная уже была); нет / скрыт блокировкой — 404; лимит заявок — 429 |
 | POST | `/api/v2/friends/:nick/accept` | принять входящую |
 | POST | `/api/v2/friends/:nick/decline`, DELETE `/api/v2/friends/:nick` | отклонить / отменить свою / удалить из друзей — связь пропадает у обоих |
 | POST · DELETE | `/api/v2/friends/:nick/block` | заблокировать (он не находит ваш ник, не пишет, ничего не узнаёт) / разблокировать |
@@ -78,6 +78,13 @@
 | POST | `/api/v2/admin/reports/:id` | `{action: dismiss \| remove \| ban}` — оставить / удалить сообщение у всех / удалить и заблокировать аккаунт (токен больше не принимается, ник не находится) |
 | POST | `/api/v2/devices` | `{platform: ios\|android, push_token, lang}` → 201 — телефон для push (до 10 на аккаунт; токен принадлежит последнему вошедшему) |
 | DELETE | `/api/v2/devices` | `{push_token}` → 204 — выход на телефоне |
+| PATCH | `/api/v2/conversations/:id/messages/:mid` | `{body}` — исправить свой текст в течение 15 минут → `edited_at`; событие `message.edited` |
+| POST · DELETE | `/api/v2/conversations/:id/messages/:mid/reactions` | `{emoji}` из шести; одна реакция на человека; в сообщении — `reactions: [{emoji, count, mine}]`; событие `message.reaction` |
+| POST | `/api/v2/conversations/:id/messages/:mid/opened` | получатель открыл голо (обычное) — автору «Открыто»; событие `holo.opened` только автору. У одноразового — из записи сервера |
+| GET | `/api/v2/holo/:id/poster.jpg` | постер голо для пузыря: человек из первого кадра на тёмном фоне; только автору и участникам бесед, куда отправлено; одноразовое — 404 `once` (лица не показываем) |
+| GET | `/api/v2/nicks/:nick` | всегда 200: `{valid, available, found, invite_only?}` — проверка ника при наборе |
+| GET | `/api/v1/demo` | `{token}` — демо-голограмма для приветствия (`HOLO_DEMO_TOKEN`; нет — `null`) |
+| PUT | `/api/v2/conversations/:id/mute` | `{for: 1h \| 8h \| 1w \| forever \| off}` → `{muted_until}` — без push из этой беседы (события приходят); `muted_until` — в ответе беседы, только для себя |
 | POST | `/api/v2/conversations/:id/typing` | → 204; событие `typing {conversation_id, nick}` остальным, не чаще раза в 2 с |
 
 Сообщение: `{id, conversation_id, author: nick, kind, created_at, body? | media{id, duration_ms, url}? | holo{id, token, url, status, progress, lifetime, once, viewed_at?}?, deleted?}`.
@@ -108,3 +115,8 @@ Push ✅ (основа, `src/server/push.ts`): только тем, кто **н�
 Доставка: `HOLO_PUSH=log` — в `<storage>/push.log` (разработка, тесты); по умолчанию — магазины: APNs (.p8, Key ID, Team ID,
 bundle id; HTTP/2 + JWT ES256) и FCM HTTP v1 (сервисный аккаунт) — 📐 до ключей честно не отправляется (как проверка покупок).
 Удаление аккаунта и перенос на новый телефон забывают его устройства.
+## Поведение при блокировке (как в WhatsApp)
+
+Заблокированный не узнаёт о блокировке: он по-прежнему видит друга и может писать; его сообщения сохраняются только у него
+(«одна галочка») и не доставляются заблокировавшему — даже после разблокировки. «Печатает» и реакции отбрасываются,
+отметки о прочтении замирают на момент блокировки. У заблокировавшего вместо поля ввода — «Вы заблокировали @x · Разблокировать».

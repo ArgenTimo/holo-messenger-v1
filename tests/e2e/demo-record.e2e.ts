@@ -149,15 +149,17 @@ describe('demo recording while viewing', () => {
     await page.click('#btn-more')
     await page.click('#btn-camera')
     await page.waitForFunction(() => (window as any).__holo.mode === 'camera' && (window as any).__holo.cameraFrames > 5, null, { timeout: 15000 })
-    const file = await recordDemo(page, 'camera.webm', 2)
-    // a frame from the recording: the corner is the camera background (green with Chrome's fake camera), not black
+    // software GL in headless gives ~5 fps, and on a loaded machine as little as one frame in 2 s — and the very first
+    // frame may come before the camera picture: record longer and look for the camera in any frame
+    const file = await recordDemo(page, 'camera.webm', 4)
+    // the corner of each frame: the camera background (green with Chrome's fake camera), not black
     const png = join(dir, 'cam.rgb')
-    // software GL in headless gives ~5 fps — take the last of all recorded frames
     await run('ffmpeg', ['-i', file, '-an', '-vf', 'crop=8:8:4:4,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', png])
     const px = readFileSync(png)
     expect(px.length).toBeGreaterThanOrEqual(3)
-    const [r, g, b] = px.subarray(px.length - 3)
-    expect(r + g + b).toBeGreaterThan(60)
+    let brightest = 0
+    for (let i = 0; i + 2 < px.length; i += 3) brightest = Math.max(brightest, px[i] + px[i + 1] + px[i + 2])
+    expect(brightest).toBeGreaterThan(60)
     await page.click('#rec-close')
     await page.click('#btn-more')
     await page.click('#btn-camera')

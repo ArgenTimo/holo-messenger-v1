@@ -27,6 +27,8 @@ export interface Studio {
   resetFx(): void
   /** voice strength, pitch, echo — back to the effect's preset */
   resetVoice(): void
+  /** the preview as it is now, as an image (data: URL) — for the "sent" screen; undefined if nothing is drawn yet */
+  snapshot(): string | undefined
 }
 
 /** The tile's swatch: the effect's own colors, so the strip reads at a glance (no text needed to tell "Fire" from "Ice") */
@@ -109,9 +111,9 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     const name = document.createElement('span')
     name.className = 'tile-name'
     setText(name, `effect.${id}` as I18nKey)
+    // "Pro" is part of the tile's name for screen readers on paid tiles only: on free ones it is display:none (not read)
     const lock = document.createElement('span')
     lock.className = 'lock'
-    lock.setAttribute('aria-hidden', 'true')
     lock.textContent = 'Pro'
     b.append(sw, name, lock)
     b.onclick = () => select(id)
@@ -121,27 +123,59 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
   const fxEl = document.createElement('div')
   fxEl.id = 'fx-knobs'
   knobsEl.append(fxEl)
-  const range = (id: string, key: I18nKey, min: number, max: number, value: number, onInput: (v: number) => void) => {
+  // a slider with its value next to the name: show(v) — the text, or an element (the color dot)
+  const range = (id: string, key: I18nKey, min: number, max: number, value: number, onInput: (v: number) => void, show?: (v: number, out: HTMLElement) => void) => {
     const label = document.createElement('label')
     label.className = 'field'
     const text = document.createElement('span')
+    text.className = 'knob-name'
     setText(text, key)
-    label.append(text)
+    const out = document.createElement('span')
+    out.className = 'knob-value'
+    const head = document.createElement('span')
+    head.className = 'knob-head'
+    head.append(text, out)
+    label.append(head)
     const input = document.createElement('input')
     input.type = 'range'
     input.id = id
     input.min = String(min); input.max = String(max); input.step = '0.01'
     input.value = String(value)
-    input.oninput = () => onInput(Number(input.value))
+    const sync = () => show?.(Number(input.value), out)
+    input.oninput = () => { onInput(Number(input.value)); sync() }
+    sync()
+    onLang(sync)
     label.append(input)
     return label
   }
+  // the effect's sliders: the middle is the effect as designed; the value says how far from it, in %
+  const fxShow = (v: number, out: HTMLElement) => {
+    const d = Math.round((v - 0.5) * 200)
+    out.textContent = d === 0 ? t('studio.fxDefault') : `${d > 0 ? '+' : '−'}${num(Math.abs(d))}%`
+  }
   const renderFxKnobs = () => {
     fxEl.replaceChildren(...EFFECT_KNOBS[effectId].map((k) =>
-      range(`knob-fx-${k.key}`, `knob.${effectId}.${k.key}` as I18nKey, 0, 1, knobs.fx?.[k.key] ?? 0.5, (v) => { knobs.fx = { ...knobs.fx, [k.key]: v }; apply() })))
+      range(`knob-fx-${k.key}`, `knob.${effectId}.${k.key}` as I18nKey, 0, 1, knobs.fx?.[k.key] ?? 0.5, (v) => { knobs.fx = { ...knobs.fx, [k.key]: v }; apply() }, fxShow)))
   }
   renderFxKnobs()
-  knobsEl.append(range('knob-hue', 'knob.hue', -0.5, 0.5, NEUTRAL_KNOBS.hue, (v) => { knobs.hue = v; apply() }))
+  // "Color": the track shows the colors it goes through (the effect's tint, hue-shifted), the value is a dot of the result
+  const rgb = (c: [number, number, number]) => `rgb(${c.map((x) => Math.round(x * 255)).join(',')})`
+  const tintAt = (v: number) => applyKnobs(effectId, { ...knobs, hue: v }).tint
+  const hueShow = (v: number, out: HTMLElement) => {
+    out.textContent = ''
+    const dot = document.createElement('span')
+    dot.className = 'hue-dot'
+    dot.style.background = rgb(tintAt(v))
+    out.append(dot)
+  }
+  const hueLabel = range('knob-hue', 'knob.hue', -0.5, 0.5, NEUTRAL_KNOBS.hue, (v) => { knobs.hue = v; apply() }, hueShow)
+  knobsEl.append(hueLabel)
+  const hueInput = hueLabel.querySelector('input')!
+  const paintHueTrack = () => {
+    const stops = Array.from({ length: 13 }, (_, i) => rgb(tintAt(-0.5 + i / 12)))
+    hueInput.style.setProperty('--track-bg', `linear-gradient(90deg, ${stops.join(', ')})`)
+    hueShow(Number(hueInput.value), hueLabel.querySelector('.knob-value')!)
+  }
 
   // ---- voice: strength, pitch, echo — its own block (the effect's sliders of docs/07 are separate) ----
   const voiceEl = document.createElement('div')
@@ -164,8 +198,12 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     const out = v.out ?? document.createElement('span')
     out.className = 'knob-value'
     const text = document.createElement('span')
+    text.className = 'knob-name'
     setText(text, v.label)
-    label.append(text, ' ', out)
+    const head = document.createElement('span')
+    head.className = 'knob-head'
+    head.append(text, out)
+    label.append(head)
     const input = document.createElement('input')
     input.type = 'range'
     input.id = `knob-${v.id}`
@@ -177,9 +215,9 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
     label.append(input)
     voiceEl.append(label)
   }
-  // effect change: voice strength, if untouched, becomes the new effect's preset value
+  // effect change: voice strength, if untouched, becomes the new effect's preset value; the color track follows the tint
   const origApply = apply
-  apply = () => { origApply(); for (const s of syncVoice) s() }
+  apply = () => { origApply(); for (const s of syncVoice) s(); paintHueTrack() }
   apply()
   onLang(() => { for (const s of syncVoice) s() }) // numbers and "st" — in the new language
 
@@ -238,6 +276,11 @@ export function setupStudio(preview: HTMLElement, effectsEl: HTMLElement, knobsE
       apply()
     },
     resetVoice() { knobs.voiceStrength = undefined; knobs.voicePitch = undefined; knobs.voiceSpace = undefined; apply() },
+    snapshot() {
+      // the drawing buffer is not kept between frames (preserveDrawingBuffer: false) — draw and read in one go
+      if (!running || !video.videoWidth) return undefined
+      try { renderer.render(scene, camera); return canvas.toDataURL('image/jpeg', 0.85) } catch { return undefined }
+    },
     setPaused(p) {
       paused = p
       if (p) video.pause()

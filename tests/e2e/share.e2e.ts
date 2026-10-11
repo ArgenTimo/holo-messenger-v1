@@ -38,17 +38,20 @@ describe('share the link', () => {
     expect(shared.url).toBe(url)
     expect(dict('uk')['share.text'], 'the text exists in the dictionary').toBeTruthy()
     expect(shared.text).toBe(dict('uk')['share.text'])
-    expect(await page.isHidden('#share-direct')).toBe(true)
+    // Telegram and WhatsApp are always there under the main button — nothing jumps when it is used
+    expect(await page.isVisible('#share-direct')).toBe(true)
   }, 120000)
 
-  it('no system share sheet — Telegram and WhatsApp buttons with text and link', async () => {
-    const page = await (await phoneContext(browser, { locale: 'es-ES' })).newPage()
+  it('no system share sheet — the main button copies text and link; Telegram and WhatsApp buttons with text and link', async () => {
+    const page = await (await phoneContext(browser, { locale: 'es-ES', permissions: ['camera', 'microphone', 'clipboard-read', 'clipboard-write'] })).newPage()
     await page.addInitScript(() => { delete (Navigator.prototype as any).share; delete (navigator as any).share })
     const url = await sendMessage(page)
-    // one main action: "Send to a friend"; without a system sheet it reveals the messenger buttons
-    expect(await page.isVisible('#share-direct')).toBe(false)
-    await page.click('#btn-share')
+    // the messengers are there from the start (no layout shift)
     expect(await page.isVisible('#share-direct')).toBe(true)
+    // one main action: "Send to a friend"; without a system sheet it copies the ready text with the link
+    await page.click('#btn-share')
+    await page.waitForFunction((t) => document.getElementById('btn-share')!.textContent === t, dict('es')['sent.linkCopiedShare'], { timeout: 3000 })
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${dict('es')['share.text']} ${url}`)
     const tg = new URL((await page.getAttribute('#share-telegram', 'href'))!)
     expect(tg.origin + tg.pathname).toBe('https://t.me/share/url')
     expect(tg.searchParams.get('url')).toBe(url)

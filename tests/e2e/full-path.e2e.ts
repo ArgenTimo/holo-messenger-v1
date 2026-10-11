@@ -33,7 +33,7 @@ describe('end-to-end path 1–9', () => {
     await sender.click('[data-effect="vhs"]')
     // 4. send → progress → link and QR
     await sender.click('#btn-send')
-    await sender.waitForSelector('#qr:not([hidden])')
+    await sender.waitForSelector('#link-box:not([hidden])')
     const link = await sender.inputValue('#link')
     expect(link.startsWith(s.base + '/m/')).toBe(true)
     await sender.waitForFunction(() => document.body.dataset.state === 'ready-sent', null, { timeout: 60000 })

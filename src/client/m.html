@@ -35,12 +35,13 @@
   <!-- Splash: the bundle downloads while the person reads it (docs/06). What it is, from whom, how long, with sound -->
   <section class="screen" id="screen-splash">
     <div class="prefs" id="prefs"></div>
-    <div class="hero" id="hero" aria-hidden="true">
+    <!-- the poster with ▶ is a real button: it starts the message like "View" (people tap the picture first) -->
+    <button type="button" class="hero" id="hero" disabled aria-label="View the message" data-i18n-aria="view.view">
       <img id="hero-img" alt="" hidden>
-      <div class="splash-coin" id="hero-coin"></div>
-      <span class="hero-play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></span>
+      <span class="splash-coin" id="hero-coin"></span>
+      <span class="hero-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></span>
       <span class="hero-dur" id="hero-dur" hidden></span>
-    </div>
+    </button>
     <h1 id="splash-title" data-i18n="meta.viewerTitle">You've received a hologram</h1>
     <p class="lead" id="splash-what" data-i18n="view.what" hidden>A person in 3D — in your room or on the screen. Walk around them or spin them with a finger.</p>
     <p class="chips" id="splash-chips" hidden><span class="chip" data-i18n="view.sound">🔊 With sound</span></p>
@@ -75,6 +76,8 @@
     </div>
     <p class="ar-hint" id="ar-hint" role="status" hidden></p>
     <p class="coach" id="coach" role="status" hidden></p>
+    <!-- the first second after "View": the scene is being prepared — not an empty platform without a word -->
+    <p class="stage-loading" id="stage-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span><span data-i18n="view.loading">Loading…</span></p>
     <button class="big-play" id="big-play" hidden aria-label="Play" data-i18n-aria="panel.play">
       <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg><span data-i18n="view.tapPlay">Tap to watch</span>
     </button>
@@ -94,10 +97,10 @@
     </div>
     <!-- "⋯": everything that is not watching or replying -->
     <div class="sheet more" id="more-sheet" hidden>
-      <button class="item" id="btn-rec" aria-pressed="false"><span class="ico">⏺</span><span id="btn-rec-label" data-i18n="panel.screenVideo">Record a screen video</span></button>
-      <button class="item" id="btn-camera"><span class="ico">📷</span><span id="btn-camera-label" data-i18n="panel.room">In your room (camera)</span></button>
-      <button class="item" id="btn-replace" hidden><span class="ico">⤢</span><span data-i18n="panel.replace">Move</span></button>
-      <button class="item" id="btn-fit" aria-expanded="false"><span class="ico">↕</span><span data-i18n="panel.size">Size</span></button>
+      <button class="item" id="btn-rec" aria-pressed="false"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 10.5l5-3v9l-5-3"/><circle cx="9.5" cy="12" r="2.2" class="dot"/></svg></span><span id="btn-rec-label" data-i18n="panel.screenVideo">Record a screen video</span></button>
+      <button class="item" id="btn-camera"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 4l9 6.5"/><path d="M5 9.5V20h14V9.5"/><path d="M12 17.5v-3.5M10 12.5l2-2 2 2"/></svg></span><span id="btn-camera-label" data-i18n="panel.room">Show in your room</span></button>
+      <button class="item" id="btn-replace" hidden><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></span><span data-i18n="panel.replace">Move</span></button>
+      <button class="item" id="btn-fit" aria-expanded="false"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg></span><span data-i18n="panel.size">Size</span></button>
       <div class="fit" id="fit-row" hidden>
         <label><span data-i18n="panel.scale">Scale</span> <input type="range" id="fit-scale" min="0.4" max="2.5" step="0.05" value="1"></label>
         <label><span data-i18n="panel.height">Height</span> <input type="range" id="fit-lift" min="0" max="0.5" step="0.01" value="0"></label>
@@ -112,7 +115,8 @@
         <button class="icon" id="btn-mute" aria-pressed="false" aria-label="Mute" data-i18n-aria="panel.mute"></button>
         <button class="icon" id="btn-more" aria-expanded="false" aria-controls="more-sheet" aria-label="More" data-i18n-aria="panel.more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
       </div>
-      <a class="button primary reply" id="btn-reply" href="/?reply=1" data-i18n="view.reply">Record a reply</a>
+      <!-- while watching the reply is secondary (the message is the hero); the end sheet makes it the main action -->
+      <a class="button reply" id="btn-reply" href="/?reply=1" data-i18n="view.reply">Record a reply</a>
     </div>
   </div>
 

@@ -46,11 +46,16 @@ describe('server and languages', () => {
     s = await startServer()
     const be = await get(`${s.base}/m/zzzzzzzzzzzz`, { 'Accept-Language': 'be-BY,be;q=0.9' })
     expect(be.status).toBe(404)
-    const ru = JSON.parse(readFileSync('src/client/i18n/locales/be.json', 'utf8'))
-    expect(be.body.toString()).toContain(ru['view.notFound'])
-    expect(be.body.toString()).toContain('lang="be"')
+    const bed = JSON.parse(readFileSync('src/client/i18n/locales/be.json', 'utf8'))
+    const html = be.body.toString()
+    expect(html).toContain(bed['view.notFoundTitle'])
+    // the body explains why instead of repeating the heading
+    expect(html).toContain(bed['view.notFoundWhy'])
+    expect(html).not.toContain(bed['view.notFound'])
+    expect(html).toContain('lang="be"')
     const en = await get(`${s.base}/m/zzzzzzzzzzzz`, { 'Accept-Language': 'sv' })
-    expect(en.body.toString()).toContain('wasn')
+    const end = JSON.parse(readFileSync('src/client/i18n/locales/en.json', 'utf8'))
+    expect(en.body.toString()).toContain(end['view.notFoundTitle'])
   })
 
   // Virality: an expired link is an entry point for a new person. A page in the service style with a "record your own" button

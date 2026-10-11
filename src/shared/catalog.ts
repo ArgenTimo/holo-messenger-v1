@@ -32,6 +32,8 @@ export const CATALOG: Product[] = [
   { sku: 'pack.digital', features: effects('digital', 'holo_rain'), kind: 'non_consumable' },
   // everything plus "Ultra" is a subscription: "Ultra" costs up to half an hour of GPU per message
   { sku: 'pro', features: [...QUALITIES.map((q) => `quality:${q}` as Feature), ...effects(...paidEffects)], kind: 'subscription' },
+  // the same Pro billed yearly (cheaper per month); a free trial is the store's introductory offer, not a server grant
+  { sku: 'pro.year', features: [...QUALITIES.map((q) => `quality:${q}` as Feature), ...effects(...paidEffects)], kind: 'subscription' },
 ]
 
 export const isSku = (v: unknown): v is string => typeof v === 'string' && CATALOG.some((p) => p.sku === v)

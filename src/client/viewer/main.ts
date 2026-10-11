@@ -178,9 +178,30 @@ function openSheet(id: 'end-card' | 'rec-sheet' | null) {
   $('overlay').classList.toggle('sheet-open', id !== null)
   if (id) closeMore()
 }
-function closeMore() {
+
+// "⋯" pauses the message: a 6-second clip would otherwise end while the person reads the menu, and the end sheet
+// would replace it. Closing the menu by hand (⋯ again, Escape, a tap on the scene) continues where it was.
+let menuResume = false
+/** the message ended while the menu was open (a late "ended" right at the pause): the end sheet waits for the menu */
+let endPending = false
+function openMore() {
+  menuResume = !!player?.playing
+  if (menuResume) player.pause()
+  $('more-sheet').hidden = false
+  $('btn-more').setAttribute('aria-expanded', 'true')
+}
+/** resume — closed by the person, not by an action in the menu: playback continues (or the waiting end sheet shows) */
+function closeMore(resume = false) {
+  if ($('more-sheet').hidden) return
   $('more-sheet').hidden = true
   $('btn-more').setAttribute('aria-expanded', 'false')
+  const wasPlaying = menuResume
+  menuResume = false
+  const ended = endPending
+  endPending = false
+  if (!resume) return
+  if (ended) openSheet('end-card')
+  else if (wasPlaying) void player.play().catch(() => {})
 }
 
 function bindPanel() {
@@ -206,9 +227,11 @@ function bindPanel() {
   v.addEventListener('ended', () => {
     // while recording a screen video — loop and no sheet: the clip is shorter than the video being recorded
     if (recorder?.active) { player.seek(0); void player.play().catch(() => {}); return }
+    if (!$('more-sheet').hidden) { endPending = true; return } // not over the menu the person is reading
     openSheet('end-card')
   })
   v.addEventListener('play', () => { if (!$('end-card').hidden) openSheet(null); $('big-play').hidden = true })
+  v.addEventListener('playing', () => loading(false))
   $('btn-replay').onclick = () => { openSheet(null); player.seek(0); void player.play().catch(() => {}) }
   $('btn-replace').onclick = () => { closeMore(); ar?.replace() }
   $('btn-rec').onclick = () => void toggleRecording()
@@ -226,11 +249,7 @@ function bindPanel() {
   syncMute()
 
   // "⋯": a screen video, the room (camera), the size, "move" in AR
-  $('btn-more').onclick = () => {
-    const open = $('more-sheet').hidden
-    $('more-sheet').hidden = !open
-    $('btn-more').setAttribute('aria-expanded', String(open))
-  }
+  $('btn-more').onclick = () => { if ($('more-sheet').hidden) openMore(); else closeMore(true) }
   bindFit()
   // space — play/pause, arrows — 5 s back/forward (on a computer; on a button or in a field the key does its own thing)
   addEventListener('keydown', (e) => {
@@ -239,7 +258,7 @@ function bindPanel() {
     if (e.code === 'Space') { e.preventDefault(); void Promise.resolve(player.toggle()).catch(() => {}) }
     else if (e.code === 'ArrowLeft') player.step(-1)
     else if (e.code === 'ArrowRight') player.step(1)
-    else if (e.code === 'Escape') closeMore()
+    else if (e.code === 'Escape') closeMore(true)
   })
   // the lift chosen by the sender; the recipient can adjust it under "Size"
   applyFit({ lift: player.manifest.geometry.lift_m ?? 0 })
@@ -255,7 +274,11 @@ function bindPanel() {
 function bindTapToPlay() {
   const canvas = $<HTMLCanvasElement>('stage')
   let down: { x: number; y: number; t: number } | null = null
-  canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; closeMore() })
+  canvas.addEventListener('pointerdown', (e) => {
+    // with the menu open, a tap on the scene only closes it (and playback continues) — it is not also a play/pause tap
+    if (!$('more-sheet').hidden) { down = null; closeMore(true); return }
+    down = { x: e.clientX, y: e.clientY, t: performance.now() }
+  })
   canvas.addEventListener('pointerup', (e) => {
     if (!down || ar) return
     const tap = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && performance.now() - down.t < 350
@@ -386,7 +409,7 @@ function bindFit() {
   const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) }
   const midY = () => [...pts.values()].reduce((s, p) => s + p.y, 0) / pts.size
   const restart = () => { start = pts.size ? { dist: pts.size > 1 ? dist() : 0, scale: player.holo.fit.scale, y: midY(), lift: player.holo.fit.lift } : null }
-  layer.addEventListener('pointerdown', (e) => { layer.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); restart(); closeMore() })
+  layer.addEventListener('pointerdown', (e) => { layer.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); restart(); closeMore(true) })
   layer.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId) || !start) return
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -535,6 +558,7 @@ async function toggleRecording() {
 
 function showSplashAgain(reason?: 'ar-ended') {
   clearCoach()
+  loading(false)
   closeMore()
   openSheet(null)
   $('stage').hidden = true
@@ -550,10 +574,18 @@ function showSplashAgain(reason?: 'ar-ended') {
     force3d = true
     splash('view.arEnded', { reply: !inApp })
   }
-  setText($('btn-view'), force3d || !canAr ? 'view.view' : 'view.viewAr')
+  setViewLabel(force3d || !canAr ? 'view.view' : 'view.viewAr')
   $('ar-privacy').hidden = force3d || !canAr
   setState('splash')
 }
+
+/** "View" and the poster (also a button) say the same — for a screen reader too */
+function setViewLabel(key: I18nKey) {
+  setText($('btn-view'), key)
+  setAria($('hero'), key)
+}
+/** the loading cue between "View" and the first played frame */
+function loading(on: boolean) { $('stage-loading').hidden = !on }
 
 function exitFallback() {
   if (recorder?.active) void toggleRecording()
@@ -575,14 +607,16 @@ function firstFrame(): Promise<void> {
 
 /** Start watching from the beginning with sound; refused (no gesture inside the app) — a big ▶ */
 async function beginPlayback(started: Promise<boolean>) {
-  if (!(await started)) { $('big-play').hidden = false; return }
+  if (!(await started)) { loading(false); $('big-play').hidden = false; return }
   try {
     await player.begin()
   } catch (e) {
     hooks.playError = `${(e as Error)?.name}: ${(e as Error)?.message}`
+    loading(false)
     $('big-play').hidden = false
     return
   }
+  loading(false)
   // iPhone: Web Audio follows the silent switch — the person may hear nothing and never learn there was a voice
   if (isIos && !hooks.iosHinted) { hooks.iosHinted = true; coach('view.iosSound', 4000) }
   if (hooks.mode === 'fallback' && !hooks.dragged) coach('view.dragHint', 3000)
@@ -604,6 +638,7 @@ async function viewInner() {
   $('screen-splash').hidden = true
   $('overlay').hidden = false
   openSheet(null)
+  loading(true)
   setState(player.playing ? 'playing' : 'paused') // the splash is over: from here the video events drive the state
   if (!renderer) {
     try {
@@ -612,9 +647,11 @@ async function viewInner() {
       // the browser disabled 3D (GPU process crash, old driver): otherwise — sound without a picture and not a word why
       report('webgl', { msg: String((e as Error)?.message).slice(0, 200) })
       player.pause()
+      loading(false)
       $('overlay').hidden = true
       $('screen-splash').hidden = false
       $('btn-view').hidden = true // pressing again will not change anything
+      $<HTMLButtonElement>('hero').disabled = true
       $('ar-privacy').hidden = true
       splash('view.noWebgl', { reply: true })
       setState('error')
@@ -646,6 +683,7 @@ async function viewInner() {
         // coaching: first "move the phone slowly" (ARCore needs motion to find a surface); a surface — "tap here";
         // nothing for 10 s — "just tap": the hologram appears in front of you anyway
         player.pause()
+        loading(false) // AR has its own hint while searching
         hint('view.arSearch')
         clearTimeout(searchTimer)
         searchTimer = window.setTimeout(() => { if (document.body.dataset.state === 'ar-searching') hint('view.arAnywhere') }, 10000)
@@ -736,10 +774,14 @@ async function main() {
   }
   await arCheck
   const btn = $<HTMLButtonElement>('btn-view')
-  setText(btn, canAr ? 'view.viewAr' : 'view.view')
+  setViewLabel(canAr ? 'view.viewAr' : 'view.view')
   $('ar-privacy').hidden = !canAr
   btn.disabled = false
   btn.onclick = () => void view()
+  // the poster's ▶ is what people tap first: it starts the message just like "View"
+  const hero = $<HTMLButtonElement>('hero')
+  hero.disabled = false
+  hero.onclick = () => { if (!btn.disabled && !btn.hidden) void view() }
   setState('splash')
   // inside the app the person already chose this message: straight into watching, no splash
   if (inApp) void view()

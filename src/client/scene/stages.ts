@@ -10,8 +10,11 @@
 import * as THREE from 'three'
 import type { Stage } from '../../shared/effects'
 
-/** Intro durations, s: first the stage is drawn, then the figure appears */
-export const INTRO = { stage: 1.3, reveal: 1.7 }
+/**
+ * Intro, s: the stage is drawn, and the figure starts to appear while it is still being drawn (figureAt).
+ * The voice starts at once: a second of an empty platform under a talking voice read as "is it loading?" (audit 2026-10-11).
+ */
+export const INTRO = { stage: 1.0, figureAt: 0.4, reveal: 1.4 }
 
 export interface StageObject {
   group: THREE.Group

@@ -70,6 +70,8 @@ describe('app emulator', () => {
       await B.waitForSelector('.tabs [data-tab=contacts] .tab-badge:not([hidden]) >> text=1')
       await B.click('.tabs [data-tab=contacts]')
       await B.click(`[data-person="${na}"] button:has-text("Accept")`)
+      await B.waitForSelector(`#toast >> text=You and @${na} are friends now`) // accepting is not a dead end: "Say hi"
+      expect(await B.isVisible('#toast button:has-text("Say hi")')).toBe(true)
       await A.waitForSelector(`#toast >> text=@${nb} accepted your request`)
 
       // A1: the person menu opens (it used to be replaced by a re-render) — block asks a real confirmation
@@ -91,7 +93,7 @@ describe('app emulator', () => {
       await A.click('.compose .send-btn')
       await A.waitForSelector('.msg.me >> text=hello')
       await A.waitForSelector('.msg.me .tick[aria-label="Sent"]')
-      await B.waitForSelector(`#toast >> text=${na}: hello`)
+      await B.waitForSelector(`#toast >> text=@${na}: hello`)
       await B.click('#toast button:has-text("Open")')
       await B.waitForSelector('.msg >> text=hello')
       await A.waitForSelector('.msg.me .tick[aria-label="Read"]')
@@ -107,6 +109,22 @@ describe('app emulator', () => {
       await B.press('#composer-input', 'Enter')
       await A.waitForSelector('.msg:not(.me) .quote >> text=hello')
       await A.waitForSelector('.msg:not(.me) >> text=hi back')
+
+      // reaction from the lifted-message menu → the other phone sees it live; tap your chip to take it back
+      await B.click('.msg >> text=hello', { button: 'right' })
+      await B.waitForSelector('.msg-menu .lifted >> text=hello')
+      await B.click('.react-bar button[aria-label="React ❤️"]')
+      await A.waitForSelector('.msg.me .react-chip >> text=1')
+      await B.click('.react-chip.on')
+      await A.waitForSelector('.msg.me .react-chip', { state: 'detached' })
+      // edit own text: the composer becomes an edit field; the other side gets "edited"
+      await A.click('.msg.me >> text=hello', { button: 'right' })
+      await A.click('.action-sheet >> text=Edit')
+      await A.waitForSelector('.reply-bar >> text=Edit message')
+      await A.fill('#composer-input', 'hello there')
+      await A.press('#composer-input', 'Enter')
+      await B.waitForSelector('.msg:not(.me) >> text=hello there')
+      await B.waitForSelector('.msg:not(.me) .edited')
 
       // video note: recording bar with a timer → preview → send; the other side gets a playable circle
       await A.click('button[aria-label="Record a video message"]')
@@ -139,10 +157,16 @@ describe('app emulator', () => {
       const onceArt = B.locator('.holo-card', { has: B.locator('text=One-time') }).locator('.holo-art')
       expect(await onceArt.getAttribute('class')).not.toContain('has-poster')
       expect(await onceArt.evaluate((el) => getComputedStyle(el).backgroundImage)).not.toContain('blob:')
-      // B opens it in the full-screen viewer with B's account
+      // B opens it in the full-screen viewer with B's account; on closing, the card says "Opened" and invites nothing
       await B.click('.holo-card:has-text("One-time")')
-      await frameOf(page, '/m/')
+      const viewer = await frameOf(page, '/m/')
+      await viewer.waitForFunction(() => (window as any).__holo?.manifest, null, { timeout: 30000 }).catch(() => {})
       await B.click('#sheet-close')
+      const onceCard = B.locator('.holo-card', { has: B.locator('text=One-time') })
+      await onceCard.locator('.holo-foot >> text=Opened').waitFor()
+      expect(await onceCard.locator('.cta').count()).toBe(0)
+      // the sender learns it at once: "Opened 12:34" on their own card
+      await A.waitForSelector('.msg.me .holo-card:has-text("One-time") .hstatus >> text=Opened', { timeout: 20000 })
 
       // a locked effect from the studio → the store opens at the right pack
       await A.click('.compose .holo-btn')

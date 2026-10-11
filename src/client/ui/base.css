@@ -32,7 +32,12 @@
 /* Language and theme — in the corner (ui/prefs.ts). One frosted capsule: content scrolling under it stays readable;
    every control is a 44 px touch target */
 .prefs { position: fixed; top: calc(8px + env(safe-area-inset-top)); inset-inline-end: 8px; z-index: 30; display: flex; gap: 4px;
-  padding: 3px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 94%, transparent); border: 1px solid var(--line);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  transition: transform 0.25s ease, opacity 0.25s ease; }
+/* scrolling down — the capsule steps aside (content is never read through it); scrolling up — it is back (ui/prefs.ts) */
+.prefs.tucked { transform: translateY(calc(-100% - 16px)); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .prefs { transition: none; } }
 .prefs select { font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
   border-radius: 999px; padding: 6px 10px; max-width: 46vw; }
 .prefs ~ .screen { padding-top: 64px; } /* switches do not overlap the heading */

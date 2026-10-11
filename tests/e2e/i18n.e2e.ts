@@ -91,10 +91,10 @@ describe('languages and theme', () => {
     await page.waitForSelector('[data-effect="burn"]')
     expect(await page.$eval('[data-effect="burn"] .tile-name', (b) => b.textContent)).toBe(dict('be')['effect.burn'])
     await page.click('[data-effect="burn"]')
-    expect(await page.$$eval('#fx-knobs label span', (x) => x.map((l) => l.textContent))).toEqual(['char', 'dissolve', 'flame'].map((k) => dict('be')[`knob.burn.${k}`]))
+    expect(await page.$$eval('#fx-knobs .knob-name', (x) => x.map((l) => l.textContent))).toEqual(['char', 'dissolve', 'flame'].map((k) => dict('be')[`knob.burn.${k}`]))
     // switching language inside the studio — sliders stay and get translated
     await page.selectOption('#lang-select', 'pl')
-    expect(await page.$$eval('#fx-knobs label span', (x) => x.map((l) => l.textContent))).toEqual(['char', 'dissolve', 'flame'].map((k) => dict('pl')[`knob.burn.${k}`]))
+    expect(await page.$$eval('#fx-knobs .knob-name', (x) => x.map((l) => l.textContent))).toEqual(['char', 'dissolve', 'flame'].map((k) => dict('pl')[`knob.burn.${k}`]))
     expect(await page.$$eval('#fx-knobs input[type=range]', (x) => x.length)).toBe(3)
     expect(await page.textContent('#btn-send')).toBe(dict('pl')['studio.send'])
   })

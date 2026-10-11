@@ -59,7 +59,7 @@ describe('S4 effects studio', () => {
     expect(ids).toEqual((await import('../../src/shared/effects')).EFFECT_IDS)
     // each effect has its own three sliders + a shared "Color" (request 2026-10-09)
     expect(await page.$$eval('#knobs input[type=range]', (x) => x.length)).toBe(4)
-    const labels = () => page.$$eval('#fx-knobs label', (x) => x.map((l) => l.textContent))
+    const labels = () => page.$$eval('#fx-knobs .knob-name', (x) => x.map((l) => l.textContent))
     const classic = await labels()
     const a = await still(page)
     await page.click('[data-effect="demon"]')

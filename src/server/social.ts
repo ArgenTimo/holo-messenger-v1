@@ -1,14 +1,23 @@
 // Social (docs/mobile/03-data-model.md): friends, chats (direct and groups), messages, chat media.
 // Storage is JSON files, like accounts; the interface is narrow so that moving to Postgres (docs/mobile/02) changes only
 // this file. The rules (who may write to whom) live here too; routes only translate them to HTTP (api-social.ts).
-import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, appendFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, existsSync, appendFileSync, rmSync, copyFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 
 export type FriendState = 'friends' | 'outgoing' | 'incoming' | 'blocked'
 export interface FriendEdge { state: FriendState; since: string }
 
-export interface Member { account: string; role: 'owner' | 'admin' | 'member'; joined_at: string; last_read?: string }
+export interface Member {
+  account: string; role: 'owner' | 'admin' | 'member'; joined_at: string; last_read?: string
+  /** no pushes from this chat until this time ("forever" — a far date); events still arrive: the chat stays live on screen */
+  muted_until?: string
+  /**
+   * Direct chat, this member blocked the other: their read mark as it was at that moment. The blocked person keeps
+   * seeing exactly this (ticks frozen, as in WhatsApp) — reading the old messages later must not light up ✓✓.
+   */
+  read_snapshot?: string
+}
 export interface Conversation {
   id: string
   kind: 'direct' | 'group'
@@ -34,11 +43,28 @@ export interface ChatMessage {
   client_id?: string
   /** a reply to this message of the same chat */
   reply_to?: string
+  /**
+   * Not shown to these accounts. A direct-chat message from someone who is blocked by the other side: the sender sees it
+   * as sent (one tick), the blocker never gets it — not even after unblocking (WhatsApp policy: a block is not detectable).
+   */
+  hidden_for?: string[]
+  /** forwarded: the original author's nick at forward time */
+  forwarded_from?: string
+  /** text edited by the author (within EDIT_WINDOW_MS) */
+  edited_at?: string
+  /** emoji → accounts that reacted with it (one reaction per person) */
+  reactions?: Record<string, string[]>
+  /** a holo opened by these recipients (first time); one-time holos use the server's own view record instead */
+  opened?: Record<string, string>
 }
 
 export interface Media { id: string; owner: string; kind: 'voice' | 'video_note'; container: 'webm' | 'mp4'; duration_ms: number; size: number; created_at: string; conversation_id?: string }
 
 export const LIMITS = { text: 4000, title: 64, groupMembers: 50, voiceS: 300, noteS: 60 }
+/** The fixed reaction set: short, universal, the same on every platform */
+export const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'] as const
+/** Own text can be edited for 15 minutes — like Telegram's habit, but without rewriting old history */
+export const EDIT_WINDOW_MS = 15 * 60_000
 
 /** A report (moderation, docs/mobile/09 #4): on a person or a message; the content is a snapshot taken at report time */
 export type ReportReason = 'spam' | 'abuse' | 'nudity' | 'violence' | 'other'
@@ -132,11 +158,37 @@ export class Social {
     if (this.edge(b, a)?.state !== 'blocked') this.setEdge(b, a, undefined)
     return true
   }
+  /**
+   * a blocks b. b's side stays as it was (WhatsApp policy): b still sees a among friends and can write — the messages just
+   * never reach a (hidden_for). A pending request from b disappears (a must not keep getting it). a's read mark in their
+   * direct chat freezes for b. Only a's own edge changes.
+   */
   block(a: string, b: string) {
     this.setEdge(a, b, 'blocked')
-    if (this.edge(b, a)?.state !== 'blocked') this.setEdge(b, a, undefined)
+    const theirs = this.edge(b, a)?.state
+    if (theirs && theirs !== 'friends' && theirs !== 'blocked') this.setEdge(b, a, undefined)
+    const c = this.directBetween(a, b)
+    const mine = c && this.member(c, a)
+    if (c && mine) { mine.read_snapshot = mine.last_read ?? ''; this.saveConv(c) }
   }
-  unblock(a: string, b: string) { if (this.edge(a, b)?.state === 'blocked') this.setEdge(a, b, undefined) }
+  /** Unblock: if the other side still counts them as a friend, the friendship simply resumes; otherwise nothing is left */
+  unblock(a: string, b: string) {
+    if (this.edge(a, b)?.state !== 'blocked') return
+    this.setEdge(a, b, this.edge(b, a)?.state === 'friends' ? 'friends' : undefined)
+    const c = this.directBetween(a, b)
+    const mine = c && this.member(c, a)
+    if (c && mine && mine.read_snapshot !== undefined) { delete mine.read_snapshot; this.saveConv(c) }
+  }
+  /** Friends right away (an invite link: holding someone's code is their consent) */
+  befriend(a: string, b: string): boolean {
+    if (a === b || this.blockedBetween(a, b)) return false
+    this.setEdge(a, b, 'friends'); this.setEdge(b, a, 'friends')
+    return true
+  }
+  directBetween(a: string, b: string): Conversation | undefined {
+    const id = this.direct.get(directKey(a, b))
+    return id ? this.convs.get(id) : undefined
+  }
 
   // ---------------- chats ----------------
   private convPath(id: string) { return join(this.convDir, `${id}.json`) }
@@ -164,10 +216,11 @@ export class Social {
     this.saveConv(c)
     return c
   }
-  createGroup(owner: string, title: string, others: string[]): Conversation {
+  /** title — empty: an unnamed group, each member sees the others' nicks as its name (WhatsApp habit) */
+  createGroup(owner: string, title: string | undefined, others: string[]): Conversation {
     const now = new Date().toISOString()
     const c: Conversation = {
-      id: `c_${hex()}`, kind: 'group', title, created_by: owner, created_at: now,
+      id: `c_${hex()}`, kind: 'group', ...(title ? { title } : {}), created_by: owner, created_at: now,
       members: [{ account: owner, role: 'owner', joined_at: now }, ...[...new Set(others)].filter((x) => x !== owner).map((account) => ({ account, role: 'member' as const, joined_at: now }))],
     }
     this.saveConv(c)
@@ -187,6 +240,18 @@ export class Social {
     if (was.role === 'owner' && c.members.length) c.members[0].role = 'owner'
     this.saveConv(c)
   }
+  /** Mute for a while or for good; undefined — notifications back on */
+  setMute(c: Conversation, a: string, until: string | undefined) {
+    const m = this.member(c, a)
+    if (!m) return
+    if (until) m.muted_until = until; else delete m.muted_until
+    this.saveConv(c)
+  }
+  muted(c: Conversation, a: string, now = Date.now()) {
+    const u = this.member(c, a)?.muted_until
+    return !!u && Date.parse(u) > now
+  }
+
   markRead(c: Conversation, a: string, messageId: string) {
     const m = this.member(c, a)
     if (!m || (m.last_read && m.last_read >= messageId)) return
@@ -207,7 +272,11 @@ export class Social {
         if (!line) continue
         try {
           const x = JSON.parse(line)
-          if (x.deleted) { const m = byId.get(x.deleted); if (m) m.deleted_at = x.at } else { byId.set(x.id, x); list.push(x) }
+          if (x.deleted) { const m = byId.get(x.deleted); if (m) m.deleted_at = x.at }
+          else if (x.edited) { const m = byId.get(x.edited); if (m) { m.body = x.body; m.edited_at = x.at } }
+          else if (x.react) { const m = byId.get(x.react); if (m) applyReaction(m, x.by, x.emoji) }
+          else if (x.opened) { const m = byId.get(x.opened); if (m) (m.opened ??= {})[x.by] ??= x.at }
+          else { byId.set(x.id, x); list.push(x) }
         } catch { /* a truncated line after a crash */ }
       }
     }
@@ -224,7 +293,7 @@ export class Social {
     this.lastId = id
     return id
   }
-  post(c: Conversation, author: string, m: Pick<ChatMessage, 'kind' | 'body' | 'media_id' | 'holo_id' | 'client_id' | 'reply_to'>): { message: ChatMessage; repeated: boolean } {
+  post(c: Conversation, author: string, m: Pick<ChatMessage, 'kind' | 'body' | 'media_id' | 'holo_id' | 'client_id' | 'reply_to' | 'hidden_for' | 'forwarded_from'>): { message: ChatMessage; repeated: boolean } {
     const list = this.messages(c.id)
     if (m.client_id) {
       const same = list.find((x) => x.author === author && x.client_id === m.client_id)
@@ -233,12 +302,43 @@ export class Social {
     const message: ChatMessage = { id: this.nextId(), conversation_id: c.id, author, created_at: new Date().toISOString(), ...strip(m), kind: m.kind }
     appendFileSync(this.msgPath(c.id), JSON.stringify(message) + '\n')
     list.push(message)
-    c.last_message_at = message.created_at
+    // a message hidden from someone does not move the chat up — the chat list must not betray it either
+    if (!message.hidden_for?.length) c.last_message_at = message.created_at
     this.markRead(c, author, message.id) // your own message counts as read
     this.saveConv(c)
     return { message, repeated: false }
   }
   message(c: Conversation, id: string) { return this.messages(c.id).find((m) => m.id === id) }
+  /** A message as this account sees it: hidden ones do not exist for it */
+  visibleMessage(c: Conversation, id: string, viewer: string) {
+    const m = this.message(c, id)
+    return m && visible(m, viewer) ? m : undefined
+  }
+  /** The last message this account can see (chat list preview and order) */
+  lastVisible(c: Conversation, viewer: string): ChatMessage | undefined {
+    const list = this.messages(c.id)
+    for (let i = list.length - 1; i >= 0; i--) if (visible(list[i], viewer)) return list[i]
+    return undefined
+  }
+  /** Own text, not deleted, within the edit window */
+  edit(c: Conversation, m: ChatMessage, body: string) {
+    m.body = body
+    m.edited_at = new Date().toISOString()
+    appendFileSync(this.msgPath(c.id), JSON.stringify({ edited: m.id, body, at: m.edited_at }) + '\n')
+  }
+  /** One reaction per person: a new emoji replaces the old one; null removes it */
+  react(c: Conversation, m: ChatMessage, by: string, emoji: string | null) {
+    applyReaction(m, by, emoji)
+    appendFileSync(this.msgPath(c.id), JSON.stringify({ react: m.id, by, emoji, at: new Date().toISOString() }) + '\n')
+  }
+  /** First open of a holo by a recipient (later opens change nothing) */
+  markOpened(c: Conversation, m: ChatMessage, by: string): boolean {
+    if (m.opened?.[by]) return false
+    const at = new Date().toISOString()
+    ;(m.opened ??= {})[by] = at
+    appendFileSync(this.msgPath(c.id), JSON.stringify({ opened: m.id, by, at }) + '\n')
+    return true
+  }
   /** Delete for everyone: a mark in the feed, media removed physically */
   remove(c: Conversation, m: ChatMessage) {
     if (m.deleted_at) return
@@ -301,16 +401,16 @@ export class Social {
     writeJson(this.reportsPath(), list)
     return r
   }
-  /** A page of the feed going back: before `before` (exclusive), the last `limit` — ascending */
-  page(cid: string, before: string | undefined, limit: number): ChatMessage[] {
-    const list = this.messages(cid)
+  /** A page of the feed going back: before `before` (exclusive), the last `limit` — ascending; only what `viewer` may see */
+  page(cid: string, before: string | undefined, limit: number, viewer?: string): ChatMessage[] {
+    const list = viewer ? this.messages(cid).filter((m) => visible(m, viewer)) : this.messages(cid)
     const end = before ? list.findIndex((m) => m.id >= before) : -1
     const upto = end < 0 ? list.length : end
     return list.slice(Math.max(0, upto - limit), upto)
   }
   unread(c: Conversation, a: string): number {
     const last = this.member(c, a)?.last_read ?? ''
-    return this.messages(c.id).filter((m) => m.id > last && m.author !== a && !m.deleted_at).length
+    return this.messages(c.id).filter((m) => m.id > last && m.author !== a && !m.deleted_at && visible(m, a)).length
   }
 
   // ---------------- media ----------------
@@ -323,12 +423,28 @@ export class Social {
     return media
   }
   media(id: string): Media | undefined { return MEDIA_RE.test(id) ? readJson<Media | undefined>(this.mediaMeta(id), undefined) : undefined }
+  /** Forwarding: a copy of the file owned by the forwarder (each chat owns its media; deleting one leaves the other) */
+  copyMedia(m: Media, owner: string): Media {
+    const media: Media = { ...m, id: `md_${hex()}`, owner, created_at: new Date().toISOString() }
+    delete media.conversation_id
+    copyFileSync(this.mediaPath(m.id), this.mediaPath(media.id))
+    writeJson(this.mediaMeta(media.id), media)
+    return media
+  }
   /** Media is attached to one chat — from then on only its members see it */
   attachMedia(m: Media, cid: string) { writeJson(this.mediaMeta(m.id), { ...m, conversation_id: cid }) }
   removeMedia(id: string) { rmSync(this.mediaPath(id), { force: true }); rmSync(this.mediaMeta(id), { force: true }) }
 }
 
 const directKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`)
+/** Hidden messages do not exist for the accounts they are hidden from */
+export const visible = (m: ChatMessage, viewer: string) => !m.hidden_for?.includes(viewer)
+function applyReaction(m: ChatMessage, by: string, emoji: string | null) {
+  const r = m.reactions ?? {}
+  for (const k of Object.keys(r)) { r[k] = r[k].filter((x) => x !== by); if (!r[k].length) delete r[k] }
+  if (emoji) (r[emoji] ??= []).push(by)
+  m.reactions = r
+}
 function strip<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
 }

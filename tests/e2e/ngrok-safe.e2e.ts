@@ -47,7 +47,8 @@ describe('pages do not depend on the ngrok cookie', () => {
         await page.waitForFunction(() => document.body.dataset.state === 'recorded')
         await page.click('#btn-next')
         await page.click('#btn-send')
-        await page.waitForSelector('#qr:not([hidden])')
+        await page.waitForSelector('#link-box:not([hidden])')
+        // the QR loads right away (through fetch, with the header) even though it is folded behind "Show QR code"
         await page.waitForFunction(() => (document.getElementById('qr') as HTMLImageElement).naturalWidth > 0, null, { timeout: 60000 })
       }
       expect(bad, 'requests without the header (ngrok would replace them with its warning page)').toEqual([])

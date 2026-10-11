@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, statSync, existsSync, readFileSync, renameSync } fro
 import { join, resolve } from 'node:path'
 import type { Accounts, Account } from './accounts'
 import type { Store, MessageRecord } from './store'
-import { Social, LIMITS, REPORT_REASONS, type ChatMessage, type Conversation, type ReportReason } from './social'
+import { Social, LIMITS, REPORT_REASONS, REACTIONS, EDIT_WINDOW_MS, visible, type ChatMessage, type Conversation, type ReportReason } from './social'
 import type { EventBus } from './events'
 import { bearer } from './api-v2'
 import { RateLimiter, clientAddress, isPrivateAddress, limitKey } from './limits'
@@ -78,16 +78,33 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     }
     return durations.get(r.id) || undefined
   }
-  const holoView = (id: string, viewer?: string) => {
+  /**
+   * Who opened the author's holo in this chat — for the author only ("Opened 08:31", "Opened by 2 of 3"). A one-time holo
+   * counts the server's own view record (per recipient); a normal one — the recipients' open receipts.
+   */
+  const openedFor = (r: MessageRecord, m: ChatMessage | undefined) => {
+    const c = m ? social.conversation(m.conversation_id) : undefined
+    if (!m || !c) return undefined
+    const recipients = c.members.map((x) => x.account).filter((x) => x !== r.author_account && visible(m, x))
+    const times = r.lifetime === 'once' && r.audience
+      ? Object.entries(r.viewers ?? {}).filter(([acc]) => r.audience!.includes(acc))
+      : Object.entries(m.opened ?? {}).filter(([acc]) => acc !== r.author_account)
+    const last = times.map(([, t]) => t).sort().pop()
+    return { count: times.length, of: recipients.length, ...(last ? { at: last } : {}), by: times.map(([acc]) => nickOf(acc)).filter(Boolean) }
+  }
+  const holoView = (id: string, viewer?: string, m?: ChatMessage) => {
     const r: MessageRecord | undefined = store.read(id)
     if (!r) return { id, status: 'expired' }
     // a one-time message in a chat can't be opened by link — so no link is handed out; the app needs the token to open the viewer
     const link = r.lifetime === 'once' && r.audience ? {} : { url: d.publicUrl(r.token) }
+    const mine = !!viewer && viewer === r.author_account
     return {
       id, token: r.token, ...link, status: r.deleted_at ? 'expired' : r.status, progress: r.progress,
       lifetime: r.lifetime, once: r.lifetime === 'once', mode: r.mode, effect: r.effect.id,
       ...(holoDuration(r) ? { duration_ms: holoDuration(r), ...(r.lifetime === 'once' ? {} : { poster: `/api/v2/holo/${r.id}/poster.jpg` }) } : {}),
       ...(viewer && r.viewers?.[viewer] ? { viewed_at: r.viewers[viewer] } : {}),
+      ...(viewer && m?.opened?.[viewer] ? { opened_at: m.opened[viewer] } : {}),
+      ...(mine ? { opened: openedFor(r, m) } : {}),
     }
   }
   const messageView = (m: ChatMessage, viewer?: string) => {
@@ -98,10 +115,16 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       ...base,
       ...(m.body !== undefined ? { body: m.body } : {}),
       ...(media ? { media: { id: media.id, duration_ms: media.duration_ms, url: `/api/v2/media/${media.id}` } } : {}),
-      ...(m.holo_id ? { holo: holoView(m.holo_id, viewer) } : {}),
+      ...(m.holo_id ? { holo: holoView(m.holo_id, viewer, m) } : {}),
       ...(m.reply_to ? { reply_to: replyView(m.conversation_id, m.reply_to) } : {}),
+      ...(m.edited_at ? { edited_at: m.edited_at } : {}),
+      ...(m.forwarded_from ? { forwarded_from: m.forwarded_from } : {}),
+      ...(m.reactions && Object.keys(m.reactions).length ? { reactions: reactionsView(m) } : {}),
     }
   }
+  /** Reactions: in the fixed order, with who reacted (nicks; the client marks its own) */
+  const reactionsView = (m: ChatMessage) => REACTIONS.filter((e) => m.reactions?.[e]?.length)
+    .map((emoji) => ({ emoji, count: m.reactions![emoji].length, nicks: m.reactions![emoji].map(nickOf).filter(Boolean) as string[] }))
   /** The quoted message inside a reply: who and a short excerpt (a deleted one stays "deleted") */
   function replyView(cid: string, id: string) {
     const c = social.conversation(cid)
@@ -110,30 +133,56 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (q.deleted_at) return { id, author: nickOf(q.author), kind: q.kind, deleted: true }
     return { id, author: nickOf(q.author), kind: q.kind, ...(q.body ? { body: q.body.length > 140 ? `${q.body.slice(0, 140)}…` : q.body } : {}) }
   }
+  /**
+   * An unnamed group is called by its members — "You, @max, @kate" (WhatsApp): different for each member, never your own
+   * nick, and never the same as the one-to-one chat with that person (hence "You" first)
+   */
+  const autoTitle = (c: Conversation, viewer: string) => {
+    const others = c.members.filter((m) => m.account !== viewer).map((m) => nickOf(m.account)).filter(Boolean).map((n) => `@${n}`)
+    if (!others.length) return 'Only you'
+    return others.length <= 3 ? ['You', ...others].join(', ') : `You, ${others.slice(0, 2).join(', ')} +${others.length - 2}`
+  }
+  /**
+   * Others' read marks — for ✓✓ on own messages. Only from those who may still reach the viewer (as the read event).
+   * Someone who blocked the viewer: their mark as it was at the moment of the block (frozen, nothing to notice).
+   */
+  const readMarkFor = (c: Conversation, m: Conversation['members'][number], viewer: string) => {
+    if (m.account === viewer) return undefined
+    if (reach(c, m.account) === 'deliver') return m.last_read || undefined
+    return c.kind === 'direct' && social.edge(m.account, viewer)?.state === 'blocked' ? m.read_snapshot || undefined : undefined
+  }
   const convView = (c: Conversation, viewer: string) => {
-    const list = social.messages(c.id)
-    const last = list[list.length - 1]
+    const last = social.lastVisible(c, viewer)
     return {
       id: c.id, kind: c.kind, created_at: c.created_at,
-      ...(c.kind === 'group' ? { title: c.title } : { peer: nickOf(c.members.find((m) => m.account !== viewer)?.account ?? viewer) }),
-      // others' read marks — for ✓✓ on own messages; only from those who may still reach the viewer (as the read event)
-      members: c.members.map((m) => ({ nick: nickOf(m.account), role: m.role, ...(m.account !== viewer && m.last_read && mayReach(c, m.account) ? { last_read: m.last_read } : {}) })),
+      ...(c.kind === 'group' ? { title: c.title ?? autoTitle(c, viewer), named: !!c.title } : { peer: nickOf(c.members.find((m) => m.account !== viewer)?.account ?? viewer) }),
+      members: c.members.map((m) => { const lr = readMarkFor(c, m, viewer); return { nick: nickOf(m.account), role: m.role, ...(lr ? { last_read: lr } : {}) } }),
       last_message: last ? messageView(last, viewer) : null,
       unread: social.unread(c, viewer),
       last_read: social.member(c, viewer)?.last_read ?? null,
+      muted_until: social.muted(c, viewer) ? social.member(c, viewer)!.muted_until : null,
     }
   }
   const memberIds = (c: Conversation) => c.members.map((m) => m.account)
+  /** Who gets events about this message: the members it is not hidden from */
+  const audienceOf = (c: Conversation, m: ChatMessage) => memberIds(c).filter((x) => visible(m, x))
   /**
-   * May a reach the others in this chat (messages, typing, read receipts)? In a one-to-one chat — only while they are
-   * friends: an unfriended or blocked person keeps the chat history but sends nothing into it, not even signals.
-   * The same rule for every route that delivers something to the other side.
+   * Can a reach the other side of this chat — messages, typing, read receipts, reactions? One rule for every route.
+   *   deliver — yes (groups always; a direct chat while both are friends);
+   *   shadow  — a direct chat where the OTHER side blocked a: a notices nothing (friends list, sending, one tick), but
+   *             nothing reaches the other side — messages are stored hidden from them, signals are dropped (WhatsApp);
+   *   none    — a direct chat a can no longer write to (unfriended, or a blocked them): an honest "not friends".
    */
-  const mayReach = (c: Conversation, a: string) => {
-    if (c.kind !== 'direct') return true
+  const reach = (c: Conversation, a: string): 'deliver' | 'shadow' | 'none' => {
+    if (c.kind !== 'direct') return 'deliver'
     const other = c.members.find((m) => m.account !== a)?.account
-    return !!other && social.areFriends(a, other)
+    if (!other || social.edge(a, other)?.state !== 'friends') return 'none'
+    const theirs = social.edge(other, a)?.state
+    return theirs === 'friends' ? 'deliver' : theirs === 'blocked' ? 'shadow' : 'none'
   }
+  const mayReach = (c: Conversation, a: string) => reach(c, a) === 'deliver'
+  /** In a direct chat — the other member */
+  const otherOf = (c: Conversation, a: string) => c.members.find((m) => m.account !== a)?.account
   const convOf = (req: express.Request, res: express.Response, a: Account): Conversation | undefined => {
     const c = social.conversation(String(req.params.id))
     if (!c || !social.member(c, a.id)) { err(res, 404, 'not_found', 'chat not found'); return undefined }
@@ -175,9 +224,34 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   app.post('/api/v2/friends', json, (req, res) => {
     const a = meWithNick(req, res)
     if (!a) return
+    // an invite link (someone's referral code). The code is permanent and often posted publicly (a bio, a channel),
+    // so holding it is consent to ASK, not to be added: friends right away only for the account created from that very
+    // invitation (a real invite); anyone else sends a request — even to "invite only" people — which they may decline
+    if (typeof req.body?.code === 'string') {
+      const t = accounts.byReferralCode(req.body.code.trim())
+      if (!t?.nick || t.banned_at || social.blockedBetween(a.id, t.id)) return err(res, 404, 'not_found', 'not found')
+      if (t.id === a.id) return err(res, 422, 'self', 'that is you')
+      if (social.areFriends(a.id, t.id)) return void res.json({ nick: t.nick, state: 'friends' })
+      if (!friendLimit.take(a.id).ok) return err(res, 429, 'rate_limited', 'too many requests')
+      if (a.referred_by === t.id) {
+        social.befriend(a.id, t.id)
+        events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick] })
+        return void res.json({ nick: t.nick, state: 'friends' })
+      }
+      const r = social.request(a.id, t.id)
+      if (r === 'blocked') return err(res, 404, 'not_found', 'not found')
+      if (r === 'friends') events.emit([a.id, t.id], 'friend.accepted', { nicks: [a.nick, t.nick] })
+      else {
+        events.emit([t.id], 'friend.request', { nick: a.nick })
+        notify([t.id], (lang) => ({ title: a.nick!, body: tr(lang, 'push.friend'), data: { type: 'friend.request', nick: a.nick! } }))
+      }
+      return void res.status(r === 'friends' ? 200 : 201).json({ nick: t.nick, state: r === 'self' ? 'friends' : r })
+    }
     const t = target(a, req.body?.nick)
     if (!t) return err(res, 404, 'not_found', 'not found')
     if (t.id === a.id) return err(res, 422, 'self', 'that is you')
+    // "only by invite link": a request by nick is refused — unless they asked first (then it is just an accept)
+    if (t.add_policy === 'invite' && social.edge(a.id, t.id)?.state !== 'incoming' && !social.areFriends(a.id, t.id)) return err(res, 403, 'invite_only', 'accepts friends only by invite link')
     if (social.edge(a.id, t.id)?.state === undefined && !friendLimit.take(a.id).ok) return err(res, 429, 'rate_limited', 'too many requests')
     const r = social.request(a.id, t.id)
     if (r === 'blocked') return err(res, 404, 'not_found', 'not found')
@@ -224,7 +298,8 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (!a) return
     const t = accounts.byNick(String(req.params.nick))
     if (t) social.unblock(a.id, t.id)
-    res.json({ ok: true })
+    events.emit([a.id], 'friend.removed', { nicks: [a.nick, t?.nick ?? null] }) // own lists refresh (the friendship may resume)
+    res.json({ ok: true, state: t && social.areFriends(a.id, t.id) ? 'friends' : 'none' })
   })
 
   // ---------------- chats ----------------
@@ -233,14 +308,16 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (!a) return
     const b = req.body ?? {}
     if (b.kind === 'direct') {
-      const t = target(a, b.nick)
-      if (!t || t.id === a.id) return err(res, 404, 'not_found', 'not found')
-      if (!social.areFriends(a.id, t.id)) return err(res, 403, 'not_friends', 'you can only write to friends')
+      const t = typeof b.nick === 'string' ? accounts.byNick(b.nick.trim()) : undefined
+      if (!t?.nick || t.banned_at || t.id === a.id) return err(res, 404, 'not_found', 'not found')
+      // a friend in YOUR list opens the chat even if they blocked you (nothing to notice); otherwise a block hides them
+      if (!social.areFriends(a.id, t.id)) return social.blockedBetween(a.id, t.id) ? err(res, 404, 'not_found', 'not found') : err(res, 403, 'not_friends', 'you can only write to friends')
       return void res.json(convView(social.directWith(a.id, t.id), a.id))
     }
     if (b.kind === 'group') {
+      // the title may be empty: an unnamed group shows the others' nicks to each member
       const title = typeof b.title === 'string' ? cleanText(b.title) : ''
-      if (!title || title.length > LIMITS.title) return err(res, 422, 'invalid', `title: 1–${LIMITS.title} characters`)
+      if (title.length > LIMITS.title) return err(res, 422, 'invalid', `title: up to ${LIMITS.title} characters`)
       const nicks = Array.isArray(b.nicks) ? b.nicks : []
       if (nicks.length + 1 > LIMITS.groupMembers) return err(res, 422, 'too_many', `a group holds at most ${LIMITS.groupMembers}`)
       const others: string[] = []
@@ -249,7 +326,8 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
         if (!t || !social.areFriends(a.id, t.id)) return err(res, 403, 'not_friends', `only friends can join a group: ${String(n).slice(0, 20)}`)
         others.push(t.id)
       }
-      const c = social.createGroup(a.id, title, others)
+      if (!others.length) return err(res, 422, 'invalid', 'a group needs at least one more person')
+      const c = social.createGroup(a.id, title || undefined, others)
       events.emit(memberIds(c), 'conversation.updated', { conversation_id: c.id })
       return void res.status(201).json(convView(c, a.id))
     }
@@ -259,8 +337,9 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
   app.get('/api/v2/conversations', (req, res) => {
     const a = me(req, res)
     if (!a) return
-    const list = social.conversationsOf(a.id)
-      .sort((x, y) => (y.last_message_at ?? y.created_at).localeCompare(x.last_message_at ?? x.created_at))
+    // order by the last message the viewer can see: a hidden one must not move a chat up
+    const at = (c: Conversation) => social.lastVisible(c, a.id)?.created_at ?? c.created_at
+    const list = social.conversationsOf(a.id).sort((x, y) => at(y).localeCompare(at(x)))
     res.json({ conversations: list.map((c) => convView(c, a.id)) })
   })
 
@@ -318,15 +397,18 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (!c) return
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50))
     const before = typeof req.query.before === 'string' ? req.query.before : undefined
-    res.json({ messages: social.page(c.id, before, limit).map((m) => messageView(m, a!.id)) })
+    res.json({ messages: social.page(c.id, before, limit, a!.id).map((m) => messageView(m, a!.id)) })
   })
 
   app.post('/api/v2/conversations/:id/messages', json, (req, res) => {
     const a = me(req, res)
     const c = a && convOf(req, res, a)
     if (!c) return
-    const others = c.members.filter((m) => m.account !== a!.id).map((m) => m.account)
-    if (!mayReach(c, a!.id)) return err(res, 403, 'not_friends', 'you can only write to friends')
+    const way = reach(c, a!.id)
+    if (way === 'none') return err(res, 403, 'not_friends', 'you can only write to friends')
+    // shadow: blocked by the other side — stored, shown to the sender as sent, hidden from the one who blocked
+    const hidden_for = way === 'shadow' ? [otherOf(c, a!.id)!] : undefined
+    const others = c.members.filter((m) => m.account !== a!.id && !hidden_for?.includes(m.account)).map((m) => m.account)
     const key = req.get('idempotency-key')
     if (key !== undefined && !/^[\w.-]{1,64}$/.test(key)) return err(res, 422, 'invalid', 'Idempotency-Key: up to 64 characters [A-Za-z0-9_.-]')
     if (key) {
@@ -334,16 +416,38 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       if (same) return void res.json(messageView(same, a!.id)) // a repeat returns the same message, not counted against the limit
     }
     const b = req.body ?? {}
-    // a reply: to a message of this same chat (any kind, not deleted)
+    // a reply: to a message of this same chat (any kind, not deleted, one you can see)
     let reply_to: string | undefined
     if (b.reply_to !== undefined) {
-      const q = typeof b.reply_to === 'string' ? social.message(c, b.reply_to) : undefined
+      const q = typeof b.reply_to === 'string' ? social.visibleMessage(c, b.reply_to, a!.id) : undefined
       if (!q || q.deleted_at) return err(res, 422, 'invalid', 'reply_to: a message of this chat')
       reply_to = q.id
     }
-    let draft: Pick<ChatMessage, 'kind' | 'body' | 'media_id' | 'holo_id'>
+    let draft: Pick<ChatMessage, 'kind' | 'body' | 'media_id' | 'holo_id' | 'forwarded_from'>
     let attach: (() => void) | undefined
-    if (b.kind === 'text') {
+    // forwarding: a copy of a message you can see in another chat of yours. Text — with "forwarded from"; voice and video
+    // notes — a copy of the file (each chat owns its media); a holo — only your own (the hologram is you)
+    if (b.forward !== undefined) {
+      const src = b.forward && typeof b.forward.conversation_id === 'string' ? social.conversation(b.forward.conversation_id) : undefined
+      const m = src && social.member(src, a!.id) && typeof b.forward.message_id === 'string' ? social.visibleMessage(src, b.forward.message_id, a!.id) : undefined
+      if (!m || m.deleted_at) return err(res, 404, 'not_found', 'message to forward not found')
+      const from = m.author === a!.id ? undefined : (m.forwarded_from ?? nickOf(m.author) ?? undefined)
+      if (m.kind === 'text') draft = { kind: 'text', body: m.body!, ...(from ? { forwarded_from: from } : {}) }
+      else if (m.kind === 'voice' || m.kind === 'video_note') {
+        const media = m.media_id ? social.media(m.media_id) : undefined
+        if (!media) return err(res, 404, 'not_found', 'media is gone')
+        const copy = social.copyMedia(media, a!.id)
+        draft = { kind: m.kind, media_id: copy.id, ...(from ? { forwarded_from: from } : {}) }
+        attach = () => social.attachMedia(copy, c.id)
+      } else {
+        const r = m.holo_id ? store.read(m.holo_id) : undefined
+        if (!r || r.author_account !== a!.id) return err(res, 403, 'forward_holo', 'only your own holograms can be forwarded')
+        if (r.lifetime === 'once' || r.deleted_at) return err(res, 409, 'used', 'a one-time hologram cannot be forwarded')
+        draft = { kind: 'holo', holo_id: r.id }
+        const chats = [...new Set([...(r.chats ?? []), c.id])]
+        attach = () => store.update(r.id, { chats })
+      }
+    } else if (b.kind === 'text') {
       const body = typeof b.body === 'string' ? cleanText(b.body) : ''
       if (!body || body.length > LIMITS.text) return err(res, 422, 'invalid', `text: 1–${LIMITS.text} characters`)
       draft = { kind: 'text', body }
@@ -365,11 +469,11 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     const lim = msgLimit.take(a!.id)
     if (!lim.ok) return void res.status(429).set('Retry-After', String(lim.retryAfterS)).json({ error: 'too many messages', code: 'rate_limited', retry_after_s: lim.retryAfterS })
     attach?.()
-    const { message } = social.post(c, a!.id, { ...draft, ...(key ? { client_id: key } : {}), ...(reply_to ? { reply_to } : {}) })
-    events.emit(memberIds(c), 'message.new', { conversation_id: c.id, message: messageView(message) })
+    const { message } = social.post(c, a!.id, { ...draft, ...(key ? { client_id: key } : {}), ...(reply_to ? { reply_to } : {}), ...(hidden_for ? { hidden_for } : {}) })
+    events.emit(audienceOf(c, message), 'message.new', { conversation_id: c.id, message: messageView(message) })
     // a holo still processing is announced when it is ready (holoFinished) — otherwise the push opens "processing…"
     const holoPending = message.holo_id && store.read(message.holo_id)?.status !== 'ready'
-    if (!holoPending) notify(others, pushFor(c, a!, message.kind))
+    if (!holoPending) notify(others.filter((x) => !social.muted(c, x)), pushFor(c, a!, message.kind))
     res.status(201).json(messageView(message, a!.id))
   })
 
@@ -380,15 +484,78 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     const m = social.message(c, String(req.params.mid))
     if (!m || m.author !== a!.id) return err(res, 404, 'not_found', 'no message of yours with this id')
     social.remove(c, m)
-    events.emit(memberIds(c), 'message.deleted', { conversation_id: c.id, message_id: m.id })
+    events.emit(audienceOf(c, m), 'message.deleted', { conversation_id: c.id, message_id: m.id })
     res.json({ ok: true })
+  })
+
+  // edit own text within 15 minutes ("edited" is shown); the others get the new text as an event
+  app.patch('/api/v2/conversations/:id/messages/:mid', json, (req, res) => {
+    const a = me(req, res)
+    const c = a && convOf(req, res, a)
+    if (!c) return
+    const m = social.message(c, String(req.params.mid))
+    if (!m || m.author !== a!.id || m.deleted_at) return err(res, 404, 'not_found', 'no message of yours with this id')
+    if (m.kind !== 'text') return err(res, 422, 'invalid', 'only text can be edited')
+    if (Date.now() - Date.parse(m.created_at) > EDIT_WINDOW_MS) return err(res, 409, 'too_late', 'a message can be edited for 15 minutes')
+    const way = reach(c, a!.id)
+    if (way === 'none') return err(res, 403, 'not_friends', 'you can only write to friends')
+    const body = typeof req.body?.body === 'string' ? cleanText(req.body.body) : ''
+    if (!body || body.length > LIMITS.text) return err(res, 422, 'invalid', `text: 1–${LIMITS.text} characters`)
+    // blocked by the other side and they can see this (older) message: nothing must change on their side — the sender
+    // gets their own view back, nothing is stored
+    if (way === 'shadow' && visible(m, otherOf(c, a!.id)!)) return void res.json({ ...messageView(m, a!.id), body, edited_at: new Date().toISOString() })
+    if (body !== m.body) {
+      social.edit(c, m, body)
+      events.emit(audienceOf(c, m), 'message.edited', { conversation_id: c.id, message: messageView(m) })
+    }
+    res.json(messageView(m, a!.id))
+  })
+
+  // reactions: one per person per message, from a fixed set; POST sets (replaces), DELETE removes
+  const reactionRoute = (set: boolean) => (req: express.Request, res: express.Response) => {
+    const a = me(req, res)
+    const c = a && convOf(req, res, a)
+    if (!c) return
+    const m = social.visibleMessage(c, String(req.params.mid), a!.id)
+    if (!m || m.deleted_at) return err(res, 404, 'not_found', 'message not found')
+    const emoji = set ? req.body?.emoji : null
+    if (set && !(REACTIONS as readonly string[]).includes(emoji)) return err(res, 422, 'invalid', `emoji: ${REACTIONS.join(' ')}`)
+    const way = reach(c, a!.id)
+    if (way === 'none') return err(res, 403, 'not_friends', 'you can only write to friends')
+    // shadow and the other side can see the message: the sender sees their reaction, nothing is stored or sent
+    if (way === 'shadow' && visible(m, otherOf(c, a!.id)!)) {
+      const echo: ChatMessage = { ...m, reactions: Object.fromEntries(Object.entries(m.reactions ?? {}).map(([k, v]) => [k, v.filter((x) => x !== a!.id)])) }
+      if (emoji) (echo.reactions![emoji] ??= []).push(a!.id)
+      return void res.json({ reactions: reactionsView(echo) })
+    }
+    social.react(c, m, a!.id, emoji)
+    const reactions = reactionsView(m)
+    events.emit(audienceOf(c, m), 'message.reaction', { conversation_id: c.id, message_id: m.id, reactions })
+    res.json({ reactions })
+  }
+  app.post('/api/v2/conversations/:id/messages/:mid/reactions', json, reactionRoute(true))
+  app.delete('/api/v2/conversations/:id/messages/:mid/reactions', reactionRoute(false))
+
+  // "opened": a recipient opened a holo (first time). The author's card shows "Opened 08:31" / "Opened by 2 of 3". One-time
+  // holos are counted by the server's own view record — the receipt only wakes the author's screen
+  app.post('/api/v2/conversations/:id/messages/:mid/opened', (req, res) => {
+    const a = me(req, res)
+    const c = a && convOf(req, res, a)
+    if (!c) return
+    const m = social.visibleMessage(c, String(req.params.mid), a!.id)
+    if (!m || m.deleted_at || m.kind !== 'holo') return err(res, 404, 'not_found', 'hologram not found')
+    if (m.author === a!.id || !mayReach(c, a!.id)) return void res.status(204).end() // own, or the author is out of reach — nothing to say
+    const r = m.holo_id ? store.read(m.holo_id) : undefined
+    const fresh = r && !(r.lifetime === 'once' && r.audience) ? social.markOpened(c, m, a!.id) : true
+    if (fresh) events.emit([m.author], 'holo.opened', { conversation_id: c.id, message_id: m.id })
+    res.status(204).end()
   })
 
   app.post('/api/v2/conversations/:id/read', json, (req, res) => {
     const a = me(req, res)
     const c = a && convOf(req, res, a)
     if (!c) return
-    const m = typeof req.body?.message_id === 'string' ? social.message(c, req.body.message_id) : undefined
+    const m = typeof req.body?.message_id === 'string' ? social.visibleMessage(c, req.body.message_id, a!.id) : undefined
     if (!m) return err(res, 422, 'invalid', 'message_id: a message in this chat')
     social.markRead(c, a!.id, m.id)
     // own other devices always learn it; the other side — only if a may still reach them
@@ -508,13 +675,29 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     res.status(204).end()
   })
 
+  // ---------------- mute: no pushes from this chat (for a while or for good) ----------------
+  const MUTE_FOR: Record<string, number> = { '1h': 3600_000, '8h': 8 * 3600_000, '1w': 7 * 86400_000 }
+  app.put('/api/v2/conversations/:id/mute', json, (req, res) => {
+    const a = me(req, res)
+    const c = a && convOf(req, res, a)
+    if (!c) return
+    const f = req.body?.for
+    if (f !== 'off' && f !== 'forever' && !(typeof f === 'string' && Object.hasOwn(MUTE_FOR, f))) return err(res, 422, 'invalid', 'for: 1h | 8h | 1w | forever | off')
+    const until = f === 'off' ? undefined : f === 'forever' ? '9999-12-31T00:00:00.000Z' : new Date(Date.now() + MUTE_FOR[f]).toISOString()
+    social.setMute(c, a!.id, until)
+    events.emit([a!.id], 'conversation.updated', { conversation_id: c.id }) // own other devices
+    res.json({ muted_until: until ?? null })
+  })
+
   // ---------------- typing ----------------
   const typingAt = new Map<string, number>()
   app.post('/api/v2/conversations/:id/typing', (req, res) => {
     const a = me(req, res)
     const c = a && convOf(req, res, a)
     if (!c) return
-    if (!mayReach(c, a!.id)) return err(res, 403, 'not_friends', 'you can only write to friends')
+    const way = reach(c, a!.id)
+    if (way === 'none') return err(res, 403, 'not_friends', 'you can only write to friends')
+    if (way === 'shadow') return void res.status(204).end() // blocked by the other side: accepted, never delivered
     // at most once per 2 s per person and chat: the app may call it on every key press
     const key = `${a!.id}|${c.id}`, now = Date.now()
     if (now - (typingAt.get(key) ?? 0) >= 2000) {
@@ -572,7 +755,7 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
     if (typeof b.message_id === 'string') {
       // a message report only from your own chat: other feeds are invisible, so there is nothing to report
       const c = typeof b.conversation_id === 'string' ? social.conversation(b.conversation_id) : undefined
-      message = c && social.member(c, a.id) ? social.message(c, b.message_id) : undefined
+      message = c && social.member(c, a.id) ? social.visibleMessage(c, b.message_id, a.id) : undefined
       if (!message) return err(res, 404, 'not_found', 'message not found')
       target = message.author
       conversation_id = c!.id
@@ -623,9 +806,12 @@ export function registerSocial(app: express.Express, d: SocialDeps) {
       for (const cid of r?.chats ?? []) {
         const c = social.conversation(cid)
         if (!c) continue
-        events.emit(memberIds(c), status === 'ready' ? 'holo.ready' : 'holo.failed', { conversation_id: c.id, holo_id: id })
+        // only those who see a message with this holo (one hidden by a block must not announce itself)
+        const msgs = social.messages(c.id).filter((m) => m.holo_id === id && !m.deleted_at)
+        const who = memberIds(c).filter((x) => msgs.some((m) => visible(m, x)))
+        events.emit(who, status === 'ready' ? 'holo.ready' : 'holo.failed', { conversation_id: c.id, holo_id: id })
         const author = r?.author_account ? accounts.read(r.author_account) : undefined
-        if (status === 'ready' && author) notify(memberIds(c).filter((x) => x !== author.id), pushFor(c, author, 'holo'))
+        if (status === 'ready' && author) notify(who.filter((x) => x !== author.id && !social.muted(c, x)), pushFor(c, author, 'holo'))
       }
     },
   }

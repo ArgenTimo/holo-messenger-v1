@@ -63,6 +63,19 @@ export function mountPrefs(container: HTMLElement) {
   }
   onLang(sync)
   container.append(ecosystem(), pill, btn)
+  tuckOnScroll(container)
+}
+
+/** Scrolling down past the top — the capsule steps aside so it never sits on top of text; scrolling up brings it back */
+function tuckOnScroll(el: HTMLElement) {
+  let last = scrollY
+  addEventListener('scroll', () => {
+    const y = scrollY
+    if (Math.abs(y - last) < 6) return
+    const tuck = y > last && y > 48 && !el.querySelector('.eco-menu:not([hidden])')
+    el.classList.toggle('tucked', tuck)
+    last = y
+  }, { passive: true })
 }
 
 /** "HOLO" button: the other products of the HOLO platform (shared/ecosystem.ts); addresses — from the server */

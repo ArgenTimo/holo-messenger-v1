@@ -242,7 +242,7 @@ export function buildHologramScene(m: Pick<Manifest, 'mode' | 'geometry' | 'proj
       // intro: the stage is drawn, then the figure appears; without the intro — everything at once
       const e = introStart === undefined ? Infinity : t - introStart
       const draw = ease(e / INTRO.stage)
-      const reveal = Math.min(1, Math.max(0, (e - INTRO.stage * 0.85) / INTRO.reveal))
+      const reveal = Math.min(1, Math.max(0, (e - INTRO.figureAt) / INTRO.reveal))
       state.draw = draw
       state.reveal = reveal
       state.particles = (d?.particles ?? []).map((p) => p.name)

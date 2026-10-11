@@ -3,7 +3,8 @@
 // Authorization: Bearer — that is how the server knows the author and checks entitlements.
 import express from 'express'
 import { timingSafeEqual } from 'node:crypto'
-import type { Accounts, Account } from './accounts'
+import { NICK_RE, type Accounts, type Account } from './accounts'
+import { TOKEN_RE } from './tokens'
 import type { Entitlements } from './entitlements'
 import { VerifyError, type StoreVerifier } from './store-verify'
 import { CATALOG, FREE_FEATURES, featuresOf, isSku } from '../shared/catalog'
@@ -62,16 +63,41 @@ export function registerV2(app: express.Express, d: { cfg: V2Config; accounts: A
 
   app.get('/api/v2/me', (req, res) => {
     const a = me(req, res)
-    if (a) res.json({ account_id: a.id, nick: a.nick ?? null, referral_code: a.referral_code })
+    if (a) res.json({ account_id: a.id, nick: a.nick ?? null, referral_code: a.referral_code, add_policy: a.add_policy ?? 'everyone' })
   })
 
+  // nick and/or privacy ("who can add me by nick": everyone | invite — only people with my invite link)
   app.patch('/api/v2/me', json, (req, res) => {
     const a = me(req, res)
     if (!a) return
-    const r = accounts.setNick(a.id, req.body?.nick ?? '')
-    if (r === 'invalid') return void res.status(422).json({ error: 'nick: 3–20 characters, Latin letters, digits, _ and .', code: 'invalid' })
-    if (r === 'taken') return void res.status(409).json({ error: 'nick is taken', code: 'taken' })
-    res.json({ nick: accounts.read(a.id)!.nick })
+    const b = req.body ?? {}
+    if (b.add_policy !== undefined && b.add_policy !== 'everyone' && b.add_policy !== 'invite') return void res.status(422).json({ error: 'add_policy: everyone | invite', code: 'invalid' })
+    if (b.nick === undefined && b.add_policy === undefined) return void res.status(422).json({ error: 'nick or add_policy', code: 'invalid' })
+    if (b.nick !== undefined) {
+      const r = accounts.setNick(a.id, b.nick)
+      if (r === 'invalid') return void res.status(422).json({ error: 'nick: 3–20 characters, Latin letters, digits, _ and .', code: 'invalid' })
+      if (r === 'taken') return void res.status(409).json({ error: 'nick is taken', code: 'taken' })
+    }
+    if (b.add_policy !== undefined) accounts.setAddPolicy(a.id, b.add_policy)
+    const now = accounts.read(a.id)!
+    res.json({ nick: now.nick ?? null, add_policy: now.add_policy ?? 'everyone' })
+  })
+
+  // Nick check while typing — always 200 (a free nick is not an error): valid — fits the rules; available — nobody has it
+  // (choosing your own); found — someone you can see has it (adding a friend); invite_only — they accept only invite links
+  app.get('/api/v2/nicks/:nick', (req, res) => {
+    const nick = String(req.params.nick).trim().toLowerCase()
+    const valid = NICK_RE.test(nick)
+    const t = valid ? accounts.byNick(nick) : undefined
+    const viewer = accounts.byToken(bearer(req))
+    const found = !!t?.nick && !t.banned_at && !(viewer && d.hidden?.(viewer.id, t.id))
+    res.set('Cache-Control', 'no-store').json({ nick, valid, available: valid && !t, found, ...(found && t!.add_policy === 'invite' ? { invite_only: true } : {}) })
+  })
+
+  // A public demo hologram for the welcome screen ("see it in your room" before signing up): HOLO_DEMO_TOKEN
+  app.get('/api/v1/demo', (_req, res) => {
+    const token = process.env.HOLO_DEMO_TOKEN ?? ''
+    res.set('Cache-Control', 'max-age=300').json({ token: TOKEN_RE.test(token) ? token : null })
   })
 
   // profile by nick — just the nick: to add as a friend (docs/mobile/01); nothing else about the person is returned

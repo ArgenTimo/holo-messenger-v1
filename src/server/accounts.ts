@@ -19,6 +19,8 @@ export interface Account {
   banned_at?: string
   /** moving to a new phone: hash of the one-time code and until when it is valid */
   transfer?: { code_sha256: string; until: string }
+  /** who may send a friend request by nick: everyone (default) or only people holding the invite link (Settings → Privacy) */
+  add_policy?: 'invite'
 }
 
 export const NICK_RE = /^[a-z0-9_.]{3,20}$/
@@ -137,6 +139,14 @@ export class Accounts {
     if (a.nick && a.nick !== nick) this.byNickMap.delete(a.nick)
     this.write({ ...a, nick })
     return 'ok'
+  }
+
+  setAddPolicy(id: string, policy: 'everyone' | 'invite') {
+    const a = this.read(id)
+    if (!a) return
+    const next: Account = { ...a }
+    if (policy === 'invite') next.add_policy = 'invite'; else delete next.add_policy
+    this.write(next)
   }
 
   /** How many of this account's invitees already earned a bonus — all-time, for the cap */

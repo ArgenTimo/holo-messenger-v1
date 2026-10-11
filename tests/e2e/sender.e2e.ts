@@ -31,7 +31,7 @@ describe('S1 sender in the browser', () => {
     await page.click('#btn-next')
     await page.click('#mode-volumetric')
     await page.click('#btn-send')
-    await page.waitForSelector('#qr:not([hidden])', { timeout: 15000 })
+    await page.waitForSelector('#link-box:not([hidden])', { timeout: 15000 }) // the QR is behind "Show QR code"; the link is the main thing
     const url = await page.inputValue('#link')
     expect(url).toMatch(new RegExp(`^https://${lanAddress().replace(/\./g, '\\.')}:\\d+/m/[2-9A-HJ-NP-Za-km-z]{12}$`))
     await page.waitForFunction(() => document.body.dataset.state === 'ready-sent', null, { timeout: 60000 })
@@ -57,9 +57,17 @@ describe('S1 sender in the browser', () => {
     })
     const page = await ctx.newPage()
     await page.goto(s.base + '/')
-    await page.click('#btn-record')
-    await sleep(1500)
+    // access is granted: the camera tries to turn on by itself (or on the first tap) — and stops at the missing microphone
+    await sleep(1000)
+    if (await page.isVisible('#btn-record')) await page.click('#btn-record')
+    await page.waitForFunction((t) => document.getElementById('record-error')!.textContent === t, ru['rec.noMic'], { timeout: 5000 })
     expect(await page.evaluate(() => document.body.dataset.state)).toBe('ready')
+    // one way forward: "Try again" (with "how to allow"), the main button steps aside
+    expect(await page.isVisible('#btn-retry')).toBe(true)
+    expect(await page.isHidden('#record-controls')).toBe(true)
+    await page.click('#btn-retry')
+    await sleep(800)
+    expect(await page.evaluate(() => document.body.dataset.state), 'still no recording without a microphone').toBe('ready')
     expect(await page.textContent('#record-error')).toBe(ru['rec.noMic'])
     await ctx.close()
   })

@@ -57,9 +57,10 @@
 /* direct messenger buttons (links styled as buttons) */
 a.button { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 0; min-height: 48px; padding: 12px 20px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--fill); color: var(--text); text-decoration: none; }
-/* a one-line "what is this" on the first screen; hidden while recording and after */
+/* a one-line "what is this" on the first screen; invisible while recording and after — but it keeps its place,
+   so the camera circle does not jump when recording starts */
 .pitch { margin: -8px 0 0; color: var(--muted); font-size: 15px; text-align: center; max-width: 340px; }
-body:not([data-state="ready"]) .pitch { display: none; }
+body:not([data-state="ready"]) .pitch { visibility: hidden; }
 .field input[type=text], .field input:not([type]) { font: inherit; color: var(--text); background: var(--fill); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 
 /* ---------------- 2026-10-11 UX upgrade (docs/ux-upgrade-2026-10-11.md, S1–S8) ---------------- */
@@ -139,3 +140,71 @@ button.big { width: 100%; min-height: 56px; font-size: 17px; }
 .qr-box { margin: 0; display: grid; justify-items: center; gap: 8px; }
 .qr-box #qr { width: 180px; height: 180px; }
 #link-expiry { margin-top: -4px; }
+/* in the app: who it is for, and "one-time" as a chip right by Send */
+.to-line { margin: 0 0 4px; font-weight: 700; font-size: 17px; color: var(--accent); text-align: center; width: 100%; }
+.send-bar .once-chip { width: auto; align-self: flex-start; min-height: 40px; gap: 8px; padding: 6px 14px 6px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--fill); font-size: 14px; font-weight: 650; cursor: pointer; }
+.send-bar .once-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.send-bar .once-chip .once-ic { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--muted); font-size: 11px; font-weight: 800; color: var(--muted); }
+.send-bar .once-chip small { color: var(--muted); font-weight: 500; font-size: 12px; display: none; }
+.send-bar .once-chip:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.send-bar .once-chip:has(input:checked) .once-ic { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.send-bar .once-chip:has(input:checked) small { display: inline; }
+.send-bar .once-chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------------- 2026-10-11 round 2 (second-pass audit) ---------------- */
+
+/* Recording looks like recording: a red Stop and a pulsing REC dot; Stop is off until the minimum (the ring tick) */
+#btn-record.stop { background: var(--danger); color: #fff; border-color: transparent; }
+#btn-record.stop:disabled { opacity: 0.55; }
+.timer { display: inline-flex; align-items: center; gap: 8px; }
+.timer.off { visibility: hidden; }
+body[data-state="recorded"] .timer { visibility: hidden; } /* the length is in the line below ("0:07 recorded") */
+.rec-dot { display: none; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
+body[data-state="recording"] .rec-dot { display: inline-block; animation: rec-pulse 1.1s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: 0.25; } }
+.camera-off { cursor: pointer; }
+
+/* The 3D build is a chip on top of the live flat preview, not a curtain over it */
+.studio .volume-progress { inset: 8px 8px auto 8px; display: grid; gap: 4px; align-content: start; justify-items: stretch; padding: 8px 12px;
+  border-radius: 14px; background: rgba(7, 9, 13, 0.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); text-align: start; z-index: 2; }
+.studio .volume-progress .vp-title { font-size: 13px; }
+.studio .volume-progress .hint { font-size: 12px; text-align: start; }
+.studio .volume-progress .progress { height: 4px; }
+.volume-progress.failed { background: rgba(60, 12, 12, 0.85); }
+.volume-progress.failed .progress, .volume-progress.failed .vp-eta { display: none; }
+
+/* A paid choice: the note is never hidden under the sticky Send bar; Send itself says "Pro" */
+.locked-note { scroll-margin-top: 80px; scroll-margin-bottom: 150px; }
+.locked-note .row > .button { flex: 1 1 0; min-height: 44px; padding: 8px 14px; font-size: 14px; }
+a.button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+#btn-send.locked-send { background: linear-gradient(135deg, #ffd36b, #ff9a3c); color: #2a1600; }
+
+/* Effect sliders: the value next to the name; "Color" — the track shows the colors it goes through */
+.knobs .field > span:first-child { color: var(--text); }
+.knobs .knob-value { color: var(--muted); font-size: 13px; }
+.hue-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px; box-shadow: 0 0 0 1px var(--line); }
+.screen #knob-hue::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: var(--track-bg, var(--track)); }
+.screen #knob-hue::-moz-range-track { height: 10px; border-radius: 5px; background: var(--track-bg, var(--track)); }
+.screen #knob-hue::-webkit-slider-thumb { margin-top: -8px; }
+
+/* Sent: what the friend gets — a frame of the preview, alive with a scanline sweep and a slow float */
+.sent-preview { position: relative; margin: 0; width: min(46vw, 168px); aspect-ratio: 512 / 910; border-radius: 18px; overflow: hidden;
+  background: var(--stage); box-shadow: 0 0 0 1px var(--line), 0 0 40px color-mix(in srgb, var(--accent) 30%, transparent);
+  animation: sent-float 4s ease-in-out infinite; }
+.sent-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sent-preview .sweep { position: absolute; inset: -30% 0 auto 0; height: 30%; pointer-events: none;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 35%, transparent), transparent); animation: sent-sweep 2.6s linear infinite; }
+@keyframes sent-sweep { to { transform: translateY(440%); } }
+@keyframes sent-float { 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .sent-preview, .sent-preview .sweep, body[data-state="recording"] .rec-dot { animation: none; } }
+/* the link as people read it; the full address lives in a visually hidden field (copy, share) */
+.link-short { flex: 1; min-width: 0; display: flex; align-items: center; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--fill); font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* QR — one tap away */
+details.qr-box { width: 100%; }
+details.qr-box > summary { list-style: none; min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 14px; cursor: pointer; }
+details.qr-box > summary::-webkit-details-marker { display: none; }
+details.qr-box .qr-body { display: grid; justify-items: center; gap: 8px; }
+/* a slider's name and its value share one line */
+.field .knob-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
