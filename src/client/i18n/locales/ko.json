@@ -310,5 +310,6 @@
   "sent.hideQr": "QR 코드 숨기기",
   "sent.linkCopiedShare": "링크를 복사했어요 — 채팅에 붙여 넣으세요",
   "studio.fxDefault": "효과 기본값",
-  "sent.previewAlt": "내 홀로그램"
+  "sent.previewAlt": "내 홀로그램",
+  "studio.depth": "입체감"
 }

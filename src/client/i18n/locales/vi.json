@@ -310,5 +310,6 @@
   "sent.hideQr": "Ẩn mã QR",
   "sent.linkCopiedShare": "Đã sao chép liên kết — dán vào cuộc trò chuyện",
   "studio.fxDefault": "như hiệu ứng gốc",
-  "sent.previewAlt": "Hologram của bạn"
+  "sent.previewAlt": "Hologram của bạn",
+  "studio.depth": "Độ nổi 3D"
 }

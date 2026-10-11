@@ -310,5 +310,6 @@
   "sent.hideQr": "Ukryj kod QR",
   "sent.linkCopiedShare": "Link skopiowany — wklej go na czacie",
   "studio.fxDefault": "jak w efekcie",
-  "sent.previewAlt": "Twój hologram"
+  "sent.previewAlt": "Twój hologram",
+  "studio.depth": "Głębia 3D"
 }

@@ -96,6 +96,12 @@
       <button id="mode-volumetric" data-mode="volumetric" role="radio" aria-checked="false" data-i18n="studio.volumetric">3D</button>
     </div>
     <p class="hint" id="mode-hint" data-i18n="studio.modeHint">3D is more fun if your friend walks around it</p>
+    <!-- "How 3D": the relief from almost flat to deep; applied when the hologram is served, so no reprocessing -->
+    <div class="studio-fit depth-fit" id="depth-row" hidden>
+      <label class="wide"><span data-i18n="studio.depth">How 3D</span> <span id="depth-label">100%</span>
+        <input type="range" id="depth" min="0.2" max="2.5" step="0.05" value="1">
+      </label>
+    </div>
 
     <section class="block">
       <h2 class="block-title" data-i18n="studio.effect">Effect</h2>

@@ -53,6 +53,11 @@ export const DEFAULT_PROJECTOR: Manifest['projector'] = { style: 'coin', radius_
 export const DEFAULT_AUDIO: Manifest['audio'] = { ref_distance_m: 0.5, rolloff: 1.4, max_distance_m: 6.0 }
 export const HEIGHT_RANGE: [number, number] = [0.25, 0.8]
 export const LIFT_RANGE: [number, number] = [0, 0.5]
+/** "How 3D": a multiplier of the relief, chosen by the sender and applied when the hologram is served (not baked in) */
+export const DEPTH_AMOUNT_RANGE: [number, number] = [0.2, 2.5]
+export const DEFAULT_DEPTH_AMOUNT = 1
+/** the relief never exceeds this, m (a stretched figure looks broken from the side) */
+export const DEPTH_SCALE_MAX = 1
 export const DEFAULT_HEIGHT_M = 0.42
 
 export class FutureVersionError extends Error {

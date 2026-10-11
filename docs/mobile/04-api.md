@@ -15,7 +15,7 @@
 |---|---|---|
 | GET | `/api/v1/ecosystem` | `{products: [{id, name, url?, current?}]}` — другие продукты HOLO (макет; адреса — `HOLO_ECOSYSTEM`) |
 | GET | `/api/v1/health` | `{ok, gpu, qualities[], …}` — живой ли сервер, какие качества сейчас доступны |
-| POST | `/api/v1/messages` | multipart: `video` + `mode`, `effect_id`, `effect` (JSON параметров), `shape`, `quality`, `height_m`, `lift_m`, `frame_zoom`, `lifetime` (`once` \| `days_7` \| `days_30`), `subject` (`auto` \| `head` \| `torso` \| `full` \| `object` — что вырезать), `sender_name`, `lang`; или `preview_id` вместо видео (публикация черновика) → 202 `{id, token, url, delete_key}`. С `Bearer` запись помечается автором-аккаунтом (`author_account`) — нужно для прав и once |
+| POST | `/api/v1/messages` | multipart: `video` + `mode`, `effect_id`, `effect` (JSON параметров), `shape`, `quality`, `height_m`, `lift_m`, `frame_zoom`, `lifetime` (`once` \| `days_7` \| `days_30`), `subject` (`auto` \| `head` \| `torso` \| `full` \| `object` — что вырезать), `depth_amount` (0.2–2.5, «объёмность» — множитель рельефа; применяется при выдаче, без пересчёта), `sender_name`, `lang`; или `preview_id` вместо видео (публикация черновика) → 202 `{id, token, url, delete_key}`. С `Bearer` запись помечается автором-аккаунтом (`author_account`) — нужно для прав и once |
 | POST / DELETE | `/api/v1/previews`, `/api/v1/previews/:id` | черновик для студии (выбор эффекта до отправки); отмена черновика |
 | GET | `/api/v1/messages/:id/status` | `{status, progress, reason_code?}` — опрашивать раз в 1–2 с (📐 в приложении — событие WS `holo.ready`) |
 | GET | `/api/v1/bundles/:token/manifest.json`, `atlas.mp4` | бандл; запрос манифеста = просмотр (кроме автора: `X-Holo-Author: <delete_key>` или `Bearer` автора) |

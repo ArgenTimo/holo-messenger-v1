@@ -310,5 +310,6 @@
   "sent.hideQr": "Nascondi codice QR",
   "sent.linkCopiedShare": "Link copiato: incollalo in una chat",
   "studio.fxDefault": "come l’effetto",
-  "sent.previewAlt": "Il tuo ologramma"
+  "sent.previewAlt": "Il tuo ologramma",
+  "studio.depth": "Profondità 3D"
 }

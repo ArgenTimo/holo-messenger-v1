@@ -22,6 +22,8 @@ export interface MessageRecord {
   height_m: number
   /** lift above the projector, m */
   lift_m?: number
+  /** relief multiplier chosen by the sender (DEPTH_AMOUNT_RANGE); none — 1 */
+  depth_amount?: number
   /** shape of a flat message */
   shape?: import('../shared/manifest').Shape
   shape_view?: import('../shared/manifest').ShapeView

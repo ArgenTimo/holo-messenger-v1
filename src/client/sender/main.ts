@@ -5,7 +5,7 @@ import { setupStudio, type Studio } from './studio'
 import { scanlineProbe } from '../scene/scanline-probe'
 import * as voiceFx from '../audio/voice-fx'
 import { VolumePreview } from '../scene/volume-preview'
-import { parseManifest, SHAPES, DEFAULT_SHAPE_VIEW, isShape, type Manifest, type Shape, type ShapeView } from '../../shared/manifest'
+import { parseManifest, SHAPES, DEFAULT_SHAPE_VIEW, DEPTH_AMOUNT_RANGE, DEFAULT_DEPTH_AMOUNT, DEPTH_SCALE_MAX, isShape, type Manifest, type Shape, type ShapeView } from '../../shared/manifest'
 import { clampShapeView } from '../../shared/shape-view'
 import { QUALITIES, QUALITY, isQuality, type Quality } from '../../shared/quality'
 import { SUBJECTS, DEFAULT_SUBJECT, isSubject, type Subject } from '../../shared/subject'
@@ -35,7 +35,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 // The studio remembers choices between visits (on this device): effect, shape, link lifetime, quality.
 // Mode is not remembered — "volumetric" would start GPU recomputation for every new recording; same for "Ultra" (up to half an hour).
 const STUDIO_PREFS = 'holo.studio'
-const saved: { effect?: string; shape?: string; lifetime?: string; quality?: string; subject?: string } = (() => {
+const saved: { effect?: string; shape?: string; lifetime?: string; quality?: string; subject?: string; depth?: number } = (() => {
   try { return JSON.parse(localStorage.getItem(STUDIO_PREFS) ?? '{}') ?? {} } catch { return {} }
 })()
 const remember = (patch: typeof saved) => {
@@ -59,6 +59,8 @@ const state = {
   /** key — mode, plus quality for volumetric: every recomputation is remembered */
   drafts: {} as Record<string, Draft>,
   quality: (isQuality(saved.quality) && !QUALITY[saved.quality].ultra ? saved.quality : 'standard') as Quality,
+  /** "how 3D" — relief multiplier (DEPTH_AMOUNT_RANGE); remembered: it is a matter of taste */
+  depthAmount: typeof saved.depth === 'number' && saved.depth >= DEPTH_AMOUNT_RANGE[0] && saved.depth <= DEPTH_AMOUNT_RANGE[1] ? saved.depth : DEFAULT_DEPTH_AMOUNT,
   /** what to cut out (shared/subject.ts): remembered — "head" for calibration, "object" for products */
   subject: (isSubject(saved.subject) ? saved.subject : DEFAULT_SUBJECT) as Subject,
 }
@@ -470,6 +472,7 @@ async function showMode() {
   if (mode !== state.mode) return
   $('shape-block').hidden = mode !== 'flat' // shape — flat only
   $('quality').hidden = mode !== 'volumetric'
+  $('depth-row').hidden = mode !== 'volumetric'
   updateLockedNote()
   setShapeView(state.shapeView)
   $('volume-progress').hidden = true
@@ -495,8 +498,25 @@ function draftStep(mode: Mode, p: number): I18nKey {
 
 /** The finished draft in 3D — with the studio's current effect, size and lift */
 function showDraft(d: Draft) {
+  volume!.show({ ...d.manifest!, effect: currentEffect(), shape: d.mode === 'flat' ? state.shape : 'silhouette', geometry: { ...d.manifest!.geometry, ...draftGeometry(d) } }, d.atlasUrl!)
+}
+
+/**
+ * The geometry the friend will get — computed exactly like the server does when serving (app.ts sendManifest):
+ * the relief grows with the chosen size and is multiplied by "how 3D", within DEPTH_SCALE_MAX
+ */
+function draftGeometry(d: Draft) {
+  const g = d.manifest!.geometry
   const h = Number($<HTMLInputElement>('height').value)
-  volume!.show({ ...d.manifest!, effect: currentEffect(), shape: d.mode === 'flat' ? state.shape : 'silhouette', geometry: { ...d.manifest!.geometry, world_height_m: h, lift_m: Number($<HTMLInputElement>('lift').value) } }, d.atlasUrl!)
+  let depth = g.world_height_m > 0 ? g.depth_scale * h / g.world_height_m : g.depth_scale
+  if (d.mode === 'volumetric') depth = Math.min(DEPTH_SCALE_MAX, depth * state.depthAmount)
+  return { world_height_m: h, lift_m: Number($<HTMLInputElement>('lift').value), depth_scale: depth }
+}
+/** Size or "how 3D" changed: the preview shows it at once (no reprocessing) */
+function updatePreviewGeometry() {
+  const d = state.drafts[draftKey(state.mode)]
+  if (d?.status === 'ready' && d.manifest) volume?.setGeometry(draftGeometry(d))
+  else volume?.setHeight(Number($<HTMLInputElement>('height').value))
 }
 
 /** Draft progress: the text is a key with substitutions, or a ready string (an error with the server's reason).
@@ -600,7 +620,19 @@ heightLabel()
 height.oninput = () => {
   heightLabel()
   studio?.setHeight(Number(height.value))
-  volume?.setHeight(Number(height.value))
+  updatePreviewGeometry()
+}
+
+// "how 3D": only for the volumetric mode; percent of the relief the models measured
+const depthEl = $<HTMLInputElement>('depth')
+const depthLabel = () => setRaw($('depth-label'), `${num(Math.round(state.depthAmount * 100))}%`)
+depthEl.value = String(state.depthAmount)
+depthLabel()
+depthEl.oninput = () => {
+  state.depthAmount = Number(depthEl.value)
+  depthLabel()
+  remember({ depth: state.depthAmount })
+  updatePreviewGeometry()
 }
 // framing: the shape preview updates at once; drafts (volume, silhouette) recompute when the finger is released
 const frameZoomEl = $<HTMLInputElement>('frame-zoom')
@@ -771,6 +803,7 @@ $('btn-send').onclick = async () => {
   if (name) form.append('sender_name', name)
   form.append('height_m', height.value)
   form.append('lift_m', lift.value)
+  if (state.mode === 'volumetric' && state.depthAmount !== DEFAULT_DEPTH_AMOUNT) form.append('depth_amount', String(state.depthAmount))
   form.append('shape', state.mode === 'flat' ? state.shape : 'silhouette')
   if (state.mode === 'flat' && state.shape !== 'silhouette') {
     form.append('shape_x', String(state.shapeView.x))

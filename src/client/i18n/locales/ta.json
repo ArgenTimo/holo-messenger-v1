@@ -310,5 +310,6 @@
   "sent.hideQr": "QR குறியீட்டை மறை",
   "sent.linkCopiedShare": "இணைப்பு நகலெடுக்கப்பட்டது — அரட்டையில் ஒட்டுங்கள்",
   "studio.fxDefault": "விளைவில் உள்ளபடி",
-  "sent.previewAlt": "உங்கள் ஹோலோகிராம்"
+  "sent.previewAlt": "உங்கள் ஹோலோகிராம்",
+  "studio.depth": "3D ஆழம்"
 }

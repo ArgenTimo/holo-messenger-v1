@@ -310,5 +310,6 @@
   "sent.hideQr": "Masquer le QR code",
   "sent.linkCopiedShare": "Lien copié — collez-le dans une conversation",
   "studio.fxDefault": "comme l’effet",
-  "sent.previewAlt": "Votre hologramme"
+  "sent.previewAlt": "Votre hologramme",
+  "studio.depth": "Profondeur 3D"
 }

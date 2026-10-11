@@ -310,5 +310,6 @@
   "sent.hideQr": "QRコードを隠す",
   "sent.linkCopiedShare": "リンクをコピーしました — チャットに貼り付けてください",
   "studio.fxDefault": "エフェクトのまま",
-  "sent.previewAlt": "あなたのホログラム"
+  "sent.previewAlt": "あなたのホログラム",
+  "studio.depth": "立体感"
 }

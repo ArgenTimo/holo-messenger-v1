@@ -310,5 +310,6 @@
   "sent.hideQr": "QR kodunu gizle",
   "sent.linkCopiedShare": "Bağlantı kopyalandı — bir sohbete yapıştırın",
   "studio.fxDefault": "efektteki gibi",
-  "sent.previewAlt": "Hologramın"
+  "sent.previewAlt": "Hologramın",
+  "studio.depth": "3B derinlik"
 }

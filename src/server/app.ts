@@ -24,7 +24,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { ProxyUrlStrategy, type FileUrlStrategy } from './file-url'
 import { newDeleteKey, newId, newToken, ID_RE, TOKEN_RE } from './tokens'
 import { DEFAULT_EFFECT, PRESETS, isEffectId, validateEffectParams, type EffectParams } from '../shared/effects'
-import { HEIGHT_RANGE, LIFT_RANGE, DEFAULT_HEIGHT_M, SHAPES, SHAPE_VIEW_RANGE, DEFAULT_SHAPE_VIEW, isShape, type Lifetime, type Mode, type Shape, type ShapeView } from '../shared/manifest'
+import { HEIGHT_RANGE, LIFT_RANGE, DEPTH_AMOUNT_RANGE, DEFAULT_DEPTH_AMOUNT, DEPTH_SCALE_MAX, DEFAULT_HEIGHT_M, SHAPES, SHAPE_VIEW_RANGE, DEFAULT_SHAPE_VIEW, isShape, type Lifetime, type Mode, type Shape, type ShapeView } from '../shared/manifest'
 import { sniffContainer, untrustedInput } from '../worker/sniff'
 import { probeArgs, measureDuration } from '../worker/ffmpeg'
 import { checkGpu, availableQualities } from '../worker/models'
@@ -298,6 +298,14 @@ export function createApp(cfg: Config) {
     return z
   }
 
+  /** "how 3D": none — 1 (not stored) */
+  const parseDepthAmount = (b: Record<string, string>, errors: string[]): number | undefined => {
+    if (b.depth_amount === undefined || b.depth_amount === '') return undefined
+    const v = Number(b.depth_amount)
+    if (!Number.isFinite(v) || v < DEPTH_AMOUNT_RANGE[0] || v > DEPTH_AMOUNT_RANGE[1]) { errors.push(`depth_amount: ${DEPTH_AMOUNT_RANGE[0]}–${DEPTH_AMOUNT_RANGE[1]}`); return undefined }
+    return v === DEFAULT_DEPTH_AMOUNT ? undefined : v
+  }
+
   const parseLift = (b: Record<string, string>, errors: string[]) => {
     const lift = b.lift_m === undefined || b.lift_m === '' ? 0 : Number(b.lift_m)
     if (!Number.isFinite(lift) || lift < LIFT_RANGE[0] || lift > LIFT_RANGE[1]) errors.push(`lift_m: ${LIFT_RANGE[0]}–${LIFT_RANGE[1]}`)
@@ -324,7 +332,7 @@ export function createApp(cfg: Config) {
     return true
   }
 
-  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; subject?: Subject; published: boolean; lang?: Lang; sender_name?: string; author_account?: string }): MessageRecord {
+  function newRecord(fields: Pick<MessageRecord, 'mode' | 'effect' | 'lifetime' | 'height_m'> & { lift_m?: number; shape?: Shape; shape_view?: ShapeView; quality?: Quality; frame_zoom?: number; subject?: Subject; depth_amount?: number; published: boolean; lang?: Lang; sender_name?: string; author_account?: string }): MessageRecord {
     let token = newToken()
     while (store.tokenTaken(token)) token = newToken()
     return { id: newId(), token, delete_key: newDeleteKey(), status: 'queued', progress: 0, created_at: new Date().toISOString(), views: 0, ...fields }
@@ -355,6 +363,7 @@ export function createApp(cfg: Config) {
     if (!['once', 'days_7', 'days_30'].includes(b.lifetime)) errors.push('lifetime: once | days_7 | days_30')
     const height = parseHeight(b, errors)
     const lift = parseLift(b, errors)
+    const depth_amount = parseDepthAmount(b, errors)
     const shape = parseShape(b, errors)
     const shape_view = parseShapeView(b, errors)
     // quality applies at processing time: when publishing a draft it was already chosen at creation
@@ -376,7 +385,7 @@ export function createApp(cfg: Config) {
       if (errors.length) return fail(422, { errors })
       if (draft!.published !== false) return fail(409, { error: 'this draft has already been sent' })
       if (draft!.status === 'failed') return fail(422, { errors: [`preview_id: ${draft!.reason ?? 'processing failed'}`] })
-      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, ...(lang ? { lang } : {}), ...named, ...authored })!
+      const rec = store.update(draft!.id, { published: true, published_at: new Date().toISOString(), effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, depth_amount, shape, shape_view, ...(lang ? { lang } : {}), ...named, ...authored })!
       if (author) v2.rewardReferral(author.id)
       return void sent(res, rec)
     }
@@ -384,7 +393,7 @@ export function createApp(cfg: Config) {
     if (!tmp) errors.push('video: required')
     if (errors.length) return fail(422, { errors })
     if (!(await acceptVideo(tmp!, fail))) return
-    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, shape, shape_view, quality, frame_zoom, ...(subject ? { subject } : {}), published: true, ...(lang ? { lang } : {}), ...named, ...authored })
+    const rec = newRecord({ mode: b.mode as Mode, effect: { id: b.effect_id, params: params as EffectParams }, lifetime: b.lifetime as Lifetime, height_m: height, lift_m: lift, ...(depth_amount ? { depth_amount } : {}), shape, shape_view, quality, frame_zoom, ...(subject ? { subject } : {}), published: true, ...(lang ? { lang } : {}), ...named, ...authored })
     renameSync(tmp!, store.sourcePath(rec.id))
     store.write(rec)
     queue.push(rec.id)
@@ -477,6 +486,8 @@ export function createApp(cfg: Config) {
     // relief proportional to the figure: the height can be chosen after processing too
     const g = manifest.geometry
     if (g.world_height_m > 0 && r.height_m !== g.world_height_m) g.depth_scale = g.depth_scale * r.height_m / g.world_height_m
+    // "how 3D" — the sender's multiplier, kept within the format's range
+    if (r.depth_amount) g.depth_scale = Math.min(DEPTH_SCALE_MAX, g.depth_scale * r.depth_amount)
     g.world_height_m = r.height_m
     manifest.geometry.lift_m = r.lift_m ?? 0
     manifest.shape = r.shape ?? 'silhouette'

@@ -94,6 +94,16 @@ export class VolumePreview {
     if (this.holo && this.holo.state.stage !== before) this.holo.startIntro(performance.now() / 1000)
   }
 
+  /** Size or "how 3D" changed: the scene is rebuilt with the new geometry, the video and the chosen view stay */
+  setGeometry(patch: Partial<Manifest['geometry']>) {
+    if (!this.manifest) return
+    this.manifest = { ...this.manifest, geometry: { ...this.manifest.geometry, ...patch } }
+    this.build()
+    this.reframe()
+  }
+  /** for checks: the relief the preview draws now, m */
+  get depthScale() { return this.manifest?.geometry.depth_scale }
+
   setHeight(h: number) {
     if (!this.manifest) return
     this.manifest = { ...this.manifest, geometry: { ...this.manifest.geometry, world_height_m: h } }

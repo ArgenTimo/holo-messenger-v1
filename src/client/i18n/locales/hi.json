@@ -310,5 +310,6 @@
   "sent.hideQr": "QR कोड छिपाएँ",
   "sent.linkCopiedShare": "लिंक कॉपी हो गया — इसे चैट में चिपकाएँ",
   "studio.fxDefault": "इफ़ेक्ट जैसा",
-  "sent.previewAlt": "आपका होलोग्राम"
+  "sent.previewAlt": "आपका होलोग्राम",
+  "studio.depth": "3D गहराई"
 }

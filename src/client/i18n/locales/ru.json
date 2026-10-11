@@ -310,5 +310,6 @@
   "sent.hideQr": "Скрыть QR-код",
   "sent.linkCopiedShare": "Ссылка скопирована — вставьте её в чат",
   "studio.fxDefault": "как в эффекте",
-  "sent.previewAlt": "Ваша голограмма"
+  "sent.previewAlt": "Ваша голограмма",
+  "studio.depth": "Объёмность"
 }

@@ -310,5 +310,6 @@
   "sent.hideQr": "隐藏二维码",
   "sent.linkCopiedShare": "链接已复制——粘贴到聊天里吧",
   "studio.fxDefault": "效果默认",
-  "sent.previewAlt": "你的全息影像"
+  "sent.previewAlt": "你的全息影像",
+  "studio.depth": "立体感"
 }
