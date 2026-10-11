@@ -1,6 +1,8 @@
 node_modules/
 dist/
+dist-*/
 .data/
+.data-audit/
 certs/
 .env
 .night/run-*.log

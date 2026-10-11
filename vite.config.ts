@@ -49,7 +49,8 @@ export default defineConfig({
   base: '/',
   plugins: [singleFile()],
   build: {
-    outDir: resolve('dist/client'),
+    // HOLO_CLIENT_DIR — a separate build folder (parallel work on one checkout: builds must not overwrite each other)
+    outDir: resolve(process.env.HOLO_CLIENT_DIR || 'dist/client'),
     emptyOutDir: PAGE === 'index',
     sourcemap: false,
     assetsInlineLimit: 100_000_000, // images and fonts are inlined too

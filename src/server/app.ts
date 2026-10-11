@@ -36,7 +36,7 @@ import { Devices, makePushSender } from './push'
 import { pickLang, parseAcceptLanguage, isRtl, isLang, type Lang } from '../shared/locales'
 import { MIN_DURATION_S, MAX_DURATION_S } from '../worker/pipeline'
 
-const CLIENT_DIR = resolve('dist/client')
+const CLIENT_DIR = resolve(process.env.HOLO_CLIENT_DIR || 'dist/client') // the same variable as the build (vite.config.ts)
 
 /** UI dictionary (the same files the pages use) — src/server/dict.ts */
 const locale = dict
